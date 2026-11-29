@@ -14,6 +14,7 @@ export const askSchema = z.object({
   documentIds: z.array(z.uuid()).max(3).refine((ids) => new Set(ids).size === ids.length).optional(),
   documentPrivacyConfirmed: z.literal(true).optional(),
   mode: z.enum(['brand_consistency', 'strategy']).optional(),
+  performanceWindow: z.object({ from: z.iso.date(), through: z.iso.date() }).optional(),
 }).refine((request) => ((request.documents?.length ?? 0) + (request.documentIds?.length ?? 0) <= 3)
   && ((!request.documents?.length && !request.documentIds?.length) || request.documentPrivacyConfirmed === true), {
   message: 'Confirm that you are allowed to use these documents and they contain no private guest or employee information.',

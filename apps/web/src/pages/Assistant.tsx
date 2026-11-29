@@ -187,7 +187,10 @@ export function Assistant() {
     setError(null);
     try {
       const res = await apiFetch('/api/assistant/ask', {
-        method: 'POST', body: { question: text, conversationId: id, feedEvaluationId, documentIds: documents?.map((file) => file.id), documentPrivacyConfirmed: documents?.length ? true : undefined, mode }, signal: controller.signal,
+        method: 'POST', body: { question: text, conversationId: id, feedEvaluationId,
+          performanceWindow: mode === 'strategy' && new URLSearchParams(location.search).has('from') ? {
+            from: new URLSearchParams(location.search).get('from'), through: new URLSearchParams(location.search).get('through'),
+          } : undefined, documentIds: documents?.map((file) => file.id), documentPrivacyConfirmed: documents?.length ? true : undefined, mode }, signal: controller.signal,
       });
       if (controller.signal.aborted) return;
       if (!res.ok) return setError(await readError(res));

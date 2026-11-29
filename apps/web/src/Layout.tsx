@@ -20,6 +20,7 @@ const groups: { title: string; items: NavItem[] }[] = [
     { to: '/knowledge', label: 'Brand Studio', icon: 'book', needs: 'knowledge.view' },
     { to: '/visual', label: 'Visual Studio', icon: 'photo', needs: 'content.draft' },
     { to: '/feed-planner', label: 'Feed Planner', icon: 'grid', needs: 'content.draft' },
+    { to: '/performance', label: 'Performance Insights', icon: 'file', needs: 'analytics.view' },
     { to: '/posts', label: 'Content', icon: 'file', needs: 'content.view' },
     { to: '/calendar', label: 'Marketing Calendar', icon: 'calendar', needs: 'content.view' },
     { to: '/photo-guide', label: 'Photo Guide', icon: 'photo', needs: 'content.view' },

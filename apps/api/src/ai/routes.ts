@@ -1,3 +1,4 @@
+import { canReplayPerformance } from '../performance/context.js';
 import { ownedFeedEvaluations } from '../media/feed-access.js';
 import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
@@ -116,16 +117,17 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
       return;
     }
     const creative = await creativeContext(db, a, conv.id);
+    const performanceAllowed = await canReplayPerformance(db, a, conv.id);
     const messages = await db.query(
       `SELECT id, role,
-        CASE WHEN $2 AND role = 'assistant' AND has_brand_review THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
-        CASE WHEN $2 AND has_brand_review THEN '[]'::jsonb ELSE sources END AS sources,
+        CASE WHEN $2 AND role = 'assistant' AND (has_brand_review OR $3) THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
+        CASE WHEN $2 AND (has_brand_review OR $3) THEN '[]'::jsonb ELSE sources END AS sources,
         CASE WHEN $2 THEN NULL ELSE brand_review END AS "brandReview", created_at
         FROM (
           SELECT *, bool_or(brand_review IS NOT NULL) OVER () AS has_brand_review
           FROM conversation_messages WHERE conversation_id = $1
         ) AS thread ORDER BY seq`,
-      [conv.id, !creative.replay],
+      [conv.id, !creative.replay, !performanceAllowed],
     );
     const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
     res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, title: conv.title }, messages,

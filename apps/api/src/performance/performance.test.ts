@@ -1,4 +1,6 @@
 import request from 'supertest';
+import { createMockAiProvider, type AnswerRequest } from '../ai/provider.js';
+import { csvCell } from './exports.js';
 import { expect, it } from 'vitest';
 import { createHarness } from '../testing/harness.js';
 
@@ -67,5 +69,54 @@ it('counts resubmission and revisions separately from distinct content and forma
       rejected: 1, approved: 1, pending: 0, decidedRequests: 2, published: 1,
       distribution: [{ channel: 'instagram', audience: 'locals', count: 1 }] });
     expect(out.body.activity.averageDecisionHours).toBeGreaterThanOrEqual(0);
+  } finally { await h.db.close(); }
+});
+
+it('exports approved text and safe general measurements and revokes corrected KPI context', async () => {
+  const mock = createMockAiProvider();
+  const calls: AnswerRequest[] = [];
+  const h = await createHarness({ ai: { ...mock, answer(input) { calls.push(input); return mock.answer(input); } } });
+  try {
+    const admin = await h.addUser('admin');
+    const contributor = await h.addUser('contributor');
+    const api = request(h.app);
+    const post = (token: string, path: string, body: object = {}) => api.post('/api' + path).auth(token, { type: 'bearer' }).send(body);
+    const get = (token: string, path: string) => api.get('/api' + path).auth(token, { type: 'bearer' });
+    const from = '2026-11-01', through = '2026-11-28';
+    const window = { from, through };
+    const proposed = await post(contributor.token, '/knowledge', { kind: 'fact', title: 'Approved fixture', body: 'Fictional approved fact.' }).expect(201);
+    await post(admin.token, '/knowledge/versions/' + proposed.body.versionId + '/approve').expect(200);
+    await post(contributor.token, '/knowledge', { kind: 'fact', title: 'Pending fixture', body: 'Fictional pending fact.' }).expect(201);
+    expect((await get(admin.token, '/performance/export/brand').expect(200)).text).toContain('Fictional approved fact.');
+    expect((await get(admin.token, '/performance/export/brand')).text).not.toContain('Fictional pending fact.');
+    await get(contributor.token, '/performance/export/brand').expect(403);
+    const evidence = { collectedOn: through, source: 'event_summary', evidenceOwner: 'events', coverage: 'partial', notes: 'Private operational notes' };
+    const input = { kind: 'actual', ...window, channel: 'all', audience: 'all', ...evidence };
+    const add = (metric: string, value: number | null) => post(admin.token, '/performance/measurements', { ...input, metric, value }).expect(201);
+    const zero = await add('event_inquiries', 0);
+    const unknown = await add('event_bookings', null);
+    const financial = await add('event_revenue', 5319);
+    await add('total_reservations', 84);
+    for (const item of [zero, unknown, financial]) {
+      await post(admin.token, '/performance/measurements/' + item.body.id + '/decision', { revision: 1, decision: 'verified' }).expect(200);
+    }
+    const report = await get(admin.token, '/performance/export/report').query(window).expect(200);
+    expect(report.text).toContain('Qualified private-event inquiries (actual): 0');
+    expect(report.text).toContain('Confirmed private-event bookings (actual): Unknown');
+    expect(report.text).not.toMatch(/5319|84|Private operational notes/);
+    const csv = await get(admin.token, '/performance/export/csv').query(window).expect(200);
+    expect(csv.text).toContain('"event_inquiries","actual","0","measured"');
+    expect(csv.text).toContain('"event_bookings","actual","","unknown"');
+    expect(csvCell('  =2+3')).toBe('"\'  =2+3"');
+    const ask = { mode: 'strategy', question: 'How could we measure event inquiries?', performanceWindow: window };
+    const answer = await post(contributor.token, '/assistant/ask', ask).expect(200);
+    expect(calls[0]!.question).toContain('"metric":"event_inquiries"');
+    expect(calls[0]!.question).toContain('"value":null');
+    expect(calls[0]!.question).toContain('"coverage":"partial"');
+    expect(calls[0]!.question).not.toMatch(/5319|total_reservations|Private operational notes/);
+    await post(admin.token, '/performance/measurements/' + zero.body.id + '/correct', { ...evidence, revision: 1, value: 9 }).expect(201);
+    await post(contributor.token, '/assistant/ask', { ...ask, conversationId: answer.body.conversationId }).expect(200);
+    expect(calls[1]?.history).toEqual([]);
+    expect(calls[1]?.question).not.toContain('"metric":"event_inquiries"');
   } finally { await h.db.close(); }
 });
