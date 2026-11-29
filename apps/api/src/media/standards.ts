@@ -88,8 +88,8 @@ export function addVisualStandardRoutes(router: PolicyRouter, db: Db) {
 
 /** Bounded approved visual context. Reference access is rechecked when the context is built. */
 export async function approvedVisualContext(db: Db, actor: AuthContext) {
-  return db.query<Pick<VisualStandard, 'title' | 'rationale' | 'versionId' | 'kind' | 'classification' | 'recipe'>>(`
-    SELECT i.title, left(v.body, 700) AS rationale, v.id AS "versionId", s.kind, s.classification, s.recipe
+  return db.query<Pick<VisualStandard, 'title' | 'rationale' | 'versionId' | 'kind' | 'classification' | 'recipe' | 'category'>>(`
+    SELECT i.title, left(v.body, 700) AS rationale, v.id AS "versionId", s.kind, s.classification, s.recipe, s.category
     FROM visual_standards s JOIN knowledge_versions v ON v.id = s.version_id
     JOIN knowledge_items i ON i.id = v.item_id LEFT JOIN visual_assets a ON a.id = s.asset_id
     WHERE s.restaurant_id = $1 AND i.retired_at IS NULL AND v.status = 'approved'
@@ -117,7 +117,10 @@ export async function approvedReferenceImages(db: Db, actor: AuthContext, subjec
   return db.query<{ versionId: string; bytes: string }>(`SELECT v.id AS "versionId", encode(a.image_bytes, 'base64') AS bytes
     FROM ${referenceTables} WHERE ${eligibleReference}
       AND (NOT $6::boolean OR ${liveConsent}) AND NOT (a.id = ANY($4::uuid[]))
-    ORDER BY ts_rank(to_tsvector('english', i.title || ' ' || s.category || ' ' || v.body), plainto_tsquery('english', $5)) DESC,
+    ORDER BY (SELECT coalesce(sum(CASE
+      WHEN word = ANY(tsvector_to_array(to_tsvector('english', i.title || ' ' || s.category))) THEN 3
+      WHEN word = ANY(tsvector_to_array(to_tsvector('english', v.body))) THEN 1 ELSE 0 END), 0)
+      FROM unnest(tsvector_to_array(to_tsvector('english', $5))) AS words(word)) DESC,
       v.decided_at DESC, v.id LIMIT 2`,
   [actor.restaurantId, actor.userId, false, Array.isArray(subjects) ? subjects : [subjects], request, requireConsent]);
 }

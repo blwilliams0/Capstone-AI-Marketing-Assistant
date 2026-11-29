@@ -94,6 +94,9 @@ it('reviews actual rendered pixels with an authorized source and persists the pr
     expect(result.body.review.renderedEvidence).toEqual(evidence);
     const reopened = await request(h.app).get('/api/assistant/conversations/' + result.body.conversationId).auth(author.token, { type: 'bearer' }).expect(200);
     expect(reopened.body.creativeEvents[0].payload.review.renderedEvidence).toEqual(evidence);
+    const photoHistory = await request(h.app).get('/api/visual/reviews').query({ assetId: sourceId })
+      .auth(author.token, { type: 'bearer' }).expect(200);
+    expect(photoHistory.body.reviews[0]).toMatchObject({ id: result.body.reviewId, conversationId: result.body.conversationId });
     expect(await h.db.query('SELECT id FROM visual_assets')).toEqual([{ id: sourceId }]);
   } finally { await h.db.close(); }
 });

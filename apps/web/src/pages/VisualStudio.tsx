@@ -2,7 +2,7 @@ import { AdvisorFeedback } from '../visual/AdvisorMemory';
 import { VisualStandards } from '../visual/VisualStandards';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { CreativeEvent, PostSummary, VisualAsset, VisualCollection, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
+import type { CreativeEvent, PostSummary, RenderedPhotoEvidence, VisualAsset, VisualCollection, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../ui';
 import { AlbumManager } from '../visual/AlbumManager';
@@ -62,6 +62,7 @@ function AssetTile({ asset, active, open }: { asset: VisualAsset; active: boolea
 }
 
 type Upload = { id: string; blob: Blob; label: string; parentId?: string; edits?: VisualRecipe; thread?: string };
+type StudioReview = VisualReviewResult & { renderedEvidence?: RenderedPhotoEvidence };
 
 export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId, capture, style }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string; capture?: boolean; style?: number }) {
   const { me, apiFetch } = useAuth();
@@ -76,13 +77,14 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [albumIds, setAlbumIds] = useState<string[] | null>(null);
   const [reviewIds, setReviewIds] = useState<string[]>([]);
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false);
-  const [review, setReview] = useState<VisualReviewResult>();
+  const [review, setReview] = useState<StudioReview>();
   const [reviewId, setReviewId] = useState<string>();
   const [reviewConversation, setReviewConversation] = useState<string>();
   const [simulatedReview, setSimulatedReview] = useState(false);
   const reviewing = useRef(false);
   const [reviewAssetId, setReviewAssetId] = useState<string>();
-  const [reviewHistory, setReviewHistory] = useState<{ id: string; result: VisualReviewResult; createdAt: string; assetCount: number; simulated: boolean }[]>([]);
+  const [reviewHistory, setReviewHistory] = useState<{ id: string; result: StudioReview; createdAt: string; assetCount: number;
+    simulated: boolean; conversationId?: string | null }[]>([]);
   const [reviewPreview, setReviewPreview] = useState<{ assetId: string; recipe: VisualRecipe; id: string }>();
   const [query, setQuery] = useState('');
   const [view, setView] = useState('all');
@@ -317,18 +319,18 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
           {active && <button type="button" className={secondaryButtonClass} onClick={() => void loadReviewHistory()}>Load selected photo’s saved reviews</button>}
           {reviewHistory.map((record) => <button key={record.id} type="button" className={secondaryButtonClass} onClick={() => {
             setReview(record.result); setReviewId(record.id); setReviewAssetId(record.assetCount === 1 ? active : undefined);
-            setSimulatedReview(record.simulated); setReviewConversation(undefined);
+            setSimulatedReview(record.simulated); setReviewConversation(record.conversationId ?? undefined);
           }}>Review from {new Date(record.createdAt).toLocaleString()}</button>)}
           {review && <div className="space-y-4" aria-live="polite">
             {simulatedReview && <Alert kind="info">Simulated result. The practice provider makes no visual judgments.</Alert>}
             {reviewId && <AdvisorFeedback key={reviewId} reviewId={reviewId} />}
             {reviewConversation && <Link className="block text-sm underline" to={`/assistant?conversation=${reviewConversation}`}>Open the review in Advisor</Link>}
-            {reviewAssetId && review.suggestedRecipe && <button type="button" className={buttonClass} onClick={() => {
-              setReviewPreview({ assetId: reviewAssetId, recipe: review.suggestedRecipe!, id: crypto.randomUUID() });
+            {reviewAssetId && (review.renderedEvidence || review.suggestedRecipe) && <button type="button" className={buttonClass} onClick={() => {
+              setReviewPreview({ assetId: reviewAssetId, recipe: review.renderedEvidence?.recipe ?? review.suggestedRecipe!, id: crypto.randomUUID() });
               openPhoto(reviewAssetId);
               window.setTimeout(() => document.getElementById('photo-editor')?.scrollIntoView({ block: 'start' }), 0);
-            }}>Preview suggested recipe in editor</button>}
-            {reviewAssetId && review.styles?.map((item) => <button key={item.name} type="button" className={secondaryButtonClass} title={item.reason} onClick={() => {
+            }}>{review.renderedEvidence ? 'Reopen reviewed recipe' : 'Preview suggested recipe in editor'}</button>}
+            {reviewAssetId && !review.renderedEvidence && review.styles?.map((item) => <button key={item.name} type="button" className={secondaryButtonClass} title={item.reason} onClick={() => {
               setReviewPreview({ assetId: reviewAssetId, recipe: item.recipe, id: crypto.randomUUID() });
               openPhoto(reviewAssetId);
             }}>Preview {item.name}</button>)}

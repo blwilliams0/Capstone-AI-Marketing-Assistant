@@ -145,15 +145,21 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
     const rawId = idParam.safeParse({ id: req.query.assetId });
     if (!rawId.success) return res.status(400).json({ error: 'Choose an image.' });
     if (!actor.capabilities.includes('content.draft')) return res.status(403).json({ error: 'Photo access denied.' });
-    const reviews = await db.query(`SELECT v.id, v.result, v.simulated, v.created_at AS "createdAt", (SELECT count(*)::int FROM visual_review_assets y WHERE y.review_id = v.id) AS "assetCount"
+    const reviews = await db.query<{ id: string; conversationId: string | null; eventId: string | null }>(`
+      SELECT v.id, v.result, v.simulated, v.created_at AS "createdAt", e.conversation_id AS "conversationId", e.id AS "eventId",
+        (SELECT count(*)::int FROM visual_review_assets y WHERE y.review_id = v.id) AS "assetCount"
       FROM visual_reviews v JOIN visual_review_assets x ON x.review_id = v.id
+      LEFT JOIN conversation_creative_events e ON e.restaurant_id=v.restaurant_id AND e.user_id=v.user_id
+        AND e.kind='review' AND e.payload->>'reviewId' = v.id::text
       WHERE v.restaurant_id = $1 AND v.user_id = $2 AND x.asset_id = $4
         AND NOT EXISTS (SELECT 1 FROM visual_review_assets y WHERE y.review_id = v.id AND NOT EXISTS (
           SELECT 1 FROM visual_assets a WHERE a.id = y.asset_id AND ${visibleAsset}
         ))
-        AND NOT EXISTS (SELECT 1 FROM conversation_creative_events e WHERE e.payload->>'reviewId' = v.id::text)
       ORDER BY v.created_at DESC LIMIT 10`, [actor.restaurantId, actor.userId, actor.role === 'admin', rawId.data.id]);
-    return res.json({ reviews });
+    const threads = new Set(reviews.flatMap(({ conversationId }) => conversationId ? [conversationId] : []));
+    const accessible = new Set((await Promise.all([...threads].map((id) => creativeContext(db, actor, id))))
+      .flatMap(({ events }) => events.map(({ id }) => id)));
+    return res.json({ reviews: reviews.filter(({ eventId }) => !eventId || accessible.has(eventId)) });
   });
 
   router.post('/visual/review', 'assistant.use', aiLimit, parseReview, async (req, res) => {
@@ -221,6 +227,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
       }));
       const validated = visualReviewResultSchema.safeParse(result.data);
       const valid = validated.success && (validated.data.recommendedSubject ?? 1) <= subjects.length
+        && (simulated || detail !== 'studio' || !!validated.data.creative?.dimensions)
         && (validated.data.findings ?? []).every(({ subject }) => subject <= subjects.length)
         && new Set(validated.data.findings?.map(({ subject }) => subject)).size === (validated.data.findings?.length ?? 0)
         && (validated.data.referenceVersions ?? []).every((version) => referenceVersions.includes(version))

@@ -6,6 +6,7 @@ import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../u
 import { neutralRecipe, presets } from './render';
 
 const classes = { on_brand: 'On-brand', off_brand: 'Off-brand', adjust: 'On-brand with adjustments', inspiration: 'Inspiration only' };
+const categorySuggestions = ['Food', 'Wine and cocktails', 'Patio', 'Dining room', 'Hospitality and candid', 'Culinary craft', 'Color treatment', 'Feed aesthetics'];
 
 export function VisualStandards({ propose = false }: { propose?: boolean }) {
   const { me, apiFetch } = useAuth();
@@ -16,6 +17,7 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
   const [title, setTitle] = useState('');
   const [rationale, setRationale] = useState('');
   const [category, setCategory] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [assetId, setAssetId] = useState('');
   const [classification, setClassification] = useState<keyof typeof classes>('on_brand');
   const [recipe, setRecipe] = useState(neutralRecipe);
@@ -84,12 +86,20 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
   }
 
   if (!canRead) return null;
+  const accessible = standards.filter((item) => propose || item.status === 'approved');
+  const categories = [...new Set(accessible.map((item) => item.category))].sort((a, b) => a.localeCompare(b));
+  const filtered = accessible.filter((item) => !categoryFilter || item.category === categoryFilter);
   return <Card title="Visual Standards">
     {error && <Alert kind="error">{error}</Alert>}
     {message && <Alert kind="success">{message}</Alert>}
-    {!standards.length && <p className="text-sm text-studio-muted">No visual standards are available yet.</p>}
+    {!accessible.length && <p className="text-sm text-studio-muted">No visual standards are available yet.</p>}
+    {categories.length > 1 && <label className="block max-w-xs text-sm">Visual category
+      <select className={inputClass} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+        <option value="">All categories</option>{categories.map((value) => <option key={value}>{value}</option>)}
+      </select>
+    </label>}
     <ul className="divide-y divide-studio-linen">
-      {standards.filter((item) => propose || item.status === 'approved').map((item) => <li key={item.versionId} className="space-y-1 py-2">
+      {filtered.map((item) => <li key={item.versionId} className="space-y-1 py-2">
         <p className="font-semibold">{item.title} · {item.kind === 'preset' ? 'Preset' : classes[item.classification ?? 'inspiration']}</p>
         <p className="text-xs text-studio-muted">{item.category} · version {item.version} · {item.status}</p>
         <p className="text-sm">{item.rationale}</p>
@@ -120,7 +130,8 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
         </select>
       </label>}
       <label className="block text-sm">Name<input className={inputClass} required maxLength={100} value={title} readOnly={!!revision} onChange={(event) => setTitle(event.target.value)} /></label>
-      <label className="block text-sm">Category or intended context<input className={inputClass} required maxLength={60} value={category} onChange={(event) => setCategory(event.target.value)} /></label>
+      <label className="block text-sm">Category or intended context<input className={inputClass} list="visual-standard-categories" required maxLength={60} value={category} onChange={(event) => setCategory(event.target.value)} /></label>
+      <datalist id="visual-standard-categories">{[...new Set([...categorySuggestions, ...categories])].map((value) => <option key={value} value={value} />)}</datalist>
       <label className="block text-sm">Rationale<textarea className={inputClass} required maxLength={2000} value={rationale} onChange={(event) => setRationale(event.target.value)} /></label>
       {kind === 'reference' ? <>
         <p className="text-xs text-studio-muted">Use a photo you have permission to share. Add it to a team album before proposing the reference.</p>

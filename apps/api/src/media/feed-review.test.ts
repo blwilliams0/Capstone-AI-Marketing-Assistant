@@ -9,12 +9,18 @@ it('passes a normalized grid in display order and never calls the provider for i
   const mock = createMockAiProvider();
   const calls: StructuredRequest<unknown>[] = [];
   const answers: AnswerRequest[] = [];
+  let invalidPublishedPosition = false;
   const h = await createHarness({ ai: { ...mock, async answer(input) {
     answers.push(input);
     return mock.answer(input);
   }, structured: async <T>(req: StructuredRequest<T>) => {
     calls.push(req as StructuredRequest<unknown>);
-    return mock.structured(req);
+    const result = await mock.structured(req);
+    return { ...result, data: req.schema.parse({ ...result.data, story: {
+      summary: 'The mock fixture illustrates subject balance.',
+      subjects: [{ subject: 'hospitality', coverage: 'limited', evidence: 'The test fixtures contain no people.' }],
+      adjustments: [{ action: 'replace', position: invalidPublishedPosition ? 1 : 2, idea: 'Consider a fictional wine-service scene.' }],
+    } }) };
   } } });
   try {
     const owner = await h.addUser('contributor');
@@ -46,6 +52,11 @@ it('passes a normalized grid in display order and never calls the provider for i
     const response = await post(owner.token, endpoint).send({ photos, privacyConfirmed: true });
     expect(response.status).toBe(200);
     expect(response.body.evaluation.photos).toEqual(photos);
+    expect(response.body.story).toMatchObject({ subjects: [{ subject: 'hospitality', coverage: 'limited' }],
+      adjustments: [{ action: 'replace', position: 2 }] });
+    expect(calls[0]?.system).toMatch(/adjacency.*approved standards/);
+    invalidPublishedPosition = true;
+    await post(owner.token, endpoint).send({ photos, privacyConfirmed: true }).expect(422);
     const history = (token: string) => request(h.app).get('/api/visual/feed-reviews').auth(token, { type: 'bearer' });
     expect((await history(owner.token)).body.evaluations[0].id).toBe(response.body.evaluation.id);
     expect((await history(peer.token)).body.evaluations).toEqual([]);

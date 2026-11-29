@@ -2,7 +2,7 @@ import { InstagramConnection } from '../visual/InstagramConnection';
 import { PracticeInstagram } from '../visual/PracticeInstagram';
 import { Link, useSearchParams } from 'react-router';
 import { useEffect, useRef, useState } from 'react';
-import type { FeedBaseline, FeedBaselineEntry, SavedFeedEvaluation, PostDetail, PostSummary, VisualAsset, VisualCollection } from '@the-pocket/shared';
+import { feedSubjects, type FeedBaseline, type FeedBaselineEntry, type SavedFeedEvaluation, type PostDetail, type PostSummary, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { ThinkingBowl } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { CollectionVisibility } from '../visual/AlbumManager';
@@ -451,6 +451,19 @@ function Planner({ storageKey }: { storageKey: string }) {
         {review.provider === 'mock' && <p>Simulated evaluation.</p>}
         {Boolean(review.excluded?.length) && <p>Excluded positions {review.excluded?.map(({ position, reason }) =>
           `${position} (${reason === 'review_limit' ? 'review limit' : reason === 'recorded' ? 'recorded photo unavailable' : reason})`).join(', ')}</p>}
+        {review.result.story && <div className="space-y-2">
+          <h3 className="font-semibold">Story across the feed</h3>
+          <p>{review.result.story.summary}</p>
+          {!!review.result.story.adjustments.length && <ul className="list-disc space-y-1 pl-5">
+            {review.result.story.adjustments.map(({ action, position, idea }, index) =>
+              <li key={index}><span className="font-semibold capitalize">{action}</span>{position ? ` near position ${position}` : ''} · {idea}</li>)}
+          </ul>}
+          {!!review.result.story.subjects.length && <details>
+            <summary className="cursor-pointer font-medium">Subject balance</summary>
+            <dl className="mt-1 divide-y divide-studio-linen">{review.result.story.subjects.map(({ subject, coverage, evidence }) =>
+              <div key={subject} className="py-1"><dt className="font-medium">{feedSubjects[subject]} · {coverage}</dt><dd>{evidence}</dd></div>)}</dl>
+          </details>}
+        </div>}
         <ul className="list-disc pl-5">{[...review.result.observations, ...review.result.suggestions].map((line, index) => <li key={index}>{line}</li>)}</ul>
         {review.result.findings?.map((finding) => <p key={finding.position}>Position {finding.position} · {finding.observation}</p>)}
         <p>{review.result.uncertainty}</p>

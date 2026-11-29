@@ -7,6 +7,41 @@ import { createHarness } from '../testing/harness.js';
 
 const neutral = { exposure: 0, warmth: 0, contrast: 0, saturation: 0, highlights: 0, shadows: 0, sharpness: 0, crop: 'square' };
 
+it('ranks partial category matches among authorized references and excludes off-brand images', async () => {
+  const mock = createMockAiProvider();
+  const seen: string[][] = [];
+  const h = await createHarness({ ai: { ...mock, async structured<T>(input: StructuredRequest<T>) {
+    seen.push(JSON.parse(input.prompt).referenceImageOrder);
+    return mock.structured(input);
+  } } });
+  try {
+    const admin = await h.addUser('admin');
+    const post = (path: string) => request(h.app).post('/api' + path).auth(admin.token, { type: 'bearer' });
+    const bytes = await sharp({ create: { width: 20, height: 15, channels: 3, background: 'olive' } }).jpeg().toBuffer();
+    const assets = Array.from({ length: 5 }, () => randomUUID());
+    for (const id of assets) await post('/visual/assets').type('image/jpeg').set('x-photo-id', id)
+      .set('x-photo-label', 'Fictional reference fixture').send(bytes).expect(201);
+    await post('/visual/collections').send({ kind: 'album', name: 'References', visibility: 'team',
+      items: assets.slice(0, 4).map((assetId) => ({ assetId })) }).expect(201);
+    const reference = async (category: string, assetId: string, classification = 'on_brand') => {
+      const proposed = await post('/visual/standards').send({ kind: 'reference', title: `Example ${assetId.slice(0, 5)}`,
+        rationale: 'A fictional management-approved example.', category, assetId, classification }).expect(201);
+      await post('/knowledge/versions/' + proposed.body.versionId + '/approve').send({ confirmSelfApproval: true }).expect(200);
+      return proposed.body.versionId as string;
+    };
+    const patio = await reference('Patio', assets[0]!);
+    await reference('Cocktails', assets[1]!);
+    await reference('Food', assets[2]!);
+    const offBrand = await reference('Patio', assets[3]!, 'off_brand');
+    await post('/visual/standards/' + offBrand + '/image-permission').send({ allowed: true }).expect(404);
+    await post('/visual/review').send({ ids: [assets[4]], request: 'Could you recommend how to photograph the patio this evening?',
+      startConversation: true, privacyConfirmed: true }).expect(200);
+    expect(seen[0]).toHaveLength(2);
+    expect(seen[0]![0]).toBe(patio);
+    expect(seen[0]).not.toContain(offBrand);
+  } finally { await h.db.close(); }
+});
+
 it('uses only eligible visual standards and preserves the current recipe in simulated revisions', async () => {
   const mock = createMockAiProvider();
   const requests: StructuredRequest<unknown>[] = [];
@@ -17,6 +52,12 @@ it('uses only eligible visual standards and preserves the current recipe in simu
       return { data: { recipe: { ...neutral, warmth: 50 }, rationale: 'Invalid fixture' } as T, usage: {
         inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
       }, model: 'mock', refused: false };
+    }
+    if (input.prompt.includes('relative mask fixture')) {
+      const result = await mock.structured(input);
+      return { ...result, data: input.schema.parse({
+        recipe: { ...neutral, warmth: .16 }, changedFields: ['warmth'], rationale: 'Adjusted warmth in the fixture.',
+      }) };
     }
     return mock.structured(input);
   } } });
@@ -69,6 +110,11 @@ it('uses only eligible visual standards and preserves the current recipe in simu
     });
     expect(JSON.parse(requests[1]!.prompt).previousRequests).toEqual([input.request]);
     expect(revision.body.recipe).toMatchObject({ warmth: 0.18, crop: 'square', presetVersionId: first.body.versionId });
+    const current = { ...neutral, version: 2, crop: 'story', cropY: -.35, cropScale: .9, warmth: .31, contrast: .24, rolloff: .48 };
+    const masked = await post(employee.token, '/visual/edit-advice').send({
+      ...input, request: 'Make it less warm and keep everything else the same. relative mask fixture', currentRecipe: current,
+    }).expect(200);
+    expect(masked.body.recipe).toEqual({ ...current, warmth: .16 });
     expect((await post(employee.token, '/visual/edit-advice').send({ ...input, request: 'malformed fixture' })).status).toBe(422);
     expect((await post(employee.token, '/visual/edit-advice').send({ ...input, privacyConfirmed: false })).status).toBe(400);
     await h.db.query("UPDATE visual_collections SET archived_at = now() WHERE name = 'Samples'");
@@ -90,9 +136,13 @@ it('uses only eligible visual standards and preserves the current recipe in simu
     expect(await sharp(requests.at(-1)!.images![1]!.bytes).metadata()).toMatchObject({ format: 'jpeg', width: 34 });
     const readThread = () => request(h.app).get('/api/assistant/conversations/' + review.body.conversationId)
       .auth(employee.token, { type: 'bearer' });
+    const photoHistory = () => request(h.app).get('/api/visual/reviews').query({ assetId: subject })
+      .auth(employee.token, { type: 'bearer' });
     expect((await readThread()).body.creativeEvents).toHaveLength(1);
+    expect((await photoHistory()).body.reviews[0]?.id).toBe(review.body.reviewId);
     expect((await post(employee.token, permissionEndpoint).send({ allowed: false })).status).toBe(200);
     expect((await readThread()).body.creativeEvents).toEqual([]);
+    expect((await photoHistory()).body.reviews).toEqual([]);
     await h.db.query("UPDATE visual_collections SET archived_at = now() WHERE name = 'Samples'");
     expect((await post(employee.token, '/visual/edit-advice').send(input)).status).toBe(200);
     expect(requests.at(-1)!.images).toHaveLength(1);

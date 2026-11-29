@@ -246,12 +246,29 @@ export const feedReviewRequestSchema = z.object({
 }).strict().refine(({ photos, formalPhotos = [] }) => photos.length + formalPhotos.length >= 2
   && photos.length + formalPhotos.length <= 9 && new Set(formalPhotos.map(({ postId }) => postId)).size === formalPhotos.length);
 
+export const feedSubjects = {
+  food: 'Food', beverage: 'Wine and cocktails', interiors: 'Interiors', patio: 'Patio', people: 'Human presence',
+  craft: 'Culinary craft', hospitality: 'Hospitality', seasonal: 'Seasonal relevance',
+} as const;
 export const feedReviewResultSchema = z.object({
   observations: z.array(z.string().trim().min(1).max(400)).min(1).max(5),
   suggestions: z.array(z.string().trim().min(1).max(400)).max(5),
   uncertainty: z.string().trim().min(1).max(500),
   findings: z.array(z.object({ position: z.number().int().min(1).max(100), observation: z.string().trim().min(1).max(320) })).max(9).optional(),
   plannedOrder: z.array(z.number().int().min(1).max(100)).min(2).max(9).optional(),
+  story: z.object({
+    summary: z.string().trim().min(1).max(500),
+    subjects: z.array(z.object({
+      subject: z.enum(labelKeys(feedSubjects)),
+      coverage: z.enum(['visible', 'limited', 'unclear']),
+      evidence: z.string().trim().min(1).max(180),
+    })).max(8).refine((subjects) => new Set(subjects.map(({ subject }) => subject)).size === subjects.length),
+    adjustments: z.array(z.object({
+      action: z.enum(['insert', 'replace', 'move']),
+      position: z.number().int().min(1).max(100).optional(),
+      idea: z.string().trim().min(1).max(220),
+    }).refine((item) => item.action === 'insert' || !!item.position)).max(4),
+  }).optional(),
 });
 export type FeedReviewResult = z.infer<typeof feedReviewResultSchema>;
 

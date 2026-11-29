@@ -641,3 +641,13 @@ Nine media, conversation and approved-reference tests passed. A provider spy ver
 ## Creative Studio checkpoint I — rendered review and handoffs
 
 Four API suites passed 14 tests. A provider spy examined distinct source and rendered pixels, verified the exact provider-image hash, and proved that invalid bytes, absent consent and a denied source stopped before dispatch. The image review stored the source version and recipe in its conversation without creating a library asset. Mobile-sized Chromium required consent, submitted a real canvas render to the mock provider, saved a derivative separately in the same thread, then preselected it in Feed Planner. The existing budget and approval controls remained in use.
+
+## Creative Studio checkpoint J/K — reference discovery and feed storytelling
+
+Provider spies verified that subject-relevant approved references rank first, negative example photos stay out of the request, and revoked review evidence is withheld from both conversation and photo history. Relative adjustment tests verified that temperature changes preserve grain, framing and contrast. Feed API tests verified actual layout order and reject suggestions targeting positions outside the reviewed planned items. Isolated Chromium verified the Visual Standards category filter, explicitly consented Feed Planner storytelling with no publication writes, and the editor fallback's 640-pixel preview and 1,280-pixel export bounds.
+
+## Creative Studio release verification
+
+Build, typecheck, lint and all 287 automated tests passed. The 27-file bundle scan verified PWA assets, install metadata, network-only service worker behavior and absence of server secrets and mock sign-in. Vite reported a 521.55 kB main-chunk warning. All 14 fresh migration and security tests passed. Migration 036 is recorded in isolated PostgreSQL with its row-level security enabled. The mixing bowl component and public branding assets matched the baseline.
+
+Provider tests used mock or spy providers. Remaining acceptance includes actual iPhone and Android camera and installed-PWA behavior, real-provider reference grounding and artistic accuracy, and representative photo-quality and memory profiling on employee hardware. HEIC/HEIF currently displays conversion guidance.
