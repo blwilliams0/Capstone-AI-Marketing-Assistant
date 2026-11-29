@@ -97,7 +97,7 @@ export function addCalendarRoutes(r: PolicyRouter, db: Db) {
         WHERE i.restaurant_id = $1 AND i.archived_at IS NULL
           AND ((v.scheduled_for >= ${start} AND v.scheduled_for < ${end})
                OR (v.scheduled_for IS NULL AND NOT EXISTS (SELECT 1 FROM post_records r WHERE r.item_id = i.id)))
-        ORDER BY i.created_at DESC LIMIT 300`,
+        ORDER BY (v.scheduled_for IS NULL), i.created_at DESC LIMIT 300`,
       [a.restaurantId, from, to],
     );
     const when = new Map(latest.map((s) => [s.item_id, s.scheduled_for]));

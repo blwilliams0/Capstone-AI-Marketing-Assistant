@@ -48,7 +48,7 @@ function calendarItems(day: string, data?: CalendarResponse): CalendarItem[] {
     })),
     ...data.entries.filter((item) => item.day <= day && (item.endDay ?? item.day) >= day).map((item) => ({
       id: item.id, title: item.title, type: item.kind === 'event' ? 'events' as const : 'reminders' as const,
-      status: item.kind === 'event' ? item.category : planningStatus(item),
+      status: item.kind === 'event' ? `Scheduled · ${item.category}` : planningStatus(item),
       label: item.day < day && item.time ? 'Continuing event' : undefined,
       link: item.kind === 'event' ? `/calendar?entry=${item.id}` : `/reminders?entry=${item.id}`,
       time: item.day === day && item.time ? item.dueAt : undefined,

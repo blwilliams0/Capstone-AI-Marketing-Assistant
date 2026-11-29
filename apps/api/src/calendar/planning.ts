@@ -12,9 +12,10 @@ import type { AuthContext } from '../types.js';
 const idSchema = z.uuid();
 const access = `e.restaurant_id = $1 AND e.status <> 'deleted'
   AND (e.owner_id = $2 OR e.assignee_id = $2 OR e.visibility = 'team' OR ($3::boolean AND e.visibility = 'assigned'))`;
+const editable = `((e.visibility = 'personal' AND e.owner_id = $2) OR ($3::boolean AND e.visibility <> 'personal'))`;
 const entries = `SELECT e.id, e.revision, e.status, e.payload, e.due_at, e.snoozed_until, e.repeat_anchor, e.owner_id = $2 AS owned,
-  (e.owner_id = $2 OR ($3::boolean AND e.visibility <> 'personal')) AS editable,
-  (e.owner_id = $2 OR e.assignee_id = $2 OR ($3::boolean AND e.visibility <> 'personal')) AS actionable,
+  ${editable} AS editable,
+  (${editable} OR COALESCE(e.assignee_id = $2, false)) AS actionable,
   p.id AS post_id, linked.id AS event_id
  FROM planning_entries e
  LEFT JOIN content_items p ON p.id = (e.payload->>'postId')::uuid
