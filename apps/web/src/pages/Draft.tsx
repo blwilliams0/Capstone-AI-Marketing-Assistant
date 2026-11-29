@@ -22,6 +22,7 @@ export function Draft() {
   const { apiFetch } = useAuth();
   const location = useLocation();
   const topic: unknown = location.state?.topic;
+  const photoAssetId: unknown = location.state?.photoAssetId;
   const [form, setForm] = useState<DraftRequest>({
     audience: 'locals', channel: 'instagram', goal: '', topic: typeof topic === 'string' ? topic.slice(0, 1000) : '',
   });
@@ -52,7 +53,8 @@ export function Draft() {
       },
     });
     setSaving(null);
-    if (res.ok) navigate(`/posts/${((await res.json()) as { itemId: string }).itemId}`);
+    if (res.ok) navigate(`/posts/${((await res.json()) as { itemId: string }).itemId}`,
+      { state: typeof photoAssetId === 'string' ? { photoAssetId } : undefined });
     else setError(await readError(res));
   }
 
@@ -68,6 +70,7 @@ export function Draft() {
 
   return (
     <div className="space-y-6">
+      {typeof photoAssetId === 'string' && <p className="text-sm text-studio-muted">Your selected library photo will be ready to attach after you save a draft.</p>}
       <div>
         <h1 className="text-2xl font-semibold">Create a post</h1>
         <p className="text-sm text-stone-600">

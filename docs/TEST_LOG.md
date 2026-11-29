@@ -637,3 +637,7 @@ Chromium produced eight distinct pixel digests from a single color-and-tone fixt
 ## Creative Studio checkpoint G/H — creative assessment
 
 Nine media, conversation and approved-reference tests passed. A provider spy verified that the review receives the actual normalized photo and the Studio detail request. The API validates the anchored twelve-dimension assessment, channel evidence and recipe fields, and records provisional grounding when no reference or approved guidance reached the provider. Advisor leads with the verdict and highest-impact actions. Detailed Studio review and multiple proposed styles use the original review and conversation systems. Typecheck passed. Live model taste, accuracy and response length remain acceptance checks.
+
+## Creative Studio checkpoint I — rendered review and handoffs
+
+Four API suites passed 14 tests. A provider spy examined distinct source and rendered pixels, verified the exact provider-image hash, and proved that invalid bytes, absent consent and a denied source stopped before dispatch. The image review stored the source version and recipe in its conversation without creating a library asset. Mobile-sized Chromium required consent, submitted a real canvas render to the mock provider, saved a derivative separately in the same thread, then preselected it in Feed Planner. The existing budget and approval controls remained in use.

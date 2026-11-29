@@ -57,7 +57,12 @@ export const visualReviewSchema = z.object({
   startConversation: z.boolean().optional(),
   mode: z.literal('brand_consistency').optional(),
   detail: z.enum(['conversation', 'studio']).optional(),
-});
+  renderedPreview: z.object({
+    jpeg: z.string().min(8).max(700_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+    recipe: visualRecipeSchema,
+    compareSource: z.boolean(),
+  }).strict().optional(),
+}).refine((value) => !value.renderedPreview || value.ids.length === 1, 'A rendered preview must name exactly one source.');
 const reviewNotes = z.array(z.string().trim().min(1).max(400)).max(6);
 export const creativeDimensions = {
   brand: 'Brand alignment', sophistication: 'Sophistication', editorial: 'Editorial quality', authenticity: 'Authenticity',
@@ -112,6 +117,10 @@ export const visualReviewResultSchema = z.object({
     recipe: visualRecipeSchema })).max(2).refine((items) => new Set(items.map(({ name }) => name)).size === items.length).optional(),
 });
 export type VisualReviewResult = z.infer<typeof visualReviewResultSchema>;
+export type RenderedPhotoEvidence = {
+  sourceAssetId: string; sourceSha256: string; renderedSha256: string;
+  recipe: VisualRecipe; comparedWithSource: boolean;
+};
 
 export interface VisualAsset {
   id: string;
@@ -168,6 +177,11 @@ export const visualEditRequestSchema = z.object({
 });
 export const visualEditResultSchema = z.object({
   recipe: visualRecipeSchema,
+  changedFields: z.array(z.enum([
+    'version', 'exposure', 'warmth', 'contrast', 'saturation', 'highlights', 'shadows', 'sharpness',
+    'crop', 'rotation', 'cropScale', 'cropX', 'cropY', 'customRatio', 'straighten', 'presetVersionId',
+    ...advancedPhotoControls.map(([key]) => key),
+  ])).max(40).refine((fields) => new Set(fields).size === fields.length).optional(),
   rationale: z.string().trim().min(1).max(1000),
   observations: z.array(z.string().trim().min(1).max(300)).max(5).optional(),
   verify: z.array(z.string().trim().min(1).max(300)).max(5).optional(),
@@ -265,6 +279,7 @@ export interface CreativeEvent {
     labels?: string[];
     review?: Omit<VisualReviewResult, 'approvedKnowledgeKeys'> & {
       approvedKnowledge?: { versionId: string; title: string; kind: string }[];
+      renderedEvidence?: RenderedPhotoEvidence;
     };
     mode?: 'brand_consistency';
     recipe?: VisualRecipe;

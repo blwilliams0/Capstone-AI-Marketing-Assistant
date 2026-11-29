@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { createMockAiProvider, type StructuredRequest } from '../ai/provider.js';
 import { createHarness } from '../testing/harness.js';
 import { creativeDimensions, visualRecipeSchema, visualReviewResultSchema } from '@the-pocket/shared';
+import { sha256Hex } from './store.js';
 
 it('accepts legacy recipes and validates versioned crop and grading ranges', () => {
   const legacy = { exposure: 0, warmth: 0, contrast: 0, saturation: 0, highlights: 0, shadows: 0, sharpness: 0, crop: 'portrait' };
@@ -52,6 +53,48 @@ it('returns a grounded Studio verdict, anchored rubric and placement evidence wi
     const dimensions = sent.body.review.creative.dimensions.slice(1);
     expect(visualReviewResultSchema.safeParse({ ...sent.body.review, creative: { ...sent.body.review.creative, dimensions } }).success).toBe(false);
     await request(h.app).get('/api/assistant/conversations/' + sent.body.conversationId).auth(actor.token, { type: 'bearer' }).expect(200);
+  } finally { await h.db.close(); }
+});
+
+it('reviews actual rendered pixels with an authorized source and persists the precise review provenance', async () => {
+  const mock = createMockAiProvider();
+  const seen: StructuredRequest<unknown>[] = [];
+  const h = await createHarness({ ai: { ...mock, async structured<T>(input: StructuredRequest<T>) {
+    seen.push(input);
+    return mock.structured(input);
+  } } });
+  try {
+    const author = await h.addUser('contributor');
+    const other = await h.addUser('contributor');
+    const sourceId = randomUUID();
+    const frame = async (background: string) =>
+      sharp({ create: { width: 40, height: 30, channels: 3, background } }).jpeg().toBuffer();
+    const source = await request(h.app).post('/api/visual/assets').auth(author.token, { type: 'bearer' }).type('image/jpeg')
+      .set('x-photo-id', sourceId).set('x-photo-label', 'Fictional source')
+      .send(await frame('crimson')).expect(201);
+    const recipe = { version: 2, exposure: .1, warmth: .2, contrast: 0, saturation: 0, highlights: 0, shadows: 0,
+      sharpness: 0, crop: 'story', cropY: -.25, rolloff: .3 };
+    const preview = await frame('limegreen');
+    const query = { ids: [sourceId], privacyConfirmed: true, detail: 'studio',
+      renderedPreview: { jpeg: preview.toString('base64'), recipe, compareSource: true } };
+    const review = (token: string) => request(h.app).post('/api/visual/review').auth(token, { type: 'bearer' });
+    await review(other.token).send(query).expect(404);
+    await review(author.token).send({ ...query, privacyConfirmed: false }).expect(400);
+    await review(author.token).send({ ...query, renderedPreview: { ...query.renderedPreview, jpeg: 'AAAAAAAAAA==' } }).expect(400);
+    expect(seen).toHaveLength(0);
+    const result = await review(author.token).send(query).expect(200);
+    const call = seen[0]!;
+    expect(call.images).toHaveLength(2);
+    const [original, rendered] = await Promise.all(call.images!.map(({ bytes }) => sharp(bytes).raw().toBuffer()));
+    expect(original![0]).toBeGreaterThan(original![1]!);
+    expect(rendered![1]).toBeGreaterThan(rendered![0]!);
+    expect(JSON.parse(call.prompt)).toMatchObject({ subjectCount: 2, renderedPreview: { comparedWithSource: true, recipe } });
+    const evidence = { sourceAssetId: sourceId, sourceSha256: source.body.sha256, renderedSha256: sha256Hex(call.images![1]!.bytes),
+      comparedWithSource: true, recipe };
+    expect(result.body.review.renderedEvidence).toEqual(evidence);
+    const reopened = await request(h.app).get('/api/assistant/conversations/' + result.body.conversationId).auth(author.token, { type: 'bearer' }).expect(200);
+    expect(reopened.body.creativeEvents[0].payload.review.renderedEvidence).toEqual(evidence);
+    expect(await h.db.query('SELECT id FROM visual_assets')).toEqual([{ id: sourceId }]);
   } finally { await h.db.close(); }
 });
 

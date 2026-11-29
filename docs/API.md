@@ -199,6 +199,8 @@ Use JSON bodies. Authorization start takes `browser` as a 64-character random he
 
 `POST /api/visual/review` accepts optional `mode: 'brand_consistency'`. The existing image route validates ownership and live flags, checks exact-version reference consent and sends permitted image bytes. Advisor presents observations, potential concerns, verification and recommendations with the existing recipe preview. Approved text standards are resolved to version IDs by the server.
 
+This route also accepts `detail: 'studio'` for detailed creative assessment. Optional `renderedPreview` supplies one source asset ID in `ids`, plus `{ jpeg, recipe, compareSource }`. The JPEG is bounded, decoded and normalized server-side. The review records the source version, provider-render digest and supplied recipe in its owned conversation. Separately saving an edited copy uses the existing asset upload. Edit advice can carry `changedFields` for a server-merged relative recipe. Recipes without `version` retain legacy semantics.
+
 Migration 025 records all consulted approved knowledge versions for new Advisor turns and linked visual reviews and edit recommendations. Conversation-level checks suppress replay when those versions or other required inputs become unavailable. When a thread contains saved text brand findings, those findings and potentially derived assistant replies are also withheld from history after revocation. Existing turns without dependency metadata retain the earlier conservative attachment and creative-event safeguards.
 
 ### Phase 4D strategy and saved feed reviews

@@ -48,9 +48,11 @@ export function createApp(deps: AppDeps): { app: express.Express; policies: Poli
   app.use(requestId);
   app.use(helmet());
   app.use(cors({ origin: deps.webOrigin }));
-  // Interview transcripts can be long (up to 150,000 characters); every other request stays small.
+  // The photo review route owns its bounded JSON parser after authentication and rate limits.
   app.use(/^\/api\/interviews\/[^/]+\/transcripts$/, express.json({ limit: '700kb' }));
-  app.use(express.json({ limit: '100kb' }));
+  const json = express.json({ limit: '100kb' });
+  app.use((req, res, next) => req.method === 'POST' && /^\/api\/visual\/review\/?$/i.test(req.path)
+    ? next() : json(req, res, next));
   app.use(requestLogger);
 
   // Public: liveness only. Reveals nothing about configuration.

@@ -466,13 +466,16 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
   const { payload, assetIds, kind } = event;
   const review = payload.review;
   const recommended = review?.recommendedSubject ?? (assetIds.length === 1 ? 1 : undefined);
-  const asset = kind === 'derivative' ? assetIds[1] : kind === 'recommendation' ? assetIds[0] : recommended && assetIds[recommended - 1];
+  const asset = kind === 'derivative' ? assetIds[1] : kind === 'recommendation' || review?.renderedEvidence ? assetIds[0] : recommended && assetIds[recommended - 1];
   const label = kind === 'review' ? (payload.mode === 'brand_consistency' ? 'Photo brand review' : 'Photo review') : kind === 'recommendation' ? 'Editing recommendation' : 'Saved edited copy';
   return <section className="space-y-2 rounded-xl border border-studio-ivory bg-studio-pearl p-4 text-sm">
     <h3 className="font-semibold">{label}</h3>
     {payload.request && kind !== 'review' && <p className="whitespace-pre-wrap">{payload.request}</p>}
     {payload.simulated && <p className="text-studio-muted">Simulated result · No visual judgment was made.</p>}
     {review && <CreativeAssessment review={review} compact />}
+    {review?.renderedEvidence && <p className="text-xs text-studio-muted">
+      Reviewed the rendered edit{review.renderedEvidence.comparedWithSource ? ' alongside its source' : ''}.
+    </p>}
     {review?.approvedKnowledge?.length ? <div>
       <h4 className="font-semibold">Approved standards referenced</h4>
       <ul className="list-disc pl-5">{review.approvedKnowledge.map((source) => <li key={source.versionId}>{source.title}</li>)}</ul>
@@ -481,9 +484,10 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
     {kind === 'derivative' && <p>{payload.labels?.[0]}</p>}
     {asset && <Link className="inline-block underline underline-offset-4"
       to={`/visual?asset=${asset}&conversation=${conversation}&event=${event.id}`}>
-      {kind === 'derivative' ? 'Reopen edited copy' : payload.recipe || review?.suggestedRecipe ? 'Preview recommended edit in Visual Studio' : 'Open in Visual Studio'}
+      {kind === 'derivative' ? 'Reopen edited copy' : review?.renderedEvidence ? 'Reopen reviewed recipe'
+        : payload.recipe || review?.suggestedRecipe ? 'Preview recommended edit in Visual Studio' : 'Open in Visual Studio'}
     </Link>}
-    {asset && review?.styles?.map((style, index) => <Link key={style.name} className="block underline underline-offset-4"
+    {asset && !review?.renderedEvidence && review?.styles?.map((style, index) => <Link key={style.name} className="block underline underline-offset-4"
       to={`/visual?asset=${asset}&conversation=${conversation}&event=${event.id}&style=${index}`}>
       Preview {style.name}
     </Link>)}

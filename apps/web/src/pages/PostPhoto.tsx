@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { readError, supabase, useAuth } from '../auth';
 import { Alert, secondaryButtonClass } from '../ui';
 import { acceptedPhotos, LibraryPhotoPicker, PhotoIntake } from '../visual/PhotoIntake';
-import { photoRenderer, type PhotoFormat } from '../visual/photo-renderer';
-import { neutralRecipe } from '../visual/render';
+import type { PhotoFormat } from '../visual/photo-renderer';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -18,6 +17,7 @@ export function PostPhoto({
   canEdit,
   approved,
   onChanged,
+  preferredPhotoId,
 }: {
   itemId: string;
   versionId: string;
@@ -25,6 +25,7 @@ export function PostPhoto({
   canEdit: boolean;
   approved: boolean;
   onChanged?: () => Promise<void>;
+  preferredPhotoId?: string;
 }) {
   const { apiFetch } = useAuth();
   const [url, setUrl] = useState<string | null>(null);
@@ -145,13 +146,16 @@ export function PostPhoto({
       )}
       {canEdit && (
         <div className="space-y-2">
-          <details>
+          <details open={preferredPhotoId && !sha256 ? true : undefined}>
             <summary className="cursor-pointer text-sm font-semibold">{sha256 ? 'Replace photo' : 'Add a photo'}</summary>
             <div className="mt-2 space-y-2">
               <PhotoIntake disabled={busy} label={sha256 ? 'Replace with selected photo' : 'Attach selected photo'}
                 onConfirm={async ([file], progress) => {
                   if (!file) return false;
                   progress('Preparing photo and removing location metadata…');
+                  const [{ photoRenderer }, { neutralRecipe }] = await Promise.all([
+                    import('../visual/photo-renderer'), import('../visual/render'),
+                  ]);
                   const renderer = photoRenderer(file);
                   try {
                     const image = await renderer.render(neutralRecipe, 4096, file.type as PhotoFormat);
@@ -159,7 +163,7 @@ export function PostPhoto({
                     return await upload(image);
                   } finally { renderer.dispose(); }
                 }} />
-              <LibraryPhotoPicker disabled={busy} onChoose={async (photo) => {
+              <LibraryPhotoPicker disabled={busy} preferredId={preferredPhotoId} onChoose={async (photo) => {
                 const result = await apiFetch(`/api/visual/assets/${photo.id}/image`);
                 if (!result.ok) { setError(await readError(result)); return; }
                 await upload(await result.blob());

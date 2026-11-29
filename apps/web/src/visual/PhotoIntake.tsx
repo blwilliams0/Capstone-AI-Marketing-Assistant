@@ -108,10 +108,10 @@ export function PhotoIntake({ limit = 1, disabled, label = 'Add photos', drop = 
   </div>;
 }
 
-export function LibraryPhotoPicker({ disabled, onChoose }: { disabled?: boolean; onChoose: (asset: VisualAsset) => void | Promise<void> }) {
+export function LibraryPhotoPicker({ disabled, onChoose, preferredId }: { disabled?: boolean; onChoose: (asset: VisualAsset) => void | Promise<void>; preferredId?: string }) {
   const { apiFetch } = useAuth();
   const [photos, setPhotos] = useState<VisualAsset[]>();
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(preferredId ?? '');
   const [error, setError] = useState('');
   async function open() {
     setError('');
@@ -127,7 +127,7 @@ export function LibraryPhotoPicker({ disabled, onChoose }: { disabled?: boolean;
             <option value="">Select a photo</option>{photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.label}</option>)}
           </select>
         </label>
-        <button type="button" className={secondaryButtonClass} disabled={disabled || !selected}
+        <button type="button" className={secondaryButtonClass} disabled={disabled || !photos.some(({ id }) => id === selected)}
           onClick={() => { const photo = photos.find(({ id }) => id === selected); if (photo) void onChoose(photo); }}>Use selected photo</button>
       </div> : <p className="text-sm text-studio-muted">No accessible library photos.</p>}
     {error && <Alert kind="error">{error}</Alert>}

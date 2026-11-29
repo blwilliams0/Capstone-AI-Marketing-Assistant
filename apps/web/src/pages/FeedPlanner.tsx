@@ -68,6 +68,7 @@ function Planner({ storageKey }: { storageKey: string }) {
   const linkedConversation = params.get('conversation');
   const expectedRevision = useRef(params.get('revision'));
   const initialLayout = useRef(params.get('layout'));
+  const photoHandoff = useRef(params.get('photo'));
   const [baseline, setBaseline] = useState<FeedBaseline>({ revision: 0, items: [] });
   const [baselineDraft, setBaselineDraft] = useState<FeedBaseline['items']>();
   const [selection, setSelection] = useState<string[]>([]);
@@ -114,6 +115,7 @@ function Planner({ storageKey }: { storageKey: string }) {
         if (!feeds.ok) throw new Error(await readError(feeds));
         if (!groups.ok) throw new Error(await readError(groups));
         setAssets(assets);
+        if (photoHandoff.current && assets.some(({ id }) => id === photoHandoff.current)) setSelection([photoHandoff.current]);
         if (!existing.ok) throw new Error(await readError(existing));
         setBaseline(await existing.json());
         setManager(Boolean(me?.capabilities.includes('brand.approve')));

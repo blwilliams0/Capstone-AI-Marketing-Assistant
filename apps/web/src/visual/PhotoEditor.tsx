@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { advancedPhotoControls, proposedPhotoLooks, type VisualRecipe, type VisualEditResult, type VisualStandard } from '@the-pocket/shared';
+import { advancedPhotoControls, proposedPhotoLooks, type RenderedPhotoEvidence, type VisualRecipe,
+  type VisualEditResult, type VisualReviewResult, type VisualStandard } from '@the-pocket/shared';
+import { Link } from 'react-router';
 import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 import { neutralRecipe, presets } from './render';
 import { closePhotoFrame, photoRenderer, type PhotoFormat } from './photo-renderer';
+import { CreativeAssessment } from './CreativeAssessment';
 
 const controls = [
   ['exposure', 'Exposure'], ['warmth', 'Warmth'], ['contrast', 'Contrast'], ['saturation', 'Saturation'],
@@ -21,13 +24,22 @@ function blendLook(current: VisualRecipe, look: Partial<VisualRecipe>, amount: n
     version: look.version ?? current.version, presetVersionId: look.presetVersionId };
 }
 
+function encodedJpeg(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(new Error('Could not prepare the rendered preview.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function PhotoEditor({ source, save, assetId, initialRecipe, initialPrompt, conversationId }: {
   source: Blob;
   assetId: string;
   initialRecipe?: VisualRecipe;
   initialPrompt?: string;
   conversationId?: string;
-  save?: (image: Blob, edits: VisualRecipe, assetId: string) => Promise<void>;
+  save?: (image: Blob, edits: VisualRecipe, assetId: string, thread?: string) => Promise<void>;
 }) {
   const { apiFetch } = useAuth();
   const photoAdvice = usePhotoAdviceAvailable();
@@ -37,6 +49,16 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
   const [privacy, setPrivacy] = useState(false);
   const [advice, setAdvice] = useState<VisualEditResult>();
   const [asking, setAsking] = useState(false);
+  const askingRef = useRef(false);
+  const assessing = useRef(false);
+  const reviewWork = useRef<AbortController | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewConsent, setReviewConsent] = useState(false);
+  const [compareSource, setCompareSource] = useState(true);
+  const [assessment, setAssessment] = useState<{
+    recipe: VisualRecipe; review: VisualReviewResult & { renderedEvidence?: RenderedPhotoEvidence };
+    conversationId?: string; simulated: boolean;
+  }>();
   const [section, setSection] = useState<'Adjust' | 'Filters' | 'Crop'>('Adjust');
   const [format, setFormat] = useState<PhotoFormat>('image/png');
   const [approved, setApproved] = useState<VisualStandard[]>([]);
@@ -59,6 +81,7 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
     setRenderer(service);
     return () => {
       finishing.current?.abort();
+      reviewWork.current?.abort();
       service.dispose();
     };
   }, [source]);
@@ -146,7 +169,7 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
       if (mode === 'save') {
         if (blob.size > 10 * 1024 * 1024) throw new Error('This file exceeds the 10 MB library limit. Choose JPEG to save a smaller copy.');
         setBusy('saving');
-        await save?.(blob, recipe, assetId);
+        await save?.(blob, recipe, assetId, assessment?.conversationId ?? conversationId);
       }
       else setPrepared({ url: URL.createObjectURL(blob), recipe, format });
     } catch (failure) {
@@ -160,13 +183,15 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
   }
 
   const askForEdit = useCallback(async () => {
-    if (!privacy || prompt.trim().length < 3) return;
+    if (!privacy || prompt.trim().length < 3 || askingRef.current) return;
+    askingRef.current = true;
     setAsking(true);
     setError('');
     setAdvice(undefined);
     try {
       const response = await apiFetch('/api/visual/edit-advice', {
-        method: 'POST', body: { assetId, request: prompt, currentRecipe: recipe, conversationId, privacyConfirmed: privacy, previousRequests },
+        method: 'POST', body: { assetId, request: prompt, currentRecipe: recipe,
+          conversationId: assessment?.conversationId ?? conversationId, privacyConfirmed: privacy, previousRequests },
       });
       if (!response.ok) throw new Error(await readError(response));
       setAdvice(await response.json() as VisualEditResult);
@@ -174,8 +199,44 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
       setPrompt('');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not get editing advice.');
-    } finally { setAsking(false); }
-  }, [apiFetch, assetId, prompt, recipe, privacy, previousRequests, conversationId]);
+    } finally { setAsking(false); askingRef.current = false; }
+  }, [apiFetch, assetId, prompt, recipe, privacy, previousRequests, conversationId, assessment?.conversationId]);
+
+  async function assessRender() {
+    if (!renderer || !ready || !reviewConsent || assessing.current) return;
+    assessing.current = true;
+    setBefore(false);
+    setReviewing(true);
+    setError('');
+    const controller = new AbortController();
+    reviewWork.current = controller;
+    try {
+      let preview = await renderer.render(recipe, 1100, 'image/jpeg', controller.signal);
+      if (preview.size > 500_000) preview = await renderer.render(recipe, 760, 'image/jpeg', controller.signal);
+      const jpeg = await encodedJpeg(preview);
+      if (jpeg.length > 700_000) throw new Error('Could not fit this render within the review size limit.');
+      if (controller.signal.aborted) return;
+      const response = await apiFetch('/api/visual/review', {
+        method: 'POST', signal: controller.signal, body: { ids: [assetId], privacyConfirmed: true,
+          conversationId: assessment?.conversationId ?? conversationId, detail: 'studio',
+          request: 'Assess the current rendered edit for the intended marketing placement. Explain improvements and any remaining concerns.',
+          renderedPreview: { jpeg, recipe, compareSource },
+        },
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const result = await response.json() as Omit<NonNullable<typeof assessment>, 'recipe'>;
+      if (!controller.signal.aborted) {
+        setAssessment({ ...result, recipe });
+        setReviewConsent(false);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not review the rendered photo.');
+    } finally {
+      assessing.current = false;
+      reviewWork.current = null;
+      if (!controller.signal.aborted) setReviewing(false);
+    }
+  }
 
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]">
@@ -230,6 +291,24 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
             <button type="button" className={secondaryButtonClass} onClick={() => { setRecipe(advice.recipe); setBefore(false); setPreset(''); setAdvice(undefined); }}>Preview suggested adjustments</button>
           </div>}
         </form>}
+        {photoAdvice && <details className="space-y-2 rounded-md border border-studio-linen p-3">
+          <summary className="cursor-pointer font-semibold">Review rendered edit</summary>
+          <label className="flex gap-2 text-sm">
+            <input type="checkbox" checked={compareSource} disabled={reviewing} onChange={(event) => setCompareSource(event.target.checked)} /> Compare with the source image
+          </label>
+          <label className="flex gap-2 text-sm">
+            <input type="checkbox" checked={reviewConsent} disabled={reviewing} onChange={(event) => setReviewConsent(event.target.checked)} /> I have permission to use all reviewed images and they contain no identifiable private information.
+          </label>
+          <button type="button" className={buttonClass} disabled={!ready || !reviewConsent || reviewing || !!busy}
+            onClick={() => void assessRender()}>Assess this rendered edit</button>
+          {reviewing && <ThinkingBowl label="AI Advisor is reviewing the rendered photo" />}
+          {assessment && <div className="space-y-2">
+            {assessment.simulated && <p className="text-xs text-studio-muted">Simulated review of the supplied pixels.</p>}
+            {assessment.recipe !== recipe && <p className="text-xs text-studio-muted">This assessment is for an earlier set of adjustments.</p>}
+            <CreativeAssessment review={assessment.review} />
+            {assessment.conversationId && <Link className="text-sm underline" to={`/assistant?conversation=${assessment.conversationId}`}>Open review in Advisor</Link>}
+          </div>}
+        </details>}
         {error && <Alert kind="error">{error}</Alert>}
       </div>
       <fieldset className="space-y-3" disabled={asking}>

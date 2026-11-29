@@ -61,7 +61,7 @@ function AssetTile({ asset, active, open }: { asset: VisualAsset; active: boolea
   );
 }
 
-type Upload = { id: string; blob: Blob; label: string; parentId?: string; edits?: VisualRecipe };
+type Upload = { id: string; blob: Blob; label: string; parentId?: string; edits?: VisualRecipe; thread?: string };
 
 export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId, capture, style }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string; capture?: boolean; style?: number }) {
   const { me, apiFetch } = useAuth();
@@ -137,6 +137,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       const review = event.payload.review;
       const subject = review?.recommendedSubject ?? (event.assetIds.length === 1 ? 1 : undefined);
       const recipe = event.kind === 'recommendation' ? event.payload.recipe
+        : review?.renderedEvidence?.sourceAssetId === initialAssetId ? review.renderedEvidence.recipe
         : subject && event.assetIds[subject - 1] === initialAssetId
           ? (style !== undefined ? review?.styles?.[style]?.recipe : undefined) ?? review?.suggestedRecipe ?? review?.styles?.[0]?.recipe
           : undefined;
@@ -151,12 +152,13 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     setNotice('');
     setRetry(undefined);
     try {
+      const thread = request.thread ?? conversationId;
       const response = await apiFetch('/api/visual/assets', {
         method: 'POST', body: request.blob,
         headers: {
           'X-Photo-Id': request.id, 'X-Photo-Label': encodeURIComponent(request.label),
           ...(request.parentId && { 'X-Photo-Parent': request.parentId, 'X-Photo-Edits': JSON.stringify(request.edits),
-            ...(conversationId && { 'X-Photo-Conversation': conversationId }) }),
+            ...(thread && { 'X-Photo-Conversation': thread }) }),
         },
       });
       if (!response.ok) {
@@ -271,8 +273,8 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       {selected && <Card title={selected.label}>
         <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto}
           suggested={reviewPreview?.assetId === selected.id ? reviewPreview.recipe : undefined} initialPrompt={selected.id === initialAssetId ? initialPrompt : undefined}
-          conversationId={conversationId}
-          save={async (blob, edits, parentId) => { await upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits }); }} />
+          conversationId={conversationId ?? (reviewPreview?.assetId === selected.id ? reviewConversation : undefined)}
+          save={async (blob, edits, parentId, thread) => { await upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits, thread }); }} />
         {!advisor && selected.owned !== false && <PhotoSharing key={selected.id} id={selected.id} albums={albums} onChange={refreshSharing} />}
       </Card>}
       <Card title={advisor ? 'Photos for this review' : 'Your photo library'}>
@@ -340,7 +342,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
 
 function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested, conversationId }: {
   suggested?: VisualRecipe; initialPrompt?: string; conversationId?: string; asset: VisualAsset; assets: VisualAsset[]; onSource: (id: string) => void;
-  save: (blob: Blob, edits: VisualRecipe, parentId: string) => Promise<void>;
+  save: (blob: Blob, edits: VisualRecipe, parentId: string, thread?: string) => Promise<void>;
 }) {
   // Older derivatives may describe an edit of an already-rendered derivative.
   // Replay that recipe on its immediate input, preserving earlier edits.
@@ -388,6 +390,10 @@ function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested
       </button>}
     </div>}
     {image?.blob ? <PhotoEditor key={input.id} source={image.blob} save={input.owned === false ? undefined : save} assetId={input.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} conversationId={conversationId} /> : <p role="status">{image ? 'Photo unavailable.' : 'Loading image…'}</p>}
+    {image?.blob && <div className="flex flex-wrap gap-2">
+      <Link className={secondaryButtonClass} to={`/feed-planner?photo=${asset.id}`}>Use in Feed Planner</Link>
+      <Link className={secondaryButtonClass} to="/create" state={{ photoAssetId: asset.id }}>Prepare a content draft</Link>
+    </div>}
     {__MOCK_AUTH__ && image?.blob && <div className="flex flex-wrap items-end gap-2 border-t border-studio-linen pt-3">
       {!posts ? <button type="button" className={secondaryButtonClass} onClick={() => void loadPosts()}>Choose a draft to attach this version</button>
         : posts.length ? <>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { APPROVAL_EVENT_LABELS, AUDIENCE_LABELS, CHANNEL_LABELS, PACIFIC, pacificClock, pacificDay, pacificInstant, type PostDetail as Detail, type PostVersionView } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
@@ -55,6 +55,8 @@ export function VersionBody({ v }: { v: PostVersionView }) {
 
 export function PostDetail() {
   const { itemId } = useParams();
+  const location = useLocation();
+  const preferredPhotoId: unknown = location.state?.photoAssetId;
   const { me, apiFetch } = useAuth();
   const [post, setPost] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -166,7 +168,8 @@ export function PostDetail() {
           <>
             <VersionBody v={latest} />
             <div className="mt-4">
-              <PostPhoto itemId={post.id} versionId={latest.id} sha256={latest.media?.sha256 ?? null} canEdit={!locked && can('content.draft')} approved={open?.status === 'approved'} onChanged={load} />
+              <PostPhoto itemId={post.id} versionId={latest.id} sha256={latest.media?.sha256 ?? null} canEdit={!locked && can('content.draft')}
+                approved={open?.status === 'approved'} onChanged={load} preferredPhotoId={typeof preferredPhotoId === 'string' ? preferredPhotoId : undefined} />
             </div>
             <p className="mt-3 text-xs text-stone-500">
               Written by {latest.createdBy.name} {latest.origin === 'ai_draft' ? '(from an assistant draft)' : ''} on {fmt(latest.createdAt)} · version fingerprint{' '}
