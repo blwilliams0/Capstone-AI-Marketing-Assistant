@@ -50,7 +50,7 @@ it('retains selective older context and links ordered photo evidence, recommenda
     };
     const first = await upload(33);
     const second = await upload(49);
-    const input = { ids: [second, first], conversationId: id, privacyConfirmed: true, request: 'Compare candlelight options.' };
+    const input = { ids: [second, first], conversationId: id, privacyConfirmed: true, request: 'Compare candlelight options.', mode: 'brand_consistency' };
     expect((await post('/visual/review', colleague.token).send(input)).status).toBe(404);
     expect((await post('/visual/review').send({ ...input, request: 'invalid fixture' })).status).toBe(422);
     const review = await post('/visual/review').send(input);
@@ -59,6 +59,7 @@ it('retains selective older context and links ordered photo evidence, recommenda
     const images = structured.at(-1)?.images ?? [];
     expect(await Promise.all(images.map(async ({ bytes }) => (await sharp(bytes).metadata()).width))).toEqual([49, 33]);
     expect(structured.at(-1)?.prompt).toContain('winter campaign objective');
+    expect(structured.at(-1)?.system).toContain('Perform a brand consistency review');
     const advice = await post('/visual/edit-advice').send({
       request: 'A little less warm', conversationId: id, assetId: second, privacyConfirmed: true, currentRecipe: review.body.review.suggestedRecipe,
     });

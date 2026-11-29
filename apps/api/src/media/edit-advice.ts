@@ -95,7 +95,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       const simulated = provider.name === 'mock';
       const eventId = conversationId ? await recordCreativeEvent(deps.db, actor, conversationId, 'recommendation', [parsed.data.assetId],
         { ...checked.data, previousRecipe: parsed.data.currentRecipe, request: parsed.data.request, simulated },
-        references.map(({ versionId }) => versionId), !simulated) : undefined;
+        references.map(({ versionId }) => versionId), !simulated, documents.map((doc) => doc.versionId)) : undefined;
       return res.json({ ...checked.data, simulated, eventId });
     } catch (error) {
       if (!(error instanceof AiUnavailableError)) throw error;

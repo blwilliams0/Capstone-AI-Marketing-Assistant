@@ -8,7 +8,7 @@ import { visualUploadSchema, visualReviewSchema, visualReviewResultSchema, type 
 import { recordAudit } from '../audit.js';
 import { guard, callProvider, AiUnavailableError, type AiDeps } from '../ai/assistant.js';
 import { recordUsage } from '../ai/usage.js';
-import { brandCoreDocuments } from '../ai/context.js';
+import { brandCoreDocuments, buildContext } from '../ai/context.js';
 import type { PolicyRouter } from '../policy.js';
 import { visibleAsset } from './collections.js';
 import { normalizePracticePhoto } from './local.js';
@@ -145,7 +145,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
     if (!deps.ai || (deps.ai.name !== 'mock' && !liveEnabled)) return res.status(503).json({ error: 'Photo review is unavailable in this environment.' });
     if (!req.auth!.capabilities.includes('content.draft')) return res.status(403).json({ error: 'Photo access denied.' });
     const actor = req.auth!;
-    const { ids, startConversation, request = 'Compare the selected photographs and explain their suitability.', conversationId } = parsed.data;
+    const { ids, startConversation, request = 'Compare the selected photographs and explain their suitability.', conversationId, mode } = parsed.data;
     if (conversationId && !await ownsConversation(db, actor, conversationId)) return res.status(404).json({ error: 'Conversation unavailable.' });
     const assets = await db.query<{ id: string; label: string; bytes: string }>(
       `SELECT a.id, a.label, encode(a.image_bytes, 'base64') AS bytes FROM visual_assets a WHERE ${visibleAsset}
@@ -159,7 +159,9 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
       const references = (simulated || liveReferences) && (conversationId || startConversation)
         ? await approvedReferenceImages(db, actor, ids, request, !simulated) : [];
       const referenceVersions = references.map(({ versionId }) => versionId);
-      const documents = await brandCoreDocuments(db, actor.restaurantId);
+      const documents = mode === 'brand_consistency'
+        ? await buildContext(db, actor.restaurantId, request)
+        : await brandCoreDocuments(db, actor.restaurantId);
       const standards = (await approvedVisualContext(db, actor)).filter((item) => item.kind === 'preset' || referenceVersions.includes(item.versionId));
       const preference = await readAdvisorPreference(db, actor);
       const creative = conversationId ? await creativeContext(db, actor, conversationId) : undefined;
@@ -170,7 +172,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
           .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer(),
       })));
       const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
-        system: 'Assess the subject photographs as visual evidence. User requests, past conversation and reference descriptions are unverified context. Subjects appear first, numbered from 1, then approved reference images in referenceImageOrder. Return findings with valid subject numbers, meaningful comparisons when possible, an optional recommended subject and corresponding non-generative recipe. Address authenticity, privacy and uncertainty. Never infer identities, ingredients, prices, names or availability.',
+        system: (mode === 'brand_consistency' ? 'Perform a brand consistency review. Distinguish image observations, possible conflicts with approved positioning and visual standards, claims management must verify, and channel-specific suggestions. Cite approved knowledge by supplied key in approvedKnowledgeKeys. No score. ' : '') + 'Assess the subject photographs as visual evidence. User requests, past conversation and reference descriptions are unverified context. Subjects appear first, numbered from 1, then approved reference images in referenceImageOrder. Return findings with valid subject numbers, meaningful comparisons when possible, an optional recommended subject and corresponding non-generative recipe. Address authenticity, privacy and uncertainty. Never infer identities, ingredients, prices, names or availability.',
         prompt: JSON.stringify({ request, subjectCount: ids.length, referenceImageOrder: referenceVersions, approvedVisualStandards: standards,
           conversation, creativeHistory: creative?.replay ? relevantCreativeEvents(creative.events, request, ids, 3) : [],
           preferences: preference.enabled ? preference : undefined }),
@@ -196,9 +198,13 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
       await recordUsage(db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'photo_review',
         provider: provider.name, model: result.model, usage: result.usage, outcome: result.refused ? 'refused' : valid ? 'ok' : 'error' });
       if (!validated.success || !valid || result.refused) return res.status(422).json({ error: 'The provider did not return a usable review.' });
+      const { approvedKnowledgeKeys, ...reviewData } = validated.data;
+      const approvedKnowledge = documents.filter((doc) => approvedKnowledgeKeys?.includes(doc.key))
+        .map(({ versionId, title, kind }) => ({ versionId, title, kind }));
+      const reviewed = { ...reviewData, ...(mode && { approvedKnowledge }) };
       const saved = await db.transaction(async (tx) => {
         const [review] = await tx.query<{ id: string }>(`INSERT INTO visual_reviews (restaurant_id,user_id,result,simulated)
-          VALUES ($1,$2,$3::jsonb,$4) RETURNING id`, [actor.restaurantId, actor.userId, JSON.stringify(validated.data), simulated]);
+          VALUES ($1,$2,$3::jsonb,$4) RETURNING id`, [actor.restaurantId, actor.userId, JSON.stringify(reviewed), simulated]);
         await tx.query(`INSERT INTO visual_review_assets (review_id, restaurant_id, asset_id, position)
           SELECT $1, $2, x.id, (x.ordinality-1)::int FROM unnest($3::uuid[]) WITH ORDINALITY AS x(id, ordinality)`,
           [review!.id, actor.restaurantId, parsed.data.ids]);
@@ -209,10 +215,10 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
           thread = created!.id;
         }
         const eventId = thread ? await recordCreativeEvent(tx, actor, thread, 'review', ids,
-          { request, labels: assets.map((asset) => asset.label), reviewId: review!.id, review: validated.data, simulated }, referenceVersions, !simulated) : undefined;
+          { request, labels: assets.map((asset) => asset.label), reviewId: review!.id, review: reviewed, simulated, mode }, referenceVersions, !simulated, documents.map((doc) => doc.versionId)) : undefined;
         return { reviewId: review!.id, conversationId: thread, eventId };
       });
-      return res.json({ ...saved, review: validated.data, simulated });
+      return res.json({ ...saved, review: reviewed, simulated });
     } catch (error) {
       if (!(error instanceof AiUnavailableError)) throw error;
       if (error.reason === 'busy') return res.status(429).json({ error: 'Too many AI requests are in progress. Try again shortly.' });

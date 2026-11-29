@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import request from 'supertest';
 import { expect, it } from 'vitest';
 import { createHarness } from '../testing/harness.js';
-import { createMockAiProvider, type AnswerRequest } from '../ai/provider.js';
+import { createMockAiProvider, type AnswerRequest, type StructuredRequest } from '../ai/provider.js';
 import { cleanupAdvisorDocuments } from './routes.js';
 
 it('extracts all supported uploads in isolated workers and supplies only owned, relevant, active material', async () => {
@@ -91,5 +91,57 @@ it('blocks obvious private contact details before invoking a configured live-pat
       .send({ question: 'Summarize this fictional document.', documentIds: [upload.body.id], documentPrivacyConfirmed: true });
     expect(result.status).toBe(422);
     expect(providerCalls).toBe(0);
+  } finally { await h.db.close(); }
+});
+
+it('persists structured brand findings with validated document locations and rechecks access before showing or replaying them', async () => {
+  const mock = createMockAiProvider();
+  const answers: AnswerRequest[] = [];
+  const h = await createHarness({ ai: { ...mock, async structured<T>(input: StructuredRequest<T>) {
+    expect(input.system).toContain('Only supplied approved knowledge');
+    expect(input.documents.some((doc) => doc.text.includes('Use restrained language'))).toBe(true);
+    expect(input.documents.every((doc) => !doc.text.includes('Quince tart'))).toBe(true);
+    if (input.prompt.includes('Malformed output')) return { ...await mock.structured(input), data: {} as T };
+    const hasDocument = input.prompt.includes('Quince tart');
+    return { ...await mock.structured(input), data: input.schema.parse({
+      assessment: 'Treat this offer as unverified.',
+      findings: [{ category: 'verify', observation: hasDocument ? 'Confirm the fictional Quince tart offer.' : 'Confirm the fictional promotional claim.',
+        approvedKeys: [input.documents[0]?.key, 'D404'], locations: hasDocument
+          ? [{ attachment: 1, location: 'Page 2' }, { attachment: 1, location: 'Page 99' }] : [] }],
+      revisedWording: 'Ask about the current menu.',
+    }) };
+  }, async answer(input) { answers.push(input); return mock.answer(input); } } });
+  try {
+    const employee = await h.addUser('contributor');
+    const admin = await h.addUser('admin');
+    const post = (token: string, path: string) => request(h.app).post('/api' + path).auth(token, { type: 'bearer' });
+    const knowledge = await post(employee.token, '/knowledge').send({ kind: 'brand_rule', title: 'Promotional language', body: 'Use restrained language.' }).expect(201);
+    await post(admin.token, '/knowledge/versions/' + knowledge.body.versionId + '/approve').send({}).expect(200);
+    await post(admin.token, '/knowledge/' + knowledge.body.itemId + '/brand-core').send({ inBrandCore: true }).expect(200);
+    const ask = (body: object) => post(employee.token, '/assistant/ask').send(body);
+    await ask({ mode: 'brand_consistency', question: 'Malformed output' }).expect(502);
+    const text = await ask({ mode: 'brand_consistency', question: 'Review this promotional claim for restraint.' }).expect(200);
+    expect(text.body.answer).toContain('Suggested wording');
+    const upload = await post(employee.token, '/assistant/documents').type('application/octet-stream')
+      .set('x-document-name', 'fictional-menu.pdf').send(await readFile(new URL('./fixtures/fictional-menu.pdf', import.meta.url))).expect(201);
+    const review = await ask({ mode: 'brand_consistency', question: 'Review the menu including page 2.',
+      documentIds: [upload.body.id], documentPrivacyConfirmed: true }).expect(200);
+    const id = review.body.conversationId;
+    const thread = (token: string) => request(h.app).get('/api/assistant/conversations/' + id).auth(token, { type: 'bearer' });
+    const saved = await thread(employee.token).expect(200);
+    expect(saved.body.messages[1].brandReview.findings[0]).toMatchObject({
+      approved: [{ versionId: knowledge.body.versionId }],
+      locations: [{ file: 'fictional-menu.pdf', location: 'Page 2' }],
+    });
+    expect(saved.body.messages[1].content).not.toContain('Page 99');
+    await thread(admin.token).expect(404);
+    await ask({ conversationId: id, question: 'What wording did you recommend?' }).expect(200);
+    expect(answers.at(-1)?.history[0]?.answer).toContain('Ask about the current menu.');
+    await post(employee.token, '/assistant/documents/' + upload.body.id + '/manage').send({ action: 'remove' }).expect(200);
+    await ask({ conversationId: id, question: 'Should we keep the claim?' }).expect(200);
+    expect(answers.at(-1)?.history).toEqual([]);
+    const revoked = await thread(employee.token).expect(200);
+    expect(revoked.body.messages[1].brandReview).toBeNull();
+    expect(revoked.body.messages[1].content).not.toContain('Quince tart');
   } finally { await h.db.close(); }
 });

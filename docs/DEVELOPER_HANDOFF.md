@@ -183,3 +183,12 @@ PDF reading order follows the text layer and can differ from visual reading orde
 Upload solely material approved for use with the configured provider. The live document path rejects obvious email addresses and common US phone/identity number formats. That check cannot identify all sensitive material. The app retains consent requirements, revalidates ownership and sends capped excerpts as unverified user data. Deleting an extract does not erase information already present in conversation messages or provider-side history. See [API details](API.md).
 
 A local Poppler and Tesseract experiment recovered a line from a fictional scanned PDF with a one-page, 1,200-pixel render and separate 10-second timeouts for rasterization and OCR. Those OS binaries and models are outside the application's pinned dependencies. Shipping OCR requires packaging them for supported hosts and isolating native rasterization and OCR behind page, pixel, memory and time budgets. In this release, image-only PDFs receive the local OCR or text-export instructions.
+
+
+### Brand Studio onboarding for management
+
+- **Identity and positioning.** Confirm the restaurant identity, distinctive dining experience, hospitality standards and language staff can use. Save stable wording as short Brand Rules and confirmed facts as Facts.
+- **Voice and audience.** Use Strategy to describe the local and returning guest audience, visitors and first-time diners, private events and referrals. Include channel-specific examples and the wording to avoid in email, social, web, Google Business Profile and print.
+- **Menu, wine and events.** Review information about seasonal changes, wine service, dining experiences, private-event spaces and referral arrangements. Record the source, owner and review or expiry date wherever details can change. Identify anything staff should confirm before quoting.
+- **Photography.** Approve the relevant authenticity, framing and color guidance. Manage visual presets and permissions through Visual Standards. Make external image use a separate exact-version consent decision.
+- **Approval.** Use a management interview or enter proposals in Brand Studio. Review each exact version before approving it. Retire stale guidance and keep transient offerings out of the stable brand core. Record the reason when rejecting or retiring rules.

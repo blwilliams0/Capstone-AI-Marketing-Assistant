@@ -152,12 +152,12 @@ export function Assistant() {
     setError(null);
     try {
       const response = await apiFetch('/api/visual/review', { method: 'POST', signal: controller.signal,
-        body: { ids, request: text, conversationId: id, startConversation: !id, privacyConfirmed: true } });
+        body: { ids, request: text, conversationId: id, startConversation: !id, privacyConfirmed: true, mode: mode === 'brand_consistency' ? mode : undefined } });
       if (!response.ok) return setError(await readError(response));
       const { conversationId: thread } = await response.json() as { conversationId: string };
       if (controller.signal.aborted) return;
       setConversationId(thread);
-      if (!id) navigate(`/assistant?conversation=${thread}`, { replace: true });
+      if (!id) navigate(`/assistant?conversation=${thread}${mode ? `&mode=${mode}` : ''}`, { replace: true });
       setQuestion('');
       await Promise.all([loadAttachments(thread, controller.signal), loadHistory()]);
     } catch {
@@ -166,7 +166,7 @@ export function Assistant() {
       request.current = null;
       setBusy(false);
     }
-  }, [apiFetch, loadAttachments, loadHistory, navigate]);
+  }, [apiFetch, loadAttachments, loadHistory, mode, navigate]);
 
   const submit = useCallback(async (text: string, id?: string, documents?: DocumentAttachment[], feedEvaluationId?: string) => {
     if (request.current || text.trim().length < 3) return;
@@ -315,6 +315,7 @@ export function Assistant() {
 
         {creativeEvents.length > 0 && <div className="space-y-3">
           <h2 className="font-semibold">Creative work in this conversation</h2>
+          {mode === 'brand_consistency' && canDraft && <Link className={secondaryButtonClass} to="/create">Open content drafting</Link>}
           {[...creativeEvents].reverse().map((event) => <CreativeEntry key={event.id} event={event} conversation={conversationId!} />)}
         </div>}
         {error && <Alert kind="error">{error}</Alert>}
@@ -405,7 +406,7 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
   const review = payload.review;
   const recommended = review?.recommendedSubject ?? (assetIds.length === 1 ? 1 : undefined);
   const asset = kind === 'derivative' ? assetIds[1] : kind === 'recommendation' ? assetIds[0] : recommended && assetIds[recommended - 1];
-  const label = kind === 'review' ? 'Photo review' : kind === 'recommendation' ? 'Editing recommendation' : 'Saved edited copy';
+  const label = kind === 'review' ? (payload.mode === 'brand_consistency' ? 'Photo brand review' : 'Photo review') : kind === 'recommendation' ? 'Editing recommendation' : 'Saved edited copy';
   return <section className="space-y-2 rounded-xl border border-studio-ivory bg-studio-pearl p-4 text-sm">
     <h3 className="font-semibold">{label}</h3>
     {payload.request && <p className="whitespace-pre-wrap">{payload.request}</p>}
@@ -416,6 +417,10 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
       {[...review.observations, ...review.brandConsiderations, ...review.recommendations, ...review.verify].map((note, index) => <li key={index}>{note}</li>)}
       {review.findings?.map((item) => <li key={item.subject}>Photo {item.subject} · {item.composition} · {item.lighting} · {item.brandAlignment}</li>)}
     </ul>}
+    {review?.approvedKnowledge?.length ? <div>
+      <h4 className="font-semibold">Approved standards referenced</h4>
+      <ul className="list-disc pl-5">{review.approvedKnowledge.map((source) => <li key={source.versionId}>{source.title}</li>)}</ul>
+    </div> : null}
     {payload.rationale && <p>{payload.rationale}</p>}
     {kind === 'derivative' && <p>{payload.labels?.[0]}</p>}
     {asset && <Link className="inline-block underline underline-offset-4"

@@ -13,12 +13,31 @@ export async function ownsConversation(db: Db, actor: AuthContext, id: string) {
 }
 
 export async function recordCreativeEvent(db: Db, actor: AuthContext, id: string, kind: EventKind,
-  assetIds: string[], payload: object, referenceVersions: string[] = [], liveReferences = false) {
+  assetIds: string[], payload: object, referenceVersions: string[] = [], liveReferences = false, knowledgeDependencies: string[] = []) {
   const [event] = await db.query<{ id: string }>(`INSERT INTO conversation_creative_events
-    (conversation_id, restaurant_id, user_id, kind, asset_ids, payload, reference_versions, live_references)
-    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8) RETURNING id`,
-  [id, actor.restaurantId, actor.userId, kind, assetIds, JSON.stringify(payload), referenceVersions, liveReferences]);
+    (conversation_id, restaurant_id, user_id, kind, asset_ids, payload, reference_versions, live_references, knowledge_dependencies)
+    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9) RETURNING id`,
+  [id, actor.restaurantId, actor.userId, kind, assetIds, JSON.stringify(payload), referenceVersions, liveReferences, knowledgeDependencies]);
   return event!.id;
+}
+
+export async function canReplayKnowledge(db: Db, actor: AuthContext, conversationId: string) {
+  const [result] = await db.query<{ allowed: boolean }>(`
+    SELECT NOT EXISTS (
+      SELECT 1 FROM (
+        SELECT unnest(knowledge_dependencies) AS id FROM conversation_messages
+        WHERE conversation_id = $1 AND restaurant_id = $2
+        UNION
+        SELECT unnest(knowledge_dependencies) AS id FROM conversation_creative_events
+        WHERE conversation_id = $1 AND restaurant_id = $2 AND user_id = $3
+      ) AS dependency
+      WHERE NOT EXISTS (
+        SELECT 1 FROM knowledge_versions v JOIN knowledge_items i ON i.id = v.item_id AND i.restaurant_id = v.restaurant_id
+        WHERE v.id = dependency.id AND v.restaurant_id = $2 AND v.status = 'approved' AND i.retired_at IS NULL
+          AND (v.expires_at IS NULL OR v.expires_at > now())
+      )
+    ) AS allowed`, [conversationId, actor.restaurantId, actor.userId]);
+  return result?.allowed === true;
 }
 
 export async function creativeContext(db: Db, actor: AuthContext, id: string) {
@@ -26,7 +45,10 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
   const [feed] = await db.query<{ id: string | null }>(
     'SELECT feed_evaluation_id AS id FROM conversations WHERE restaurant_id=$1 AND user_id=$2 AND id=$3', [actor.restaurantId, actor.userId, id]);
   const feedAllowed = feed && (!feed.id || (await ownedFeedEvaluations(db, actor, feed.id)).length > 0);
-  const documentsAllowed = await canReplayDocumentHistory(db, actor.restaurantId, actor.userId, id);
+  const [documentsAllowed, knowledgeAllowed] = await Promise.all([
+    canReplayDocumentHistory(db, actor.restaurantId, actor.userId, id),
+    canReplayKnowledge(db, actor, id),
+  ]);
   const events = await db.query<{ id: string; kind: EventKind; assetIds: string[]; payload: unknown;
     references: string[]; live: boolean; visible: boolean; createdAt: string }>(`
     SELECT e.id, e.kind, e.asset_ids AS "assetIds",
@@ -44,7 +66,7 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
     : [new Set<string>(), new Set<string>()];
   const authorized = events.filter((event) => actor.capabilities.includes('content.draft') && event.visible
     && event.references.every((version) => (event.live ? consented : eligible).has(version)));
-  const replay = Boolean(feedAllowed) && documentsAllowed && authorized.length === events.length;
+  const replay = Boolean(feedAllowed) && documentsAllowed && knowledgeAllowed && authorized.length === events.length;
   return {
     replay,
     events: authorized.filter((event) => event.payload && (event.kind === 'derivative' || replay))

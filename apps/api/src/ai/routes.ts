@@ -115,13 +115,21 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
       res.status(404).json({ error: 'Conversation not found.' });
       return;
     }
+    const creative = await creativeContext(db, a, conv.id);
     const messages = await db.query(
-      `SELECT id, role, content, sources, created_at FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq`,
-      [conv.id],
+      `SELECT id, role,
+        CASE WHEN $2 AND role = 'assistant' AND has_brand_review THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
+        CASE WHEN $2 AND has_brand_review THEN '[]'::jsonb ELSE sources END AS sources,
+        CASE WHEN $2 THEN NULL ELSE brand_review END AS "brandReview", created_at
+        FROM (
+          SELECT *, bool_or(brand_review IS NOT NULL) OVER () AS has_brand_review
+          FROM conversation_messages WHERE conversation_id = $1
+        ) AS thread ORDER BY seq`,
+      [conv.id, !creative.replay],
     );
     const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
     res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, title: conv.title }, messages,
-      feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: (await creativeContext(db, a, conv.id)).events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
+      feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: creative.events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
   });
 
   r.post('/drafts/generate', 'content.draft', aiLimit, async (req, res) => {

@@ -28,6 +28,7 @@ export const visualReviewSchema = z.object({
   request: z.string().trim().min(3).max(2000).optional(),
   conversationId: z.uuid().optional(),
   startConversation: z.boolean().optional(),
+  mode: z.literal('brand_consistency').optional(),
 });
 const reviewNotes = z.array(z.string().trim().min(1).max(400)).max(6);
 export const visualReviewResultSchema = z.object({
@@ -43,6 +44,7 @@ export const visualReviewResultSchema = z.object({
   })).max(3).optional(),
   recommendedSubject: z.number().int().min(1).max(3).optional(),
   referenceVersions: z.array(z.uuid()).max(2).optional(),
+  approvedKnowledgeKeys: z.array(z.string().max(12)).max(6).optional(),
   suggestedRecipe: visualRecipeSchema.optional(),
 });
 export type VisualReviewResult = z.infer<typeof visualReviewResultSchema>;
@@ -195,7 +197,10 @@ export interface CreativeEvent {
   payload: {
     request?: string;
     labels?: string[];
-    review?: VisualReviewResult;
+    review?: Omit<VisualReviewResult, 'approvedKnowledgeKeys'> & {
+      approvedKnowledge?: { versionId: string; title: string; kind: string }[];
+    };
+    mode?: 'brand_consistency';
     recipe?: VisualRecipe;
     previousRecipe?: VisualRecipe;
     rationale?: string;
