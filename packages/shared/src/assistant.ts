@@ -6,8 +6,23 @@ export const advisorDocumentSchema = z.object({
 });
 export type AdvisorDocument = z.infer<typeof advisorDocumentSchema>;
 
+export const ADVISOR_MESSAGE_MAX = 20_000;
+export const ADVISOR_COUNTER_START = 18_000;
+const unsupportedMessageCharacters = /[^\P{Cc}\t\r\n]/u;
+
+export function advisorMessageIssue(text: string, hasAttachments: boolean): string | undefined {
+  if (text.length > ADVISOR_MESSAGE_MAX) return 'Keep your message to 20,000 characters or fewer.';
+  if (unsupportedMessageCharacters.test(text)) return 'Remove unsupported control characters from the message.';
+  if (!text.trim() && !hasAttachments) return 'Write a message or attach a file.';
+}
+
+export function advisorAttachmentLabel(hasDocuments: boolean, hasPhotos: boolean): string {
+  return hasDocuments && hasPhotos ? 'Documents and photos attached'
+    : hasPhotos ? 'Photos attached' : 'Documents attached';
+}
+
 export const askSchema = z.object({
-  question: z.string().trim().min(3, 'Please write a question').max(2000),
+  question: z.string().default(''),
   conversationId: z.string().uuid().optional(),
   feedEvaluationId: z.uuid().optional(),
   documents: z.array(advisorDocumentSchema).max(3).optional(),
@@ -17,12 +32,15 @@ export const askSchema = z.object({
   documentPrivacyConfirmed: z.literal(true).optional(),
   mode: z.enum(['brand_consistency', 'strategy']).optional(),
   performanceWindow: z.object({ from: z.iso.date(), through: z.iso.date() }).optional(),
+}).superRefine((request, ctx) => {
+  const issue = advisorMessageIssue(request.question, Boolean(request.documents?.length || request.documentIds?.length || request.photoIds?.length));
+  if (issue) ctx.addIssue({ code: 'custom', path: ['question'], message: issue });
 }).refine((request) => ((request.documents?.length ?? 0) + (request.documentIds?.length ?? 0) <= 3)
   && ((!request.documents?.length && !request.documentIds?.length) || request.documentPrivacyConfirmed === true), {
   message: 'Confirm that you are allowed to use these documents and they contain no private guest or employee information.',
 }).refine(({ photoIds, photoPrivacyConfirmed }) => !photoIds || photoPrivacyConfirmed === true, {
   message: 'Confirm that the photographs are appropriate to use.',
-});
+}).transform((request) => ({ ...request, question: request.question.trim() }));
 export type AskRequest = z.infer<typeof askSchema>;
 
 export interface SourceRef {

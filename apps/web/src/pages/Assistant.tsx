@@ -4,10 +4,13 @@ import { Composer, PhotoAttachment } from '../advisor/Composer';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KNOWLEDGE_KIND_LABELS, type AskResponse, type CreativeEvent, type DocumentAttachment, type DocumentBlock, type AssistantStatus, type KnowledgeKind, type SourceRef } from '@the-pocket/shared';
+import { advisorAttachmentLabel, advisorMessageIssue, KNOWLEDGE_KIND_LABELS, type AskResponse, type CreativeEvent, type DocumentAttachment, type DocumentBlock, type AssistantStatus, type KnowledgeKind, type SourceRef } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, secondaryButtonClass } from '../ui';
 import { VisualWorkspace } from './VisualStudio';
+
+// Preserve structured review for requests in its tighter size range.
+const fitsPhotoReview = (text: string) => text.length >= 3 && text.length <= 2000;
 
 interface Turn {
   question: string;
@@ -155,7 +158,7 @@ export function Assistant() {
   }, [requestedConversation, openConversation]);
 
   const submitPhotos = useCallback(async (text: string, ids: string[], id?: string) => {
-    if (request.current) return;
+    if (request.current) return false;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -164,15 +167,17 @@ export function Assistant() {
     try {
       const response = await apiFetch('/api/visual/review', { method: 'POST', signal: controller.signal,
         body: { ids, request: text, conversationId: id, startConversation: !id, privacyConfirmed: true, mode: mode === 'brand_consistency' ? mode : undefined } });
-      if (!response.ok) return setError(await readError(response));
+      if (!response.ok) { setError(await readError(response)); return false; }
       const { conversationId: thread } = await response.json() as { conversationId: string };
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return false;
       setConversationId(thread);
       if (!id) navigate(`/assistant?conversation=${thread}${mode ? `&mode=${mode}` : ''}`, { replace: true });
-      setQuestion('');
+      setQuestion((current) => current === text ? '' : current);
       await Promise.all([loadAttachments(thread, controller.signal), loadHistory()]);
+      return true;
     } catch {
       if (!controller.signal.aborted) setError('Could not send the photo review. Try again.');
+      return false;
     } finally {
       request.current = null;
       setBusy(false);
@@ -180,7 +185,7 @@ export function Assistant() {
   }, [apiFetch, loadAttachments, loadHistory, mode, navigate]);
 
   const submit = useCallback(async (text: string, id?: string, documents?: DocumentAttachment[], feedEvaluationId?: string, photoIds?: string[]) => {
-    if (request.current || text.trim().length < 3) return;
+    if (request.current || advisorMessageIssue(text, Boolean(documents?.length || photoIds?.length))) return false;
     const controller = new AbortController();
     request.current = controller;
     setQuestion(text);
@@ -193,11 +198,11 @@ export function Assistant() {
             from: new URLSearchParams(location.search).get('from'), through: new URLSearchParams(location.search).get('through'),
           } : undefined, documentIds: documents?.map((file) => file.id), documentPrivacyConfirmed: documents?.length ? true : undefined, mode }, signal: controller.signal,
       });
-      if (controller.signal.aborted) return;
-      if (!res.ok) return setError(await readError(res));
+      if (controller.signal.aborted) return false;
+      if (!res.ok) { setError(await readError(res)); return false; }
       const out = (await res.json()) as AskResponse;
-      if (controller.signal.aborted) return;
-      setTurns((previous) => [...previous, { question: text, answer: out.answer, sources: out.sources, consulted: out.consulted }]);
+      if (controller.signal.aborted) return false;
+      setTurns((previous) => [...previous, { question: text || advisorAttachmentLabel(Boolean(documents?.length), Boolean(photoIds?.length)), answer: out.answer, sources: out.sources, consulted: out.consulted }]);
       setConversationId(out.conversationId);
       if (!id) {
         const next = new URLSearchParams(location.search);
@@ -211,8 +216,10 @@ export function Assistant() {
       }
       setQuestion((current) => current === text ? '' : current);
       if (!id) void loadHistory().catch(() => setError('The reply was saved, but the history could not refresh.'));
+      return true;
     } catch {
       if (!controller.signal.aborted) setError('Could not send the question. Try again.');
+      return false;
     } finally {
       if (request.current === controller) {
         request.current = null;
@@ -224,12 +231,12 @@ export function Assistant() {
   useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
-    if (!handoff?.question || consumed.current === location.key || (handoff.conversationId && handoff.conversationId !== conversationId)) return;
+    if (handoff?.question === undefined || consumed.current === location.key || (handoff.conversationId && handoff.conversationId !== conversationId)) return;
     if (!handoff.assetId && !handoff.photoIds?.length && !status) return;
     consumed.current = location.key;
     const files = takeDocuments(handoff.documentKey);
     if (files) setHandoffDocuments(files);
-    if (handoff.photoIds?.length && files?.length && canDraft) {
+    if (handoff.photoIds?.length && (files?.length || !fitsPhotoReview(handoff.question)) && canDraft) {
       void submit(handoff.question, handoff.conversationId, files, handoff.feedEvaluationId, handoff.photoIds);
     } else if (handoff.photoIds?.length && canDraft) {
       void submitPhotos(handoff.question, handoff.photoIds);
@@ -333,10 +340,14 @@ export function Assistant() {
         </div>}
         <Composer value={question} onChange={setQuestion} pending={busy} autoFocus documentAction
           attachmentTools={canDraft && Boolean(status?.photoAdviceAvailable)} disabled={opening || documentBusy || !status?.available}
+          hasPendingDocuments={Boolean(handoffDocuments?.length)}
           onSend={(text, photoIds, documents) => {
-            if (photoIds && (documents?.length || handoffDocuments?.length || attachments.some((file) => file.state === 'active'))) void submit(text, conversationId, documents ?? handoffDocuments, undefined, photoIds);
-            else if (photoIds) void submitPhotos(text, photoIds, conversationId);
-            else void submit(text, conversationId, documents ?? handoffDocuments);
+            const files = documents ?? handoffDocuments;
+            if (photoIds && fitsPhotoReview(text)
+              && !files?.length && !attachments.some((file) => file.state === 'active')) {
+              return submitPhotos(text, photoIds, conversationId);
+            }
+            return submit(text, conversationId, files, undefined, photoIds);
           }}>
           {busy && <button type="button" className="text-sm underline" onClick={() => request.current?.abort()}>Cancel response display</button>}
         </Composer>

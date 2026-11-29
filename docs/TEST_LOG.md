@@ -579,3 +579,11 @@ The Test 02 regression uses the same fictional seasonal menu in TXT, PDF, DOCX, 
 In isolated Chromium, a native mixed drop on At a Glance uploaded the test menu and photo, displayed progress, and rejected the unsupported file. Removing the document left the typed prompt intact. Pasting a PNG into Advisor attached it and kept the typed prompt and the consent gate. The browser checks used fictional files and did not submit the prompt. Real-provider Test 02 has yet to be repeated.
 
 Final verification passed build, typecheck, lint, bundle checks and 278 automated tests. Vite reported the 500.95 kB main-chunk size warning. No paid provider calls were made.
+
+## Advisor message length and conversational defaults
+
+Mock and spy tests cover greetings, acknowledgments, one-character input, the full 20,000-character request reaching the provider and history, and rejection of oversized, whitespace-only and control-character inputs. Attachment-only document, photo and mixed turns retain consent and access checks, return a contextual clarification without a provider call, and support a follow-up with the attached evidence. A fake Claude client verifies that the existing provider context cap prevents dispatch.
+
+Chromium confirmed that At a Glance and AI Advisor both enable short messages, block whitespace-only input, retain all 20,001 characters of an over-limit paste, and enable Send when trimmed to 20,000 characters. The counter stays hidden for short messages. Conversational guidance was checked with mock and spy providers. No paid calls were made.
+
+Build, typecheck, lint, bundle checks and 280 automated tests passed. Vite reported the 501.88 kB main-chunk warning.

@@ -82,9 +82,12 @@ export function createMockAiProvider(): AiProvider {
   return {
     name: 'mock',
     async answer(req) {
-      const first = req.documents[0];
+      const message = req.displayQuestion ?? req.question;
+      const greeting = /^(?:hi|hello|hey)[!.?,]*$/i.test(message);
+      const acknowledgment = /^(?:ok(?:ay)?|thanks|thank you|no)[!.?,]*$/i.test(message);
+      const first = greeting || acknowledgment ? undefined : req.documents[0];
       return {
-        text: `[MOCK ANSWER - no AI was called] You asked: "${(req.displayQuestion ?? req.question).slice(0, 200)}". ${
+        text: greeting ? 'Hi! How can I help?' : acknowledgment ? 'Got it.' : `[MOCK ANSWER - no AI was called] You asked: "${message.slice(0, 200)}". ${
           first ? `The most relevant approved source is "${first.title}".` : 'No approved knowledge matched this question yet.'
         }`,
         citations: first ? [{ documentKey: first.key, citedText: first.text.slice(0, 160) }] : [],

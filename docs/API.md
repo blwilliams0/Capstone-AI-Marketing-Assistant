@@ -246,3 +246,5 @@ Strategy can accept `performanceWindow: { from, through }` in `POST /api/assista
 | `GET/POST /api/notification-preferences` | Active member, self only. Boolean fields `inApp`, `email`, `events`, `reminders`, `automatic`. GET also reports the caller’s most recent provider confirmation if present. |
 
 The visual collection list reports whether the caller owns an album. The visual asset list reports its currently applicable sharing scope. Uploads still use individual bounded requests. Sharing still uses the revision-guarded collection API. The API sends private, no-store cache directives.
+
+Advisor's `POST /api/assistant/ask` accepts questions up to 20,000 characters, subject to the existing request and provider context limits. A blank or omitted question is accepted with at least one eligible, consented attachment and returns a brief clarification without invoking the provider. The stored turn and attachment associations support the user's next message.

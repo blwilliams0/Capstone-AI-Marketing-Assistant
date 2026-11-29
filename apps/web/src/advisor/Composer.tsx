@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
+import { ADVISOR_COUNTER_START, ADVISOR_MESSAGE_MAX, advisorMessageIssue, type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { imageAccept, pastedImages, prepareAttachments } from './attachment-files';
 import { secondaryButtonClass } from '../ui';
@@ -49,9 +49,9 @@ export function usePhotoAdviceAvailable() {
   return Boolean(canAsk && available);
 }
 
-export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, children }: {
-  value: string; onChange: (value: string) => void; onSend: (value: string, photoIds?: string[], documents?: DocumentAttachment[]) => void;
-  home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean; children?: ReactNode;
+export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, hasPendingDocuments, children }: {
+  value: string; onChange: (value: string) => void; onSend: (value: string, photoIds?: string[], documents?: DocumentAttachment[]) => void | Promise<boolean>;
+  home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean; hasPendingDocuments?: boolean; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
   const [picker, setPicker] = useState<'actions' | 'photos'>();
@@ -60,8 +60,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [album, setAlbum] = useState('');
   const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
   const [documentConsent, setDocumentConsent] = useState(false);
-  const sentDocuments = useRef(false);
-  const sentPhotos = useRef(false);
+  const sending = useRef(false);
   const documentInput = useRef<HTMLInputElement>(null);
   const [attachedPhotos, setAttachedPhotos] = useState<VisualAsset[]>([]);
   const [confirmed, setConfirmed] = useState(false);
@@ -164,26 +163,28 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     else setError(await readError(response));
   }
 
-  const blocked = disabled || pending || loading || value.trim().length < 3 || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent);
+  const messageIssue = advisorMessageIssue(value, Boolean(attachedPhotos.length || documents.length || hasPendingDocuments));
+  const showCounter = value.length >= ADVISOR_COUNTER_START;
+  const showMessageIssue = Boolean(messageIssue && (value.trim() || showCounter));
+  const blocked = disabled || pending || loading || Boolean(messageIssue)
+    || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent);
   const activeAlbum = albums.find((entry) => entry.id === album);
-  const send = () => {
-    if (blocked) return;
-    sentDocuments.current = documents.length > 0;
-    sentPhotos.current = attachedPhotos.length > 0;
-    onSend(value.trim(), attachedPhotos.length ? attachedPhotos.map(({ id }) => id) : undefined, documents.length ? documents : undefined);
+  const send = async () => {
+    if (blocked || sending.current) return;
+    sending.current = true;
+    try {
+      const saved = await onSend(value.trim(), attachedPhotos.length ? attachedPhotos.map(({ id }) => id) : undefined,
+        documents.length ? documents : undefined);
+      if (saved) {
+        setAttachedPhotos([]);
+        setConfirmed(false);
+        setDocuments([]);
+        setDocumentConsent(false);
+      }
+    } finally {
+      sending.current = false;
+    }
   };
-  useEffect(() => {
-    if (!value && !pending && sentPhotos.current) {
-      sentPhotos.current = false;
-      setAttachedPhotos([]);
-      setConfirmed(false);
-    }
-    if (!value && !pending && sentDocuments.current) {
-      sentDocuments.current = false;
-      setDocuments([]);
-      setDocumentConsent(false);
-    }
-  }, [value, pending]);
 
   const tool = 'grid size-9 place-items-center rounded-full text-studio-muted hover:bg-studio-linen disabled:opacity-50';
   return <form className={`relative rounded-[20px] border border-studio-ivory bg-studio-pearl p-3 sm:p-4 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
@@ -215,7 +216,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       event.preventDefault();
       void receive(images);
     }}
-    onSubmit={(event) => { event.preventDefault(); send(); }}
+    onSubmit={(event) => { event.preventDefault(); void send(); }}
     onKeyDown={(event) => {
       if (event.key === 'Escape' && picker) { setPicker(undefined); launchButton.current?.focus(); }
     }}>
@@ -238,14 +239,20 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     <div className="relative">
       {home && !value && <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 text-studio-muted">What are we <em>cookin’</em> up today?</span>}
       <textarea ref={textarea} aria-label="Ask AI Advisor" placeholder={home ? undefined : 'Ask a marketing question…'}
-        rows={3} maxLength={2000} value={value} onChange={(event) => onChange(event.target.value)}
+        rows={3} aria-describedby={showCounter || showMessageIssue ? 'advisor-message-limit' : undefined}
+        aria-invalid={showMessageIssue} value={value} onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            send();
+            void send();
           }
         }} className="block w-full resize-y bg-transparent px-1 py-1 text-base" />
     </div>
+    {(showCounter || showMessageIssue) && <p id="advisor-message-limit"
+      className={`mt-1 text-right text-xs ${messageIssue ? 'text-red-800' : 'text-studio-muted'}`}>
+      {messageIssue && <span role="alert">{messageIssue} </span>}
+      {showCounter && `${value.length.toLocaleString('en-US')} / ${ADVISOR_MESSAGE_MAX.toLocaleString('en-US')} characters`}
+    </p>}
     {documentAction && <button type="button" className="mb-2 text-sm underline underline-offset-4"
       disabled={disabled || pending || loading || documents.length >= 3} onClick={() => documentInput.current?.click()}>Upload documents</button>}
     {error && <p role="alert" className="my-2 text-sm text-studio-ink">{error}</p>}

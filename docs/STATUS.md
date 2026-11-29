@@ -238,3 +238,5 @@ Coordinate ownership and migration numbers before starting overlapping implement
 ### Live evaluation refinement
 
 Advisor supplies complete indexed small attachments and retrieves bounded neighboring sections from larger uploads. Source locations, status headings, table headers and coverage stay with the working evidence. Both Advisor composers support mixed file drops and pasted images alongside the existing picker. [Evaluation plan](AI_EVALUATION.md)
+
+Advisor accepts one-character messages and up to 20,000 characters in both composers. Attachment-only turns ask what to do with the files after the usual access and consent checks. The clarification uses no provider call. Default replies match the request’s level of detail and prioritize the current instruction over enabled presentation preferences.

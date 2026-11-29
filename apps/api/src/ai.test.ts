@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import request from 'supertest';
+import sharp from 'sharp';
+import { randomUUID } from 'node:crypto';
 import { createClaudeAiProvider, toDocumentBlocks, CLAUDE_MODEL, type ClaudeClient } from './ai/claude.js';
 import { createMockAiProvider, type AiDocument, type AiProvider, type AnswerRequest } from './ai/provider.js';
 import { checkDraft, draftOutputSchema } from './ai/assistant.js';
@@ -356,4 +358,66 @@ it('grounds strategy in current approved knowledge and bounded first-party activ
     expect(activity.verifiedBusinessMeasurements).toBeNull();
     expect(input.question).not.toMatch(/Private caption fixture|Private unapproved draft|Other tenant activity|Future beyond sampled window/);
   } finally { await h.db.close(); }
+});
+
+it('accepts short and 20,000-character Advisor messages and clarifies consented attachment-only turns without calling AI', async () => {
+  const mock = createMockAiProvider();
+  const calls: AnswerRequest[] = [];
+  const h = await createHarness({ ai: { ...mock, async answer(input) { calls.push(input); return mock.answer(input); } } });
+  try {
+    const employee = await h.addUser('contributor');
+    const ask = (body: object) => request(h.app).post('/api/assistant/ask').auth(employee.token, { type: 'bearer' }).send(body);
+
+    const hello = await ask({ question: 'Hi' }).expect(200);
+    expect(hello.body.answer).toBe('Hi! How can I help?');
+    expect(hello.body.sources).toEqual([]);
+    for (const question of ['OK', 'No', '?']) await ask({ question }).expect(200);
+    expect(calls.map((call) => call.displayQuestion)).toEqual(['Hi', 'OK', 'No', '?']);
+    expect(calls[0]!.system).toContain('Follow explicit instructions in the current message before enabled presentation preferences');
+
+    const long = 'abcd '.repeat(3999) + 'tail!';
+    expect(long).toHaveLength(20_000);
+    const accepted = await ask({ question: long }).expect(200);
+    expect(calls.at(-1)!.displayQuestion).toBe(long);
+    const history = await request(h.app).get('/api/assistant/conversations/' + accepted.body.conversationId)
+      .auth(employee.token, { type: 'bearer' }).expect(200);
+    expect(history.body.messages[0].content).toBe(long);
+
+    await ask({ question: long + 'x' }).expect(400);
+    await ask({ question: ' \r\n\t ' }).expect(400);
+    await ask({ question: 'invalid\u0000character' }).expect(400);
+    const documents = [{ name: 'menu.txt', content: 'Fictional menu: roasted squash.' }];
+    await ask({ question: '', documents }).expect(400);
+    const attached = await ask({ question: ' \n', documents, documentPrivacyConfirmed: true }).expect(200);
+    expect(attached.body.answer).toBe('What would you like me to do with the attached documents?');
+    expect(calls).toHaveLength(5);
+    const photoId = randomUUID();
+    const photo = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#b98c60' } }).png().toBuffer();
+    await request(h.app).post('/api/visual/assets').auth(employee.token, { type: 'bearer' }).type('image/png')
+      .set('X-Photo-Id', photoId).set('X-Photo-Label', 'Fictional fixture').send(photo).expect(201);
+    await ask({ photoIds: [photoId] }).expect(400);
+    const photoTurn = await ask({ photoIds: [photoId], photoPrivacyConfirmed: true }).expect(200);
+    expect(photoTurn.body.answer).toBe('What would you like me to do with the attached photos?');
+    const mixed = await ask({ documents, documentPrivacyConfirmed: true, photoIds: [photoId], photoPrivacyConfirmed: true }).expect(200);
+    expect(mixed.body.answer).toBe('What would you like me to do with the attached documents and photos?');
+    expect(calls).toHaveLength(5);
+    await ask({ question: 'Describe the image and summarize the menu.', conversationId: mixed.body.conversationId }).expect(200);
+    expect(calls.at(-1)!.images).toHaveLength(1);
+    await ask({ question: 'Summarize it.', conversationId: attached.body.conversationId }).expect(200);
+    expect(calls.at(-1)!.question).toContain('Fictional menu: roasted squash.');
+  } finally {
+    await h.db.close();
+  }
+});
+
+it('keeps the provider context limit for long Advisor messages', async () => {
+  const { client, create } = fakeClient(undefined);
+  await expect(createClaudeAiProvider(client).answer({
+    system: ANSWER_SYSTEM,
+    question: '界'.repeat(20_000),
+    documents: [doc('D1', true, '界'.repeat(40_000))],
+    history: [],
+    effort: 'medium',
+  })).rejects.toThrow('reserved context limit');
+  expect(create).not.toHaveBeenCalled();
 });
