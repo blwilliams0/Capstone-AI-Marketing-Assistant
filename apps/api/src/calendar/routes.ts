@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { deliverPlanningInApp, runReminderScan, RESTAURANT_TIME_ZONE, type Db } from '@the-pocket/db';
-import { calendarQuerySchema, pacificDay, type CalendarResponse, type NotificationView, type NotificationsResponse } from '@the-pocket/shared';
+import { calendarQuerySchema, hospitalityOptions, marketingOccasions, pacificDay, type CalendarResponse, type HospitalityOccasion, type NotificationView, type NotificationsResponse } from '@the-pocket/shared';
 import { listPosts } from '../content/service.js';
 import { badRequest } from '../knowledge/routes.js';
 import { addPlanningRoutes, calendarPlanning } from './planning.js';
 import type { PolicyRouter } from '../policy.js';
+import { recordAudit } from '../audit.js';
 
 const idParam = z.object({ notificationId: z.string().uuid() });
 
@@ -81,6 +82,19 @@ export function addCalendarRoutes(r: PolicyRouter, db: Db) {
     res.json({ status: 'read' });
   });
 
+  r.post('/calendar', 'brand.approve', async (req, res) => {
+    const settings = z.object({ hospitalityOccasions: hospitalityOptions }).strict().safeParse(req.body);
+    if (!settings.success) return badRequest(res, settings.error);
+    const actor = req.auth!;
+    await db.transaction(async (tx) => {
+      await tx.query('UPDATE restaurants SET calendar_hospitality_occasions=$2 WHERE id=$1',
+        [actor.restaurantId, settings.data.hospitalityOccasions]);
+      await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, action: 'calendar.occasions_changed',
+        targetType: 'restaurant', targetId: actor.restaurantId, details: settings.data, requestId: req.requestId });
+    });
+    return res.json(settings.data);
+  });
+
   r.get('/calendar', 'content.view', async (req, res) => {
     const q = calendarQuerySchema.safeParse(req.query);
     if (!q.success) return badRequest(res, q.error);
@@ -120,7 +134,11 @@ export function addCalendarRoutes(r: PolicyRouter, db: Db) {
         AND kind NOT IN ('planning_event', 'manual_reminder') AND created_at >= ${start} AND created_at < ${end}
       ORDER BY created_at, id LIMIT 300`, [a.restaurantId, from, to, a.userId]);
     const factDays = new Map(facts.map((fact) => [fact.item_id, pacificDay(new Date(fact.expires_at))]));
-    const out: CalendarResponse = { entries, automatic: [], posts: [], facts: facts.map((f) => ({
+    const [settings] = await db.query<{ options: HospitalityOccasion[] }>(
+      'SELECT calendar_hospitality_occasions AS options FROM restaurants WHERE id=$1', [a.restaurantId]);
+    const hospitalityOccasions = settings?.options ?? [];
+    const out: CalendarResponse = { entries, automatic: [], posts: [],
+      hospitalityOccasions, occasions: marketingOccasions(from, to, hospitalityOccasions), facts: facts.map((f) => ({
       itemId: f.item_id, title: f.title, expiresAt: new Date(f.expires_at).toISOString(),
     })), unscheduled: [] };
     for (const { relatedId, ...notice } of automaticRows) {

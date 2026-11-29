@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { CHANNELS } from './assistant.js';
 import { planningDay, type PlanningEntry } from './planning.js';
 import type { PostStatus } from './content.js';
+import type { HospitalityOccasion, MarketingOccasion } from './occasions.js';
 
 export interface NotificationView {
   id: string;
@@ -39,6 +40,8 @@ export interface CalendarFact {
 }
 
 export interface CalendarResponse {
+  occasions?: MarketingOccasion[];
+  hospitalityOccasions?: HospitalityOccasion[];
   posts: CalendarPost[];
   facts: CalendarFact[];
   entries: PlanningEntry[];

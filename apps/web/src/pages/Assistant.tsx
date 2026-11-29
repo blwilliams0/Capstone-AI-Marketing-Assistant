@@ -81,7 +81,7 @@ function conversationTurns(details?: ConversationDetails): Turn[] {
 export function Assistant() {
   const location = useLocation();
   const navigate = useNavigate();
-  const handoff = location.state as { question?: string; assetId?: string; conversationId?: string; feedEvaluationId?: string } | null;
+  const handoff = location.state as { question?: string; draftQuestion?: string; assetId?: string; conversationId?: string; feedEvaluationId?: string } | null;
   const params = new URLSearchParams(location.search);
   const conversationId = params.get('conversation') ?? undefined;
   const selectedMode = params.get('mode');
@@ -188,6 +188,12 @@ export function Assistant() {
   }, [receipt, conversationId, handoff, location.search, acknowledgeStart, navigate]);
 
   useEffect(() => {
+    if (typeof handoff?.draftQuestion === 'string' && consumed.current !== location.key) {
+      consumed.current = location.key;
+      setQuestion(handoff.draftQuestion);
+      navigate(location.pathname + location.search, { replace: true, state: null });
+      return;
+    }
     if (handoff?.question === undefined || consumed.current === location.key || !status || busy) return;
     if (handoff.conversationId && handoff.conversationId !== current?.id) return;
     if (handoff.assetId && __MOCK_AUTH__ && canDraft) {

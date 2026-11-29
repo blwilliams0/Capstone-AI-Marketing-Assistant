@@ -238,7 +238,8 @@ Strategy can accept `performanceWindow: { from, through }` in `POST /api/assista
 
 | Endpoint | Authorization and behavior |
 |---|---|
-| `GET /api/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | `content.view`. Inclusive Pacific dates up to 92 days apart. Returns scheduled posts, fact expirations, the caller’s automatic notices, visible open planning entries and undated posts. Query the single Pacific day independently for Today. |
+| `GET /api/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | `content.view`. Inclusive Pacific dates up to 92 days apart. Returns scheduled posts, fact expirations, the caller’s automatic notices, visible open planning entries, undated posts, recurring occasions and the tenant’s enabled hospitality IDs. Query the single Pacific day independently for Today. |
+| `POST /api/calendar` | `brand.approve`. Replaces the tenant’s enabled optional hospitality occasions using `{ hospitalityOccasions: [...] }`. IDs are validated and the change is audited. |
 | `GET /api/planning?kind=event\|reminder`, `GET /api/planning/:id` | Active member. Owner, eligible assignee, team or authorized manager as applicable. Inaccessible or canceled event links and archived content links are omitted. |
 | `POST /api/planning`, `POST /api/planning?id=UUID&revision=N` | Active member for personal reminders. `content.draft` for events. Admin for team/individual assignment. JSON fields follow `planningInput`. Local date and 24-hour time use Pacific. A stale revision returns 409. |
 | `POST /api/planning/:id/action` | Active member with ownership, assigned reminder action rights, or authority over shared entries. Send `action` and `revision`. Completion advances recurrence transactionally. Cancellation and deletion retire the open occurrence. |
