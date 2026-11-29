@@ -110,6 +110,7 @@ export function Home() {
         <div className="flex flex-wrap gap-2">
           {([
             ['assistant.use', '/assistant', 'chat', 'Brainstorm ideas'],
+            ['content.draft', '/visual?capture=1', 'photo', 'Quick Capture'],
             ['content.draft', '/visual', 'photo', 'Edit a photo'],
             ['content.draft', '/feed-planner', 'grid', 'Plan our feed'],
             ['content.draft', '/visual?albums=1', 'grid', 'Browse albums'],

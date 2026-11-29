@@ -1,7 +1,7 @@
 import type { VisualRecipe } from '@the-pocket/shared';
 import { renderPhoto } from './render';
 
-export type PhotoFormat = 'image/png' | 'image/jpeg';
+export type PhotoFormat = 'image/png' | 'image/jpeg' | 'image/webp';
 export type PhotoFrame = ImageBitmap | HTMLCanvasElement;
 export interface RenderJob { recipe: VisualRecipe; limit: number; format?: PhotoFormat }
 export type RenderReply = { image: ImageBitmap | Blob } | { error: string };

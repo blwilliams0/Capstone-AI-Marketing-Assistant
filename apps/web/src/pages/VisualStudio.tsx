@@ -8,8 +8,8 @@ import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../u
 import { AlbumManager } from '../visual/AlbumManager';
 import { AlbumChoice, PhotoSharing, privatePhoto, useSavePhotoAlbum, visibilityLabel } from '../visual/PhotoSharing';
 import { PhotoEditor } from '../visual/PhotoEditor';
+import { PhotoIntake, photoLabel } from '../visual/PhotoIntake';
 
-const accepted = ['image/jpeg', 'image/png', 'image/webp'];
 const sections: ['observations' | 'brandConsiderations' | 'recommendations' | 'verify', string][] = [
   ['observations', 'Observations'], ['brandConsiderations', 'Brand considerations'],
   ['recommendations', 'Recommendations'], ['verify', 'Check before using'],
@@ -66,7 +66,7 @@ function AssetTile({ asset, active, open }: { asset: VisualAsset; active: boolea
 
 type Upload = { id: string; blob: Blob; label: string; parentId?: string; edits?: VisualRecipe };
 
-export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string }) {
+export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId, capture }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string; capture?: boolean }) {
   const { me, apiFetch } = useAuth();
   const [albums, setAlbums] = useState<VisualCollection[]>([]);
   const [albumRevision, setAlbumRevision] = useState(0);
@@ -90,9 +90,13 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<Upload>();
+  const intake = useRef<HTMLDivElement>(null);
   const selected = assets?.find((asset) => asset.id === active);
   const canUse = me?.capabilities.includes('content.draft') ?? false;
   const canReview = __MOCK_AUTH__ && (me?.capabilities.includes('assistant.use') ?? false);
+  useEffect(() => {
+    if (capture) intake.current?.focus({ preventScroll: false });
+  }, [capture]);
 
   const load = useCallback(async () => {
     const result = await apiFetch('/api/visual/assets');
@@ -174,22 +178,18 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     } finally { setBusy(false); }
   }
 
-  async function receive(files: FileList | null) {
-    if (!files?.length || busy || batchBusy) return;
-    const list = Array.from(files);
-    if (list.length > 10 || list.some((file) => !accepted.includes(file.type) || !file.size || file.size > 10 * 1024 * 1024)) {
-      setError('Choose up to 10 JPEG, PNG or WebP photos, each up to 10 MB.');
-      return;
-    }
+  async function receive(list: File[], progress: (message: string) => void) {
+    if (!list.length || busy || batchBusy) return false;
     if (choice.visibility !== 'private' && !choice.albumId && !choice.name.trim()) {
       setError('Choose a shared album or enter a name for a new album.');
-      return;
+      return false;
     }
     setBatchBusy(true);
     const saved: string[] = [];
     try {
-      for (const file of list) {
-        const photo = await upload({ id: crypto.randomUUID(), blob: file, label: [...file.name.replace(/\.[^.]+$/, '')].slice(0, 95).join('') || 'Photo' }, true);
+      for (const [index, file] of list.entries()) {
+        progress(`Uploading photo ${index + 1} of ${list.length}…`);
+        const photo = await upload({ id: crypto.randomUUID(), blob: file, label: photoLabel(file) }, true);
         if (photo) saved.push(photo.id);
       }
       if (choice.visibility !== 'private') {
@@ -200,6 +200,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       setChoice(privatePhoto);
     } catch (failure) {
       setError(`${failure instanceof Error ? failure.message : 'Upload failed.'} ${saved.length ? `Saved photos: ${saved.length}. Check Manage sharing for their current access.` : ''}`.trim());
+      return saved.length > 0;
     } finally {
       setBatchBusy(false);
     }
@@ -249,21 +250,15 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     <div className="space-y-5">
       {error && <Alert kind="error">{error} {retry && <button type="button" className="underline" onClick={() => void upload(retry).catch(() => {})}>Retry upload</button>}</Alert>}
       {notice && <Alert kind="success">{notice}</Alert>}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-studio-taupe bg-studio-pearl p-4"
-        onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void receive(event.dataTransfer.files); }}>
+      <div ref={intake} tabIndex={-1} className="space-y-3 rounded-lg border border-dashed border-studio-taupe bg-studio-pearl p-4">
         <div>
           <p className="font-semibold">Add photos</p>
-          <p className="text-sm text-studio-muted">Choose or drop up to 10 JPEG, PNG or WebP photos, each up to 10 MB.</p>
+          <p className="text-sm text-studio-muted">Preview up to 10 JPEG, PNG or WebP photos, each up to 10 MB.</p>
         </div>
-        <label className={`${secondaryButtonClass} relative ${busy ? 'opacity-60' : 'cursor-pointer'} focus-within:outline-2`}>
-          Choose photos
-          <input type="file" aria-label="Choose photos" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" accept={accepted.join(',')} multiple disabled={busy || batchBusy}
-            onChange={(event) => { void receive(event.target.files); event.target.value = ''; }} />
-        </label>
+        <PhotoIntake limit={10} disabled={busy || batchBusy} label="Save selected photos" drop onConfirm={receive} />
         {!advisor && <fieldset disabled={batchBusy} className="w-full">
           <AlbumChoice choice={choice} albums={albums} change={setChoice} />
         </fieldset>}
-        {batchBusy && <p role="status" className="text-sm">Adding photos…</p>}
       </div>
       {selected && <Card title={selected.label}>
         <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto}
@@ -414,7 +409,7 @@ export function VisualStudio() {
       })}`}>Return to Feed Planner</Link>}
     {params.get('conversation') && <Link className="text-sm underline underline-offset-4"
       to={`/assistant?conversation=${encodeURIComponent(params.get('conversation')!)}`}>Return to conversation</Link>}
-    <VisualWorkspace key={params.toString()} eventId={params.get('event') ?? undefined} initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} />
+    <VisualWorkspace key={params.toString()} eventId={params.get('event') ?? undefined} initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} capture={params.get('capture') === '1'} />
     <VisualStandards />
   </div>;
 }

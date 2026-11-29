@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ADVISOR_COUNTER_START, ADVISOR_MESSAGE_MAX, advisorMessageIssue, type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
-import { imageAccept, pastedImages, prepareAttachments } from './attachment-files';
+import { pastedImages, prepareAttachments } from './attachment-files';
+import { PhotoIntake } from '../visual/PhotoIntake';
 import { secondaryButtonClass } from '../ui';
 import type { AdvisorInput, AdvisorPhoto } from './submissions';
 
@@ -71,7 +72,6 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const uploading = useRef(false);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
-  const fileInput = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const launchButton = useRef<HTMLButtonElement | null>(null);
 
@@ -269,7 +269,6 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       <button type="button" className={tool} aria-label="Add to prompt" title="Add to prompt" aria-expanded={picker === 'actions'} disabled={pending || loading}
         onClick={(event) => { launchButton.current = event.currentTarget; setPicker(picker === 'actions' ? undefined : 'actions'); }}><StudioIcon name="plus" /></button>
       {attachmentTools && <>
-        <input ref={fileInput} type="file" hidden multiple accept={imageAccept} onChange={(event) => { void receive(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
         <button type="button" className={tool} aria-label="Attach photos" title="Attach up to three photos" aria-expanded={picker === 'photos'} disabled={pending || loading || attachedPhotos.length >= 3}
           onClick={(event) => { launchButton.current = event.currentTarget; if (picker === 'photos') setPicker(undefined); else void choosePhotos(); }}><StudioIcon name="photo" /></button>
       </>}
@@ -281,7 +280,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     {picker && <div className="mt-2 space-y-2 rounded-xl border border-studio-ivory p-3 text-sm">
       {picker === 'actions' && <button type="button" className={secondaryButtonClass} disabled={loading}
         onClick={() => documentInput.current?.click()}>Upload documents</button>}
-      {attachmentTools && <button type="button" className={secondaryButtonClass} disabled={loading || attachedPhotos.length >= 3} onClick={() => fileInput.current?.click()}>Upload photo</button>}
+      {attachmentTools && <PhotoIntake limit={3 - attachedPhotos.length} disabled={disabled || pending || loading}
+        label="Attach selected photos" onConfirm={(files) => receive(files)} />}
       {picker === 'actions' ? attachmentTools && <button type="button" className={`${secondaryButtonClass} ml-2`} disabled={loading} onClick={() => void choosePhotos()}>Choose from Media Library</button> :
         <>
           <label className="block">Album <select className="ml-2 max-w-full rounded border border-studio-ivory p-1" value={album} onChange={(event) => setAlbum(event.target.value)}>

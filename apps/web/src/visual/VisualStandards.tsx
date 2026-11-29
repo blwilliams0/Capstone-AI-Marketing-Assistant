@@ -123,6 +123,8 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
       <label className="block text-sm">Category or intended context<input className={inputClass} required maxLength={60} value={category} onChange={(event) => setCategory(event.target.value)} /></label>
       <label className="block text-sm">Rationale<textarea className={inputClass} required maxLength={2000} value={rationale} onChange={(event) => setRationale(event.target.value)} /></label>
       {kind === 'reference' ? <>
+        <p className="text-xs text-studio-muted">Use a photo you have permission to share. Add it to a team album before proposing the reference.</p>
+        <Link className="text-sm underline" to="/visual?capture=1">Take or upload a reference photo</Link>
         <label className="block text-sm">Photo from a team album you own
           <select className={inputClass} required value={assetId} onChange={(event) => setAssetId(event.target.value)}>
             <option value="">Choose photo</option>

@@ -6,6 +6,7 @@ import type { FeedBaseline, FeedBaselineEntry, SavedFeedEvaluation, PostDetail, 
 import { ThinkingBowl } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { CollectionVisibility } from '../visual/AlbumManager';
+import { PhotoIntake, photoLabel } from '../visual/PhotoIntake';
 import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../ui';
 
 interface Tile {
@@ -261,18 +262,18 @@ function Planner({ storageKey }: { storageKey: string }) {
     setSelection([]);
   }
 
-  async function uploadPhotos(files: File[]) {
-    if (!files.length) return;
+  async function uploadPhotos(files: File[], progress: (message: string) => void) {
+    if (!files.length || saving) return false;
     const limit = baselineDraft ? 36 - baselineDraft.length : 24 - ids.length;
-    if (files.length > 12 || files.length > limit) { setError('Select up to 12 photos per upload within the available grid slots.'); return; }
+    if (files.length > 12 || files.length > limit) { setError('Select up to 12 photos per upload within the available grid slots.'); return false; }
     setSaving(true);
     setError('');
     const uploaded: VisualAsset[] = [];
     try {
-      for (const file of files) {
-        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) throw new Error('Choose JPEG, PNG or WebP photos up to 10 MB.');
+      for (const [index, file] of files.entries()) {
+        progress(`Uploading photo ${index + 1} of ${files.length}…`);
         const response = await apiFetch('/api/visual/assets', { method: 'POST', body: file, headers: {
-          'X-Photo-Id': crypto.randomUUID(), 'X-Photo-Label': encodeURIComponent(file.name.slice(0, 95)),
+          'X-Photo-Id': crypto.randomUUID(), 'X-Photo-Label': encodeURIComponent(photoLabel(file)),
         } });
         if (!response.ok) throw new Error(await readError(response));
         uploaded.push(await response.json());
@@ -280,9 +281,10 @@ function Planner({ storageKey }: { storageKey: string }) {
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Upload failed.'); }
     finally {
       setAssets((items) => [...uploaded, ...items]);
-      addPhotos(uploaded.map(({ id }) => id));
+      if (uploaded.length) addPhotos(uploaded.map(({ id }) => id));
       setSaving(false);
     }
+    return uploaded.length > 0;
   }
 
   async function updateBaseline(entry?: FeedBaselineEntry) {
@@ -403,10 +405,8 @@ function Planner({ storageKey }: { storageKey: string }) {
         </label>
         <button className={buttonClass} disabled={saving || (!baselineDraft && !editable) || !selection.length || (baselineDraft ? baselineDraft.length + selection.length > 36 : ids.length + selection.length > 24)}
           onClick={() => addPhotos(selection)}>{baselineDraft ? 'Add existing photos' : 'Add planned photos'}</button>
-        <label className="text-sm">Upload photos
-          <input className={inputClass} type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={saving || (!baselineDraft && !editable)}
-            onChange={(event) => { void uploadPhotos(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} />
-        </label>
+        <PhotoIntake limit={Math.min(12, baselineDraft ? 36 - baselineDraft.length : 24 - ids.length)}
+          disabled={saving || (!baselineDraft && !editable)} label="Upload selected photos" onConfirm={uploadPhotos} />
         {!baselineDraft && <label className="flex items-center gap-2 pb-2 text-sm">
           <input type="checkbox" checked={includePublished} onChange={(event) => setIncludePublished(event.target.checked)} /> Show formal publication records
         </label>}

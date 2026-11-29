@@ -621,3 +621,7 @@ Chromium at 390 CSS pixels saved two successive edits of a fictional 4,200 × 3,
 ## Creative Studio checkpoint B — holidays and occasions
 
 The 16 calendar, planning and role-policy tests passed. They cover all 11 nationwide federal holidays for a current year, separate Saturday/observed Friday rows, New Year observance crossing December 31, Gregorian Easter, Mother’s Day, optional settings and tenant separation. A 390-pixel Chromium check held Today on Pacific December 24 while navigating into January. Choosing Christmas Day populated the Advisor composer and issued zero AI requests. Migration 036 applied to isolated practice PostgreSQL.
+
+## Creative Studio checkpoint C/D — capture and proposed photography
+
+Mobile-sized Chromium verified the rear-camera input wiring, a staged photo preview, a canceled retake, removal, HEIC instructions, and a single private library upload after explicit confirmation. The existing media, practice-media and visual upload tests passed, along with web typecheck, web tests and lint. Direct content attachments use the existing exact-version media flow and browser re-encoding to remove metadata before upload. The shipped Sharp binary advertises AVIF in its HEIF handler. iPhone HEIC decoding and native camera permission behavior still require physical-device acceptance. The Photo Guide presents the team’s direction as a proposal, with existing Brand Studio approval for supplied reference photos.
