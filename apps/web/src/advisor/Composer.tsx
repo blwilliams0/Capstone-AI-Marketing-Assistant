@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { advisorDocumentSchema, type AdvisorDocument, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
+import { type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { secondaryButtonClass } from '../ui';
 
@@ -34,7 +34,7 @@ export function ThinkingBowl({ label = 'AI Advisor is preparing a response' }: {
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
 export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, children }: {
-  value: string; onChange: (value: string) => void; onSend: (value: string, photo?: VisualAsset, documents?: AdvisorDocument[]) => void;
+  value: string; onChange: (value: string) => void; onSend: (value: string, photo?: VisualAsset, documents?: DocumentAttachment[]) => void;
   home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
@@ -42,7 +42,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [photos, setPhotos] = useState<VisualAsset[]>([]);
   const [albums, setAlbums] = useState<VisualCollection[]>([]);
   const [album, setAlbum] = useState('');
-  const [documents, setDocuments] = useState<AdvisorDocument[]>([]);
+  const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
   const [documentConsent, setDocumentConsent] = useState(false);
   const sentDocuments = useRef(false);
   const documentInput = useRef<HTMLInputElement>(null);
@@ -116,19 +116,33 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     setError('');
     setLoading(true);
     try {
-      const extracted = await Promise.all(files.map(async (file) => {
-        if (file.size > 24000 || !/\.(txt|csv)$/i.test(file.name)) throw new Error('Choose a UTF-8 TXT or CSV file under 24 KB.');
-        const content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
-        const parsed = advisorDocumentSchema.safeParse({ name: file.name, content });
-        if (!parsed.success) throw new Error('Choose a plain-text document of up to 8,000 characters.');
-        return parsed.data;
-      }));
-      setDocuments((existing) => [...existing, ...extracted]);
+      for (const file of files) {
+        if (!file.size || file.size > 5 * 1024 * 1024 || !/\.(pdf|docx|xlsx|txt|csv)$/i.test(file.name)) {
+          setError(`${file.name}: choose a supported nonempty document up to 5 MB.`);
+          continue;
+        }
+        const response = await apiFetch('/api/assistant/documents', { method: 'POST',
+          headers: { 'X-Document-Name': encodeURIComponent(file.name) },
+          body: file.slice(0, file.size, 'application/octet-stream') });
+        if (!response.ok) {
+          setError(`${file.name}: ${await readError(response)}`);
+          continue;
+        }
+        const attachment = await response.json() as DocumentAttachment;
+        setDocuments((existing) => [...existing, attachment]);
+      }
       setDocumentConsent(false);
       setPicker(undefined);
       textarea.current?.focus();
     } catch (failure) { setError((failure as Error).message); }
     finally { setLoading(false); }
+  }
+
+  async function discard(file: DocumentAttachment) {
+    setError('');
+    const response = await apiFetch(`/api/assistant/documents/${file.id}/manage`, { method: 'POST', body: { action: 'remove' } });
+    if (response.ok || response.status === 404) setDocuments((prior) => prior.filter((item) => item.id !== file.id));
+    else setError(await readError(response));
   }
 
   const blocked = disabled || pending || loading || value.trim().length < 3 || Boolean(photo && !confirmed) || (documents.length > 0 && (!documentConsent || Boolean(photo)));
@@ -171,17 +185,17 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       <label className="flex w-full items-start gap-2"><input className="mt-0.5 size-4 shrink-0" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I have permission to use this photo and it contains no identifiable private information.</label>
     </div>}
     {documents.length > 0 && <div className="my-2 space-y-2 text-sm">
-      <ul className="flex flex-wrap gap-2">{documents.map((file, index) => <li key={index} className="flex items-center gap-2 rounded-full border border-studio-ivory px-3 py-1">
-        <StudioIcon name="file" /><span className="break-all">{file.name}</span>
-        <button type="button" className="underline" aria-label={`Remove ${file.name}`} onClick={() => setDocuments((prior) => prior.filter((_, i) => i !== index))}>Remove</button>
+      <ul className="flex flex-wrap gap-2">{documents.map((file) => <li key={file.id} className="flex items-center gap-2 rounded-full border border-studio-ivory px-3 py-1">
+        <StudioIcon name="file" /><span className="break-all">{file.name} · {file.format?.toUpperCase()} · {Math.max(1, Math.ceil((file.sizeBytes ?? 0) / 1024))} KB</span>
+        <button type="button" className="underline" aria-label={`Remove ${file.name}`} disabled={loading || pending} onClick={() => void discard(file)}>Remove</button>
       </li>)}</ul>
       <label className="flex items-start gap-2"><input type="checkbox" checked={documentConsent} onChange={(event) => setDocumentConsent(event.target.checked)} /> I may use these files and they contain no private guest or employee information.</label>
       {photo && <p>Send documents and photo edits in separate messages.</p>}
     </div>}
     {error && <p role="alert" className="my-2 text-sm text-studio-ink">{error}</p>}
-    {loading && <p role="status" className="sr-only">Preparing photo selection</p>}
+    {loading && <p role="status" className="text-sm text-studio-muted">Preparing attachments</p>}
     <div className="relative mt-2 flex items-center gap-1">
-      <input ref={documentInput} type="file" hidden multiple accept=".txt,.csv,text/plain,text/csv"
+      <input ref={documentInput} type="file" hidden multiple accept=".pdf,.docx,.xlsx,.txt,.csv"
         onChange={(event) => { void readDocuments(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       <button type="button" className={tool} aria-label="Add to prompt" title="Add to prompt" aria-expanded={picker === 'actions'} disabled={pending || loading}
         onClick={(event) => { launchButton.current = event.currentTarget; setPicker(picker === 'actions' ? undefined : 'actions'); }}><StudioIcon name="plus" /></button>
@@ -197,7 +211,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     </div>
     {picker && <div className="mt-2 space-y-2 rounded-xl border border-studio-ivory p-3 text-sm">
       {picker === 'actions' && <button type="button" className={secondaryButtonClass} disabled={loading}
-        onClick={() => documentInput.current?.click()}>Upload files (TXT or CSV)</button>}
+        onClick={() => documentInput.current?.click()}>Upload documents</button>}
       {attachmentTools && <button type="button" className={secondaryButtonClass} disabled={loading} onClick={() => fileInput.current?.click()}>Upload photo</button>}
       {picker === 'actions' ? attachmentTools && <button type="button" className={`${secondaryButtonClass} ml-2`} disabled={loading} onClick={() => void choosePhotos()}>Choose from Media Library</button> :
         <>

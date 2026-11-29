@@ -3,7 +3,7 @@ import { Composer } from '../advisor/Composer';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KNOWLEDGE_KIND_LABELS, type AskResponse, type AdvisorDocument, type AssistantStatus, type KnowledgeKind, type SourceRef } from '@the-pocket/shared';
+import { KNOWLEDGE_KIND_LABELS, type AskResponse, type DocumentAttachment, type DocumentBlock, type AssistantStatus, type KnowledgeKind, type SourceRef } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, secondaryButtonClass } from '../ui';
 import { VisualWorkspace } from './VisualStudio';
@@ -43,13 +43,16 @@ export function Assistant() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [question, setQuestion] = useState('');
-  const [handoffDocuments, setHandoffDocuments] = useState<AdvisorDocument[]>();
+  const [handoffDocuments, setHandoffDocuments] = useState<DocumentAttachment[]>();
   const [photoTask, setPhotoTask] = useState<{ assetId: string; question: string; key: string }>();
   const request = useRef<AbortController | null>(null);
   const consumed = useRef<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<DocumentAttachment[]>([]);
+  const [attachmentPreview, setAttachmentPreview] = useState<{ id: string; excerpts: DocumentBlock[] }>();
+  const [documentBusy, setDocumentBusy] = useState(false);
   const [history, setHistory] = useState<ConversationSummary[]>([]);
 
   const loadHistory = useCallback(async () => {
@@ -67,6 +70,45 @@ export function Assistant() {
       .catch(() => setError('Could not check whether the advisor is available.'));
     void loadHistory().catch(() => setError('Could not load conversation history.'));
   }, [apiFetch, loadHistory, mode]);
+
+  const loadAttachments = useCallback(async (id: string, signal?: AbortSignal) => {
+    const response = await apiFetch(`/api/assistant/conversations/${id}`, { signal });
+    if (response.ok && !signal?.aborted) {
+      const value = await response.json() as { attachments?: DocumentAttachment[] };
+      if (!signal?.aborted) setAttachments(value.attachments ?? []);
+    }
+  }, [apiFetch]);
+
+  useEffect(() => {
+    if (!conversationId) return;
+    const control = new AbortController();
+    void loadAttachments(conversationId, control.signal);
+    return () => control.abort();
+  }, [conversationId, loadAttachments]);
+
+  async function previewAttachment(file: DocumentAttachment) {
+    if (attachmentPreview?.id === file.id) { setAttachmentPreview(undefined); return; }
+    setDocumentBusy(true);
+    setError(null);
+    try {
+      const response = await apiFetch(`/api/assistant/documents/${file.id}`);
+      if (!response.ok) setError(await readError(response));
+      else setAttachmentPreview({ id: file.id, excerpts: (await response.json()).excerpts });
+    } finally { setDocumentBusy(false); }
+  }
+
+  async function manageAttachment(file: DocumentAttachment, action: 'remove' | 'delete') {
+    if (!conversationId || busy || opening || documentBusy) return;
+    if (action === 'delete' && !window.confirm('Delete the stored attachment extract? Earlier messages will remain in this conversation.')) return;
+    setDocumentBusy(true);
+    setError(null);
+    try {
+      const response = await apiFetch(`/api/assistant/documents/${file.id}/manage`, { method: 'POST', body: { action } });
+      if (!response.ok) setError(await readError(response));
+      else { setAttachmentPreview(undefined); await loadAttachments(conversationId); }
+    } catch { setError('Could not update the attachment.'); }
+    finally { setDocumentBusy(false); }
+  }
 
   async function openConversation(id: string) {
     if (busy || opening) return;
@@ -89,7 +131,7 @@ export function Assistant() {
     }
   }
 
-  const submit = useCallback(async (text: string, id?: string, documents?: AdvisorDocument[], feedEvaluationId?: string) => {
+  const submit = useCallback(async (text: string, id?: string, documents?: DocumentAttachment[], feedEvaluationId?: string) => {
     if (request.current || text.trim().length < 3) return;
     const controller = new AbortController();
     request.current = controller;
@@ -98,7 +140,7 @@ export function Assistant() {
     setError(null);
     try {
       const res = await apiFetch('/api/assistant/ask', {
-        method: 'POST', body: { question: text, conversationId: id, feedEvaluationId, documents, documentPrivacyConfirmed: documents?.length ? true : undefined, mode }, signal: controller.signal,
+        method: 'POST', body: { question: text, conversationId: id, feedEvaluationId, documentIds: documents?.map((file) => file.id), documentPrivacyConfirmed: documents?.length ? true : undefined, mode }, signal: controller.signal,
       });
       if (controller.signal.aborted) return;
       if (!res.ok) return setError(await readError(res));
@@ -106,7 +148,10 @@ export function Assistant() {
       if (controller.signal.aborted) return;
       setTurns((previous) => [...previous, { question: text, answer: out.answer, sources: out.sources, consulted: out.consulted }]);
       setConversationId(out.conversationId);
-      if (documents?.length) setHandoffDocuments(undefined);
+      if (documents?.length) {
+        setHandoffDocuments(undefined);
+        if (id) void loadAttachments(id, controller.signal);
+      }
       setQuestion((current) => current === text ? '' : current);
       if (!id) void loadHistory().catch(() => setError('The reply was saved, but the history could not refresh.'));
     } catch {
@@ -117,7 +162,7 @@ export function Assistant() {
         setBusy(false);
       }
     }
-  }, [apiFetch, loadHistory, mode]);
+  }, [apiFetch, loadHistory, mode, loadAttachments]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -226,7 +271,7 @@ export function Assistant() {
           <button type="button" className="underline" onClick={() => setHandoffDocuments(undefined)}>Remove pending documents</button>
         </div>}
         <Composer value={question} onChange={setQuestion} pending={busy} autoFocus
-          attachmentTools={__MOCK_AUTH__ && canDraft} disabled={opening || !status?.available}
+          attachmentTools={__MOCK_AUTH__ && canDraft} disabled={opening || documentBusy || !status?.available}
           onSend={(text, photo, documents) => {
             if (photo) {
               setPhotoTask({ assetId: photo.id, question: text, key: crypto.randomUUID() });
@@ -251,6 +296,31 @@ export function Assistant() {
       </details>}
       <aside className="self-start space-y-2 rounded-xl border border-stone-200 bg-white p-4">
         <AdvisorPreferences />
+        {conversationId && attachments.length > 0 && <details open className="rounded-md border border-studio-linen p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Conversation documents</summary>
+          <ul className="mt-2 space-y-3">
+            {attachments.map((file) => <li key={file.id}>
+              <p className="break-all font-semibold">{file.name ?? 'Unavailable document'}</p>
+              <p className="capitalize text-studio-muted">{file.format?.toUpperCase() ?? 'Text'} · {file.state}</p>
+              <div className="flex flex-wrap gap-2">
+                {(file.state === 'active' || file.state === 'removed') && <button type="button" className="underline"
+                  aria-expanded={attachmentPreview?.id === file.id} disabled={documentBusy || busy}
+                  onClick={() => void previewAttachment(file)}>{attachmentPreview?.id === file.id ? 'Hide extract' : 'View extract'}</button>}
+                {file.state === 'active' && <button type="button" className="underline" disabled={documentBusy || busy}
+                  onClick={() => void manageAttachment(file, 'remove')}>Remove from context</button>}
+                {(file.state === 'active' || file.state === 'removed') && <button type="button" className="underline" disabled={documentBusy || busy}
+                  onClick={() => void manageAttachment(file, 'delete')}>Delete attachment</button>}
+              </div>
+              {attachmentPreview?.id === file.id && <dl className="mt-2 space-y-2 border-l border-studio-taupe pl-2">
+                {attachmentPreview.excerpts.map((excerpt, index) => <div key={index}>
+                  <dt className="font-semibold">{excerpt.location}</dt>
+                  <dd className="whitespace-pre-wrap break-words">{excerpt.text}</dd>
+                </div>)}
+              </dl>}
+            </li>)}
+          </ul>
+          <p className="mt-2 text-xs text-studio-muted">Earlier messages remain visible after removing or deleting documents.</p>
+        </details>}
         {conversationId && <AdvisorFeedback key={conversationId} conversationId={conversationId} />}
         <h2 className="text-sm font-medium text-stone-600">Your recent conversations</h2>
         {history.length === 0 && <p className="text-sm text-stone-500">None yet.</p>}
