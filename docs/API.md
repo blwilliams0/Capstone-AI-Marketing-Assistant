@@ -157,3 +157,17 @@ Edit advice accepts up to three optional prior editing instructions, each at mos
 | `POST /api/instagram/practice` | Requires connection management permission. Connects, refreshes, simulates errors or disconnects the fictional account. Failed syncs preserve the last successful batch. |
 
 Migrations 016–018 add private document and evaluation storage, reference transmission authorization and evaluation request reservations, and the fictional account snapshot. Advisor uses selected excerpts as unverified data. At most 12 documents are retained on a conversation after a subsequent attachment write. Excerpts older than 30 days are excluded from retrieval. Expired rows in inactive threads still require a retention job.
+
+## Phase 4A document attachments
+
+All document operations require `assistant.use` and use the existing `advisor_documents` table. Migration 019 adds ownership, staging, structured excerpts, retention and lifecycle metadata. It backfills existing conversation documents.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/assistant/documents` | Send an uncompressed `application/octet-stream` body up to 5 MiB and a percent-encoded `X-Document-Name` header. Files are validated and parsed in a bounded worker. Returns staged metadata and an opaque ID, with no extracted text in the upload response. |
+| `POST /api/assistant/ask` | Accepts up to three `documentIds` with `documentPrivacyConfirmed: true`. Staged IDs must belong to the current user and restaurant. The successful turn associates them with its conversation. Existing inline TXT/CSV callers remain supported. |
+| `GET /api/assistant/conversations/:conversationId` | Adds up to 50 attachment metadata records with lifecycle state. The endpoint remains owner-only. |
+| `GET /api/assistant/documents/:id` | Returns a short no-cache preview of an eligible attachment in an owned conversation. |
+| `POST /api/assistant/documents/:id/manage` | Accepts `remove` to stop context retrieval or `delete` to scrub the stored name and extract. Records the action in the audit log. |
+
+Raw uploads are used for extraction in memory and discarded. Staged extracts expire after 24 hours. Conversation extracts expire after 30 days. Cleanup runs in capped batches on authenticated uploads and every 15 minutes while the API is running. A conversation retains its messages and unavailable-attachment metadata. To prevent indirect reuse after removal, deletion or expiry, prior turns from that thread are omitted from subsequent Advisor and linked photo-advice model requests.

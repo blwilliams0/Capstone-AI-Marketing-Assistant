@@ -85,3 +85,7 @@ Ordinary preview still strips the Claude key and uses the existing practice data
 5. To stop, press **Control-C**, run `unset ANTHROPIC_API_KEY POCKET_PREVIEW_LIVE_EVALUATION AI_EVALUATION_MAX_CALLS AI_MONTHLY_BUDGET_USD AI_LIVE_PHOTO_ADVICE AI_LIVE_REFERENCE_IMAGES`, and start the usual preview. Advisor should say it is using practice mode. Exit the temporary Bash shell when finished.
 
 Do not put the credential in the repository, app interface or chat. These instructions were reviewed against the code and exercised with test providers. No paid request was sent.
+
+## Phase 4A document preview
+
+After updating the feature branch, run `npm ci` once from the repository root. The lockfile changed. Start the usual preview. Migration 019 upgrades the existing local database without clearing conversation history. In At a Glance, choose **+ → Upload documents**, select up to three fictional PDF, DOCX, XLSX, TXT or CSV files, confirm privacy and send a question. Reopen the conversation and use **Conversation documents** to preview, remove or delete an extract. The separate photo picker remains available.

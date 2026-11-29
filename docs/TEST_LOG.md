@@ -482,3 +482,13 @@ The full route matrix outgrew the default per-IP quota in its single test client
 The Meta metadata reader was tested with an injected fetcher that verified the exact pinned host and endpoint, the authorization header, cursor pagination, refusal to follow provider pagination URLs, and token-expiry mapping. The reader was never pointed at a real account.
 
 The release run passed `npm run build`, `npm run typecheck`, `npm run lint`, `npm test` and `npm run check:bundle`. The full suite reports 235 passing tests (156 API, 63 database, 9 worker, 7 shared). A fresh run of the 14 migration tests separately confirmed RLS, revoked public privileges and migration idempotence. Bundle inspection passed for all eight files. The existing Vite large-chunk warning persists.
+
+## Marketing Studio Phase 4A
+
+Started at `18a218d` with main at `c653f22`. Used fictional fixtures, isolated practice PostgreSQL, and mock or spy providers.
+
+Desktop Chromium signed in as the practice administrator, opened the existing composer plus menu, selected PDF, DOCX and XLSX fixtures, removed the XLSX before sending, and handed off the remaining files to Advisor. After reload, it reopened the conversation and showed the stored PDF page-two extract. Removing that PDF changed its state to removed, and the thread accepted a follow-up with the remaining document. The separate photo picker still attached a fictional library photo. Permanent deletion, expiry, provider payloads, and access denial were tested at the API layer. The browser did not exercise a paid provider, macOS, or mobile.
+
+The fresh migration suite passed all 14 tests. The production dependency audit reported zero known advisories. An isolated command-line OCR experiment recovered text from a fictional raster PDF using one page, a 1,200-pixel raster limit, and 10-second limits for rasterization and recognition. No OCR dependency or execution path was added to the app.
+
+The full release run passed build, typecheck, lint, all 242 automated tests (163 API, 63 database, 9 worker, 7 shared), and the eight-file bundle scan. Independent parser fixtures and API tests verify extracted values, malformed/oversized rejection, compressed document limits, provider input, attachment lifecycle, and cross-user and cross-tenant denial. The existing Vite chunk-size warning remains.

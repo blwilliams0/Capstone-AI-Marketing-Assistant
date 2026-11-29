@@ -1,5 +1,13 @@
 # Development Status
 
+## Marketing Studio Phase 4A
+
+The existing Advisor composer supports PDF, DOCX, XLSX, TXT and CSV. It stages private, bounded extracts, renders filename, type and size chips, and hands opaque attachment IDs from At a Glance into Advisor. Owners can reopen extracts, remove documents from active context or delete stored extracts. Prior conversation messages remain visible.
+
+The configured provider receives selected excerpts with filenames and page, heading, line, sheet or row locations. Staff-uploaded claims remain distinct from approved knowledge. Extraction preserves Word block order, spreadsheet coordinates and cached formula status, and quoted multiline CSV fields. Image-only PDF pages require local OCR or a text export. Layout-perfect PDF tables, workbook calculation, and comprehensive personal-data detection are outside this checkpoint.
+
+Migration 019 preserves legacy attachments and adds server-side ownership, staging, and expiration. No original file bytes are retained after extraction. See [API details](API.md) and [verification](TEST_LOG.md).
+
 ## Marketing Studio Phase 3.5 checkpoint
 
 At a Glance and Advisor accept multiple bounded UTF-8 TXT or CSV documents. Document excerpts are private, include CSV header and line information, and remain eligible for follow-up questions for 30 days. Complex quoted multiline CSV, PDF, DOCX, XLSX and OCR support remain open. The timeline does not include document chips from historical turns or user deletion controls.

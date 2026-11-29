@@ -31,3 +31,7 @@ Track acceptance and correction rates only with a clear denominator. Keep employ
 Use the separate opt-in preview only after approval. Begin with a small fictional text batch, then separately enable subject and reference image comparisons. Capture API mode, model, latency, estimated usage and the blinded reviewer rubric. Compare the same images with and without eligible approved references. Include revoked references, shared layouts with private review history, uncertain brand claims and an indirect photo request. Score grounding, practical value, visual authenticity and uncertainty separately. Do not treat simulated output or an accepted payload as evidence of live quality.
 
 The local fixture checks verify private document persistence, old attachment exclusion, tenant boundaries, request reservation, ordered feed persistence, and fake Instagram pagination and failure handling. Pending work includes genuine model quality, guest privacy review, structured cross-tool continuity and official account synchronization.
+
+## Phase 4A document fixtures
+
+The mock and spy tests check extraction and actual request payloads. The cases cover page-located PDF text, Word headings and tables, multi-sheet Excel with blank versus zero and cached versus missing formulas, and quoted multiline CSV. An authorized future reasoning evaluation should score attribution, uncertainty around omitted pages or cells, comparison accuracy and separation of uploaded claims from approved facts. Test removal and expiry before repeating a question. Use fictional or fully redacted files.
