@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { advancedPhotoControls, type VisualRecipe, type VisualEditResult, type VisualStandard } from '@the-pocket/shared';
+import { advancedPhotoControls, proposedPhotoLooks, type VisualRecipe, type VisualEditResult, type VisualStandard } from '@the-pocket/shared';
 import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
@@ -10,6 +10,16 @@ const controls = [
   ['exposure', 'Exposure'], ['warmth', 'Warmth'], ['contrast', 'Contrast'], ['saturation', 'Saturation'],
   ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['sharpness', 'Sharpness'],
 ] as const;
+
+function blendLook(current: VisualRecipe, look: Partial<VisualRecipe>, amount: number): VisualRecipe {
+  const grade = Object.fromEntries([...controls, ...advancedPhotoControls].flatMap(([key]) => {
+    const value = look[key];
+    return value === undefined ? [] : [[key, value * amount]];
+  }));
+  const { crop, rotation, cropScale, cropX, cropY, customRatio, straighten } = current;
+  return { ...neutralRecipe, ...grade, crop, rotation, cropScale, cropX, cropY, customRatio, straighten,
+    version: look.version ?? current.version, presetVersionId: look.presetVersionId };
+}
 
 export function PhotoEditor({ source, save, assetId, initialRecipe, initialPrompt, conversationId }: {
   source: Blob;
@@ -42,6 +52,7 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const finishing = useRef<AbortController | null>(null);
+  const miniature = useRef(new Map<string, HTMLCanvasElement>());
 
   useEffect(() => {
     const service = photoRenderer(source);
@@ -73,6 +84,27 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
     return () => controller.abort();
   }, [renderer, recipe, before]);
 
+  useEffect(() => {
+    if (!renderer || section !== 'Filters') return;
+    const controller = new AbortController();
+    async function drawLooks(service: ReturnType<typeof photoRenderer>) {
+      for (const look of proposedPhotoLooks) {
+        if (controller.signal.aborted) return;
+        const frame = await service.frame({ ...neutralRecipe, ...look.edits }, 144, controller.signal);
+        try {
+          const target = miniature.current.get(look.id);
+          if (target && !controller.signal.aborted) {
+            target.width = frame.width;
+            target.height = frame.height;
+            target.getContext('2d')?.drawImage(frame, 0, 0);
+          }
+        } finally { closePhotoFrame(frame); }
+      }
+    }
+    void drawLooks(renderer).catch(() => {});
+    return () => controller.abort();
+  }, [renderer, section]);
+
   useEffect(() => () => { if (prepared) URL.revokeObjectURL(prepared.url); }, [prepared]);
   useEffect(() => {
     if (prepared && (prepared.recipe !== recipe || prepared.format !== format)) setPrepared(undefined);
@@ -93,12 +125,13 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
     setIntensity(strength);
     const approvedPreset = approved.find((item) => item.versionId === name);
     const practice = presets.find((item) => item.name === name);
-    const edits = Object.fromEntries(controls.map(([key]) => [key,
-      (approvedPreset?.recipe?.[key] ?? (practice?.edits as Partial<VisualRecipe> | undefined)?.[key] ?? 0) * strength / 100,
-    ]));
-    setRecipe({ ...neutralRecipe, crop: recipe.crop, rotation: recipe.rotation, presetVersionId: approvedPreset?.versionId,
-      ...edits,
-    });
+    const proposed = proposedPhotoLooks.find((item) => item.id === name);
+    const look: Partial<VisualRecipe> = approvedPreset?.recipe
+      ? { ...approvedPreset.recipe, presetVersionId: approvedPreset.versionId } : proposed?.edits ?? practice?.edits ?? {};
+    const framing = recipe.crop === 'story' || recipe.crop === 'wide' || recipe.crop === 'custom' ||
+      [recipe.cropScale, recipe.cropX, recipe.cropY, recipe.customRatio, recipe.straighten].some((value) => value !== undefined);
+    setRecipe(blendLook(framing || proposed ? recipe : { ...recipe, version: name ? undefined : recipe.version }, look, strength / 100));
+    setBefore(false);
   }
 
   async function finish(mode: 'download' | 'save') {
@@ -204,10 +237,25 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
         <div className="flex flex-wrap gap-1" aria-label="Editor sections">
           {(['Adjust', 'Filters', 'Crop'] as const).map((item) => <button key={item} className={secondaryButtonClass} aria-pressed={section === item} onClick={() => setSection(item)}>{item}</button>)}
         </div>
-        {section === 'Filters' && <><label className="block text-sm font-semibold">Photography preset
+        {section === 'Filters' && <>
+          <h3 className="text-sm font-semibold">Proposed practice looks</h3>
+          <div className="grid grid-cols-2 gap-2">
+            {proposedPhotoLooks.map((look) => <button key={look.id} type="button" aria-pressed={preset === look.id}
+              onClick={() => applyPreset(look.id, intensity)}
+              className={`overflow-hidden rounded border p-1 text-left text-xs ${preset === look.id ? 'border-studio-slate ring-1 ring-studio-slate' : 'border-studio-linen'}`}>
+              <canvas ref={(element) => { if (element) miniature.current.set(look.id, element); else miniature.current.delete(look.id); }}
+                aria-hidden="true" className="aspect-[4/3] w-full rounded bg-studio-linen object-contain" />
+              <span className="block px-1 py-1 font-semibold">{look.name}</span>
+            </button>)}
+          </div>
+          {proposedPhotoLooks.find((look) => look.id === preset) && <p className="text-xs text-studio-muted">
+            {proposedPhotoLooks.find((look) => look.id === preset)?.description}
+          </p>}
+          <label className="block text-sm font-semibold">Other presets
           <select className={inputClass} value={preset} onChange={(event) => applyPreset(event.target.value, intensity)}>
             <option value="">None / manual</option>
-            <optgroup label="Practice presets">{presets.map(({ name }) => <option key={name}>{name}</option>)}</optgroup>
+            <optgroup label="Proposed practice looks">{proposedPhotoLooks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>
+            <optgroup label="Earlier practice presets">{presets.map(({ name }) => <option key={name} value={name}>{name}</option>)}</optgroup>
             {approved.length > 0 && <optgroup label="Management-approved presets">
               {approved.map((item) => <option key={item.versionId} value={item.versionId}>{item.title} · v{item.version}</option>)}
             </optgroup>}

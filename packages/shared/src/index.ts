@@ -7,6 +7,7 @@ export * from './interview.js';
 export * from './calendar.js';
 export * from './occasions.js';
 export * from './visual.js';
+export * from './photo-looks.js';
 export * from './memory.js';
 
 export * from "./instagram.js";

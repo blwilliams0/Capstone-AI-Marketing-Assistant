@@ -629,3 +629,7 @@ Mobile-sized Chromium verified the rear-camera input wiring, a staged photo prev
 ## Creative Studio checkpoint E — versioned rendering
 
 The two Visual Studio API tests passed, including legacy recipe acceptance, bounded advanced fields, and rejection of unsupported keys and invalid framing. Mobile-sized Chromium verified a legacy centered aspect ratio, opposite noncentered 9:16 crops, a custom ratio with no blank corners after straightening, grayscale, and deterministic grain at the same output size. Advanced controls use version 2 recipes. Earlier recipes use the legacy grade. Stored derivative pixels and exact source links remain immutable. Typecheck passed. No database change was required.
+
+## Creative Studio checkpoint F — proposed presets
+
+Chromium produced eight distinct pixel digests from a single color-and-tone fixture and rendered all eight thumbnails from the selected high-resolution photo at a mobile viewport. It exercised intensity and before/after switching. The earlier practice presets stay available with their original values. Management can start from a proposed look and revise the recipe through the existing Visual Standards approval path. Shared and web builds passed.

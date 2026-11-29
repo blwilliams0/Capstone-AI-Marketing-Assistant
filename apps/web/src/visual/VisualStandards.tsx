@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { VisualAsset, VisualStandard } from '@the-pocket/shared';
+import { advancedPhotoControls, proposedPhotoLooks, type VisualAsset, type VisualStandard } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../ui';
 import { neutralRecipe, presets } from './render';
@@ -138,8 +138,11 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
         </label>
       </> : <>
         <label className="block text-sm">Start from a practice look
-          <select className={inputClass} defaultValue="" onChange={(event) => setRecipe({ ...neutralRecipe, ...presets.find((preset) => preset.name === event.target.value)?.edits })}>
-            <option value="">Custom / neutral</option>{presets.map((preset) => <option key={preset.name}>{preset.name}</option>)}
+          <select className={inputClass} defaultValue="" onChange={(event) => setRecipe({ ...neutralRecipe,
+            ...(proposedPhotoLooks.find(({ id }) => id === event.target.value)?.edits ?? presets.find((preset) => preset.name === event.target.value)?.edits) })}>
+            <option value="">Custom / neutral</option>
+            <optgroup label="Proposed practice looks">{proposedPhotoLooks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>
+            <optgroup label="Earlier practice presets">{presets.map((preset) => <option key={preset.name}>{preset.name}</option>)}</optgroup>
           </select>
         </label>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -149,6 +152,15 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
                 onChange={(event) => setRecipe((current) => ({ ...current, [field]: Number(event.target.value) }))} />
             </label>)}
         </div>
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-sm font-semibold">Advanced preset adjustments</summary>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {advancedPhotoControls.map(([key, label, min]) => <label key={key} className="text-sm">{label}
+              <input className={inputClass} type="number" step="0.01" min={min} max={1} value={recipe[key] ?? 0}
+                onChange={(event) => setRecipe((current) => ({ ...current, version: 2, [key]: Number(event.target.value) }))} />
+            </label>)}
+          </div>
+        </details>
       </>}
       <button className={buttonClass} disabled={busy}>Save proposal</button>
     </form>}
