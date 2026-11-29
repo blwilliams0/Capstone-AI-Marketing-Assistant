@@ -1,1 +1,5 @@
-Place the supplied authorized logo here as `the-pocket-logo.png`. Use a transparent-background PNG to preserve the mark and allow the sidebar to show the same design in ivory. Keep the source logo separately if you are preparing a transparent copy. The Studio displays a plain text name when the file is unavailable.
+`the-pocket-logo.png` is the supplied transparent restaurant mark. Use it unchanged on a light surface. Keep
+the same filename when management approves a replacement. The Studio displays its name if the file cannot load.
+
+The favicon and installed-app icons live in `../icons`. They use a Cormorant Garamond P with Antique Ivory
+`#D6C7AA` on Slate Blue `#4E5156`. Preserve the square canvas and maskable padding in replacements.

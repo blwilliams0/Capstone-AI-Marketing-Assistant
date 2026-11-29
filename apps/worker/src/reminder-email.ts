@@ -44,9 +44,11 @@ SELECT c.user_id, c.key, u.email
   JOIN auth.users u ON u.id = c.user_id
   JOIN profiles f ON f.user_id = u.id AND lower(f.email) = lower(u.email)
  WHERE p.settings->>'email' = 'true' AND p.settings->>c.category = 'true'
-   AND to_jsonb(u)->>'email_confirmed_at' IS NOT NULL
+   AND u.email_confirmed_at IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM planning_email_receipts d
-     WHERE d.restaurant_id = c.restaurant_id AND d.user_id = c.user_id AND d.dedupe_key = c.key)`;
+     WHERE d.restaurant_id = c.restaurant_id AND d.user_id = c.user_id AND d.dedupe_key = c.key)
+   AND (SELECT count(*) FROM planning_email_receipts d
+     WHERE d.restaurant_id = c.restaurant_id AND d.user_id = c.user_id AND d.sent_at > now() - interval '24 hours') < 20`;
 
 type Recipient = { user_id: string; key: string; email: string };
 

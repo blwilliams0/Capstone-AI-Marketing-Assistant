@@ -84,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       return await fetch(`${__API_URL__}${path}`, {
         method: init?.method ?? 'GET',
+        cache: 'no-store',
         signal: init?.signal,
         headers,
         body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined,

@@ -21,7 +21,7 @@ import {
   type MarkPostedOutcome,
 } from './service.js';
 
-const itemParam = z.object({ itemId: z.string().uuid() });
+const itemParam = z.object({ itemId: z.guid() });
 const approvalParam = z.object({ approvalId: z.string().uuid() });
 const listQuery = z.object({ archived: z.enum(['true', 'false']).optional() });
 const activityQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) });

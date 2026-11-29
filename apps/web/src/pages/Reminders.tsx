@@ -69,10 +69,11 @@ export function Reminders() {
       </div>
       {error && <Alert kind="error">{error}</Alert>}
       <button className={buttonClass} onClick={() => { setParams({}); setEditing(false); setForm(true); }}>+ Add reminder</button>
+      {params.has('entry') && !detail && <p role="status">Loading entry…</p>}
       {detail?.error && <Alert kind="error">{detail.error}</Alert>}
       {detail?.entry?.kind === 'reminder' && !editing && <PlanningDetail key={detail.entry.id} entry={detail.entry} onClose={close} onEdit={() => setEditing(true)} />}
       {(form || (editing && detail?.entry?.kind === 'reminder')) && <PlanningForm key={editing ? detail?.entry?.id : 'new'}
-        kind="reminder" day={todayPacific()} entry={editing ? detail?.entry : undefined} onClose={close} />}
+        kind="reminder" day={todayPacific()} entry={editing ? detail?.entry : undefined} onClose={close} onSaved={editing ? () => setEditing(false) : close} />}
       <Card title="Manual reminders">
         {!entries && <p role="status">Loading reminders…</p>}
         {entries?.length === 0 && <p className="text-sm text-studio-muted">Add a reminder for a deadline or a task.</p>}

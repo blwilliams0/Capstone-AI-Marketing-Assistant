@@ -15,14 +15,18 @@ export function NotificationSettings() {
   const { apiFetch } = useAuth();
   const [preferences, setPreferences] = useState<NotificationPreferences>();
   const [error, setError] = useState('');
+  const [lastEmail, setLastEmail] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const control = new AbortController();
     void apiFetch('/api/notification-preferences', { signal: control.signal }).then(async (response) => {
       if (!response.ok) throw new Error(await readError(response));
-      const result = await response.json() as NotificationPreferences;
-      if (!control.signal.aborted) setPreferences(result);
+      const { lastEmailConfirmedAt, ...result } = await response.json() as NotificationPreferences & { lastEmailConfirmedAt: string | null };
+      if (!control.signal.aborted) {
+        setPreferences(result);
+        setLastEmail(lastEmailConfirmedAt ?? undefined);
+      }
     }).catch((failure: Error) => { if (!control.signal.aborted) setError(failure.message); });
     return () => control.abort();
   }, [apiFetch]);
@@ -40,6 +44,9 @@ export function NotificationSettings() {
   }
   return <Card title="Notification preferences">
     <p className="mb-3 text-sm text-studio-muted">Choose delivery channels and categories. Email requires a verified account address and a configured provider. Set timing on each event or manual reminder.</p>
+    {preferences?.email && <p className="mb-3 text-sm text-studio-muted">{lastEmail
+      ? `Last provider confirmation ${new Date(lastEmail).toLocaleString('en-US', { timeZone: 'America/Los_Angeles' })} Pacific.`
+      : 'No email delivery has been confirmed yet.'} {__MOCK_AUTH__ && 'Practice email is simulated.'}</p>}
     {error && <Alert kind="error">{error}</Alert>}
     {saved && <Alert kind="success">Preferences saved.</Alert>}
     {preferences && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>

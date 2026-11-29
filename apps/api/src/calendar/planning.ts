@@ -153,7 +153,9 @@ export function addPlanningRoutes(r: PolicyRouter, db: Db) {
     const { restaurantId, userId } = req.auth!;
     const [row] = await db.query<{ settings: NotificationPreferences }>(`SELECT settings FROM planning_notification_preferences
       WHERE restaurant_id = $1 AND user_id = $2`, [restaurantId, userId]);
-    return res.json(row?.settings ?? defaultNotificationPreferences);
+    const [delivery] = await db.query<{ confirmedAt: Date | null }>(`SELECT max(sent_at) AS "confirmedAt"
+      FROM planning_email_receipts WHERE restaurant_id = $1 AND user_id = $2`, [restaurantId, userId]);
+    return res.json({ ...(row?.settings ?? defaultNotificationPreferences), lastEmailConfirmedAt: delivery?.confirmedAt ?? null });
   });
 
   r.post('/notification-preferences', 'member', async (req, res) => {

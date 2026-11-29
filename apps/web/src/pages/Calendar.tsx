@@ -118,12 +118,13 @@ export function Calendar() {
       <div><h1 className="text-4xl font-semibold">Calendar</h1><p className="text-sm text-studio-muted">Marketing plans in Pacific time.</p></div>
       {canCreateEvent && <button className={buttonClass} onClick={() => openForm('event')}>+ Add event</button>}
     </header>
+    {params.has('entry') && !detail && <p role="status">Loading entry…</p>}
     {detail?.error && <Alert kind="error">{detail.error}</Alert>}
     {detail?.entry && !editing && <PlanningDetail key={detail.entry.id} entry={detail.entry} onClose={close} onEdit={() => setEditing(true)} />}
-    {(form || (editing && detail?.entry)) && <PlanningForm key={editing ? detail?.entry?.id : `${form}:${selected}`}
-      kind={form ?? detail!.entry!.kind} day={selected} entry={editing ? detail?.entry : undefined} onClose={close} />}
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_14rem]">
-      <main className="min-w-0 space-y-4">
+    {((form && !params.has('entry')) || (editing && detail?.entry)) && <PlanningForm key={editing ? detail?.entry?.id : `${form}:${selected}`}
+      kind={editing ? detail!.entry!.kind : form!} day={selected} entry={editing ? detail?.entry : undefined} onClose={close} onSaved={editing ? () => setEditing(false) : close} />}
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_14rem]">
+      <section aria-label="Monthly calendar" className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button className={secondaryButtonClass} aria-label="Previous month" onClick={() => chooseDay(asDay(monthAt(month, -1)))}>←</button>
           <h2 className="font-serif text-xl">{formatDay(month, { month: 'long', year: 'numeric' })}</h2>
@@ -164,8 +165,8 @@ export function Calendar() {
             </div>
           </div>
         </Card>
-      </main>
-      <aside className="xl:sticky xl:top-5"><Card title="Today">
+      </section>
+      <aside aria-label="Today’s plans" className="lg:sticky lg:top-5"><Card title="Today">
         <p className="mb-3 text-sm font-semibold">{formatDay(today, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
         {todays?.error ? <Alert kind="error">{todays.error}</Alert>
           : todays?.data ? <ItemList items={calendarItems(today, todays.data)} /> : <p role="status">Loading today’s plans…</p>}

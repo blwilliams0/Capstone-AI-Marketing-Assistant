@@ -15,7 +15,8 @@ it('initializes a clean tenant idempotently and rejects a practice database', as
     await expect(initializeRestaurant(db, 'Other client')).rejects.toThrow(/unrelated/);
     for (const table of ['profiles', 'memberships', 'knowledge_items', 'content_items', 'conversations',
       'approval_requests', 'post_records', 'performance_measurements', 'visual_assets', 'ai_usage_events',
-      'ai_spend_reservations', 'evaluation_provider_calls', 'instagram_connections']) {
+      'ai_spend_reservations', 'evaluation_provider_calls', 'instagram_connections', 'planning_entries',
+      'planning_notification_preferences', 'planning_email_receipts', 'notifications', 'jobs']) {
       expect(await db.query(`SELECT 1 FROM ${table} LIMIT 1`)).toEqual([]);
     }
     await db.query("INSERT INTO restaurants (id,name) VALUES ('00000000-0000-0000-0000-00000000d3a0','Practice')");

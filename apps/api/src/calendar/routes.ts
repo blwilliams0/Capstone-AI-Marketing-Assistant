@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { deliverPlanningInApp, runReminderScan, RESTAURANT_TIME_ZONE, type Db } from '@the-pocket/db';
-import { calendarQuerySchema, type CalendarResponse, type NotificationView, type NotificationsResponse } from '@the-pocket/shared';
+import { calendarQuerySchema, pacificDay, type CalendarResponse, type NotificationView, type NotificationsResponse } from '@the-pocket/shared';
 import { listPosts } from '../content/service.js';
 import { badRequest } from '../knowledge/routes.js';
 import { addPlanningRoutes, calendarPlanning } from './planning.js';
@@ -109,11 +109,26 @@ export function addCalendarRoutes(r: PolicyRouter, db: Db) {
     );
 
     const entries = await calendarPlanning(db, a, from, to);
-    const automatic = await db.query<CalendarResponse['automatic'][number]>(`SELECT id, title, link, created_at AS "createdAt", read_at IS NOT NULL AS read
-      FROM notifications WHERE restaurant_id = $1 AND recipient_user_id = $4
+    const automaticRows = await db.query<CalendarResponse['automatic'][number] & { relatedId: string | null }>(`
+      SELECT id, title, link, created_at AS "createdAt", read_at IS NOT NULL AS read,
+        CASE WHEN kind IN ('post_due', 'post_overdue') THEN
+          (SELECT item_id FROM approval_requests WHERE restaurant_id = $1 AND id::text = split_part(n.dedupe_key, ':', 2))
+        WHEN kind IN ('fact_expiring', 'fact_expired') THEN
+          (SELECT item_id FROM knowledge_versions WHERE restaurant_id = $1 AND id::text = split_part(n.dedupe_key, ':', 2))
+        END AS "relatedId"
+      FROM notifications n WHERE restaurant_id = $1 AND recipient_user_id = $4
         AND kind NOT IN ('planning_event', 'manual_reminder') AND created_at >= ${start} AND created_at < ${end}
       ORDER BY created_at, id LIMIT 300`, [a.restaurantId, from, to, a.userId]);
-    const out: CalendarResponse = { entries, automatic, posts: [], facts: facts.map((f) => ({ itemId: f.item_id, title: f.title, expiresAt: new Date(f.expires_at).toISOString() })), unscheduled: [] };
+    const factDays = new Map(facts.map((fact) => [fact.item_id, pacificDay(new Date(fact.expires_at))]));
+    const out: CalendarResponse = { entries, automatic: [], posts: [], facts: facts.map((f) => ({
+      itemId: f.item_id, title: f.title, expiresAt: new Date(f.expires_at).toISOString(),
+    })), unscheduled: [] };
+    for (const { relatedId, ...notice } of automaticRows) {
+      const day = pacificDay(new Date(notice.createdAt));
+      const scheduledAt = relatedId && when.get(relatedId);
+      if (relatedId && (factDays.get(relatedId) === day || (scheduledAt && pacificDay(new Date(scheduledAt)) === day))) continue;
+      out.automatic.push(notice);
+    }
     for (const p of posts) {
       const s = when.get(p.id);
       if (!s) {

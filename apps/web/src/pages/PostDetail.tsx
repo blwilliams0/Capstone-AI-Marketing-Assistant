@@ -150,7 +150,8 @@ export function PostDetail() {
                 onClick={async () => {
                   const scheduled = scheduledFor ? pacificInstant(scheduledFor.slice(0, 10), scheduledFor.slice(11, 16)) : undefined;
                   if (scheduledFor && !scheduled) { setError('Choose a valid Pacific date and time.'); return; }
-                  const body = { caption, photoPlan, scheduledFor: scheduledFor ? scheduled?.toISOString() : null };
+                  const existingSchedule = latest.scheduledFor && toLocalInput(latest.scheduledFor) === scheduledFor ? latest.scheduledFor : null;
+                  const body = { caption, photoPlan, scheduledFor: existingSchedule ?? scheduled?.toISOString() ?? null };
                   if (await act(`/api/posts/${post.id}/versions`, body, 'Saved as a new version.')) setEditing(false);
                 }}
               >

@@ -17,8 +17,8 @@ export const planningStatus = (entry: PlanningEntry) => entry.status !== 'open' 
     : entry.kind === 'reminder' && Date.parse(entry.dueAt) < Date.now() ? 'Overdue' : 'Upcoming';
 export const announcePlanningChange = () => window.dispatchEvent(new Event('planning-changed'));
 
-export function PlanningForm({ kind, day, entry, onClose }: {
-  kind: PlanningInput['kind']; day: string; entry?: PlanningEntry; onClose: () => void;
+export function PlanningForm({ kind, day, entry, onClose, onSaved = onClose }: {
+  kind: PlanningInput['kind']; day: string; entry?: PlanningEntry; onClose: () => void; onSaved?: () => void;
 }) {
   const { apiFetch, me } = useAuth();
   const event = kind === 'event';
@@ -65,7 +65,7 @@ export function PlanningForm({ kind, day, entry, onClose }: {
         { method: 'POST', body: parsed.data });
       if (!response.ok) throw new Error(await readError(response));
       announcePlanningChange();
-      onClose();
+      onSaved();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save the entry.');
     } finally { setBusy(false); }
@@ -166,18 +166,25 @@ export function PlanningDetail({ entry, onClose, onEdit }: { entry: PlanningEntr
 
 export function usePlanningDetail(id: string | null) {
   const { apiFetch } = useAuth();
-  const [result, setResult] = useState<{ id: string; entry?: PlanningEntry; error?: string }>();
+  const [revision, setRevision] = useState(0);
+  const key = `${id}:${revision}`;
+  const [result, setResult] = useState<{ key: string; entry?: PlanningEntry; error?: string }>();
+  useEffect(() => {
+    const refresh = () => setRevision((current) => current + 1);
+    window.addEventListener('planning-changed', refresh);
+    return () => window.removeEventListener('planning-changed', refresh);
+  }, []);
   useEffect(() => {
     if (!id) return;
     const control = new AbortController();
     void apiFetch(`/api/planning/${encodeURIComponent(id)}`, { signal: control.signal }).then(async (response) => {
       if (!response.ok) throw new Error(await readError(response));
       const entry = await response.json() as PlanningEntry;
-      if (!control.signal.aborted) setResult({ id, entry });
+      if (!control.signal.aborted) setResult({ key, entry });
     }).catch((failure: Error) => {
-      if (!control.signal.aborted) setResult({ id, error: failure.message });
+      if (!control.signal.aborted) setResult({ key, error: failure.message });
     });
     return () => control.abort();
-  }, [apiFetch, id]);
-  return result?.id === id ? result : undefined;
+  }, [apiFetch, id, key]);
+  return id && result?.key === key ? result : undefined;
 }

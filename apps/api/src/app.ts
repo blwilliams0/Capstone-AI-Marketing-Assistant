@@ -82,7 +82,8 @@ export function createApp(deps: AppDeps): { app: express.Express; policies: Poli
   });
   const perUser = rateLimit({ windowMs: FIVE_MINUTES, max: 300, ...deps.rateLimits?.perUser });
   // Limit by IP before verifying tokens (cheap protection against floods), then per user.
-  app.use('/api', perIp, authenticate(deps.authenticator), perUser, policies.router);
+  app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); },
+    perIp, authenticate(deps.authenticator), perUser, policies.router);
 
   app.use(notFound);
   app.use(errorHandler);

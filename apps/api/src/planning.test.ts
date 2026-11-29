@@ -34,6 +34,7 @@ describe('Pacific planning', () => {
   it('creates a private all-day event that spans three dates and supports audited editing and cancellation', async () => {
     const created = await post(staff, '/planning', event);
     expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.headers['cache-control']).toBe('private, no-store');
     const { id } = created.body;
     expect((await calendar(staff, '2027-03-15')).body.entries).toEqual(expect.arrayContaining([expect.objectContaining({ id, time: null })]));
     expect((await calendar(staff, '2027-03-16')).body.entries).not.toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
@@ -79,6 +80,22 @@ describe('Pacific planning', () => {
     expect((await get(staff, `/planning/${item.id}`)).body.eventId).toBeNull();
     await post(admin, `/planning/${related.id}/action`, { action: 'cancel', revision: 1 });
     expect((await get(admin, `/planning/${item.id}`)).body.eventId).toBeNull();
+  });
+
+  it('links existing content, rejects cross-tenant IDs and removes an archived link', async () => {
+    const postId = '00000000-0000-0000-0000-00000000f331';
+    await h.db.query(`INSERT INTO content_items (id, restaurant_id, title, created_by)
+      VALUES ($1,$2,'Fictional linked draft',$3)`, [postId, h.restaurantId, staff.userId]);
+    await h.db.query(`INSERT INTO content_versions (item_id, restaurant_id, version, channel, audience, caption, origin, created_by)
+      VALUES ($1,$2,1,'instagram','both','Fictional caption','human',$3)`, [postId, h.restaurantId, staff.userId]);
+    expect((await get(staff, `/posts/${postId}`)).status).toBe(200);
+    expect((await post(outsider, '/planning', { ...reminder, postId })).status).toBe(400);
+    const linked = await post(staff, '/planning', { ...reminder, postId });
+    expect(linked.status).toBe(201);
+    const path = `/planning/${linked.body.id}`;
+    expect((await get(staff, path)).body.postId).toBe(postId);
+    expect((await post(staff, `/posts/${postId}/archive`, {})).status).toBe(200);
+    expect((await get(staff, path)).body.postId).toBeNull();
   });
 
   it('deduplicates due in-app reminders and hides notifications after preferences change or cancellation', async () => {
