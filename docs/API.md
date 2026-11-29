@@ -225,3 +225,11 @@ Reporting windows use inclusive ISO dates with Pacific midnight boundaries. Gene
 Financial and staff-time measures require `analytics.view_sensitive` and are excluded from general-purpose downloads. Contributors can view their own pending submissions and eligible verified measurements. Viewers receive eligible verified general measures only. Notes are restricted to the original submitter and management and are always excluded from provider context.
 
 Strategy can accept `performanceWindow: { from, through }` in `POST /api/assistant/ask`. It receives bounded current verified aggregate evidence and full-window workflow counts. Stale or unauthorized measurement dependencies suppress historical replay. The default reporting window is the latest 30 Pacific dates. The application does not interpolate incomplete coverage or calculate attribution.
+
+## Phase 4F.1 API changes
+
+- `POST /api/assistant/ask` accepts up to three distinct `photoIds` with `photoPrivacyConfirmed: true` alongside the existing document fields and consent. Photo input also requires the content capability and the environment photo gate. The server rechecks access, normalizes image bytes and persists ordered photo dependencies. Conversation replay remains conservative if any dependency becomes unavailable.
+- AI routes distinguish credentials, permissions, identifiable payment errors, provider rates, timeouts, connectivity, model availability, application budget and isolated call exhaustion. Response bodies omit upstream payloads. Unsupported upstream error shapes receive a generic safe error.
+- `GET /api/ai/usage` includes an evaluation call counter only when an isolated evaluation limit is configured.
+- `POST /api/admin/members/:id/access` accepts a valid `role` and optional `reinstate` boolean. It checks the actor and target in the same tenant, preserves the last active administrator, and audits role changes and reinstatements. Membership restoration reuses the original identity.
+- Ready to Post excludes approvals from actors without current authority. Recording rechecks authority under a membership lock and migration 031 independently enforces it at insert. A fresh version and reapproval are required when the original approver is no longer authorized.

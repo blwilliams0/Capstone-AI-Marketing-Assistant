@@ -75,12 +75,14 @@ Ordinary preview still strips the Claude key and uses the existing practice data
    read -r -s -p "Authorized Anthropic key: " ANTHROPIC_API_KEY
    printf '\n'
    export ANTHROPIC_API_KEY
-   export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=5 AI_MONTHLY_BUDGET_USD=1
+   export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=5 AI_MONTHLY_BUDGET_USD=2
    export AI_LIVE_PHOTO_ADVICE=false AI_LIVE_REFERENCE_IMAGES=false
    POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
    ```
 
-3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. Five is a persistent call cap for this isolated database. The dollar amount is a local estimated threshold, and the provider may bill failed or already in-flight requests.
+3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. Five is the configured persistent call cap for this isolated database. Configuration accepts an application allowance above zero and at most $5. A new live dispatch needs at least $1.64 of available allowance. $2 is an example only and must fit the actual approved budget and current remaining provider credits.
+
+   Before submitting, sign in as the mock Administrator and inspect **Performance Insights → AI operating costs**. Compare recorded evaluation calls and the configured cap, known estimates, held amounts, unknown costs and available allowance. Separately check the provider console balance, invoice and provider-side limit without sharing credentials. Keep prior counters, reservations and usage. Known usage settles against the estimate. Unknown charges remain held conservatively. Closing the tab or cancelling a request does not cancel a dispatched provider request.
 4. For authorized subject-photo tests, stop and restart with `AI_LIVE_PHOTO_ADVICE=true`. For authorized reference comparisons, also set `AI_LIVE_REFERENCE_IMAGES=true`. In Brand Studio approve an eligible on-brand photo version and have the image owner explicitly allow that version for live evaluation. Current team sharing remains required. Confirm photo privacy before each edit request.
 5. To stop, press **Control-C**, run `unset ANTHROPIC_API_KEY POCKET_PREVIEW_LIVE_EVALUATION AI_EVALUATION_MAX_CALLS AI_MONTHLY_BUDGET_USD AI_LIVE_PHOTO_ADVICE AI_LIVE_REFERENCE_IMAGES`, and start the usual preview. Advisor should say it is using practice mode. Exit the temporary Bash shell when finished.
 
@@ -129,3 +131,7 @@ hotel_referrals,actual,,unknown,count,2026-10-01,2026-10-31,all,all,referral_log
 ```
 
 Use manual aggregate entry for intake. CSV import and vendor adapters remain outside this checkpoint. Keep source files at the restaurant and record only aggregate results.
+
+## Phase 4F.1 update
+
+Run `npm ci` after pulling because the lockfile adds the Markdown renderer and table support. Use separate development and evaluation workspaces. Relaunch the preview so migrations 030–031 apply. Test combined attachments in Advisor with fictional files and separate photo and document consent. See the [clean initialization guide](CLEAN_CLIENT_INITIALIZATION.md) for client setup and staging gates.

@@ -1,6 +1,6 @@
 # Deployment Notes
 
-Status: **no production deployment exists and none has been tested.** This page records what is known today. Full deployment, monitoring and backup procedures are Stage 5 work. Nothing here authorizes spending money: choosing and paying for hosting is the owner's decision.
+Status: **no production deployment exists and none has been tested.** This page records what is known today. Infrastructure provisioning and production acceptance are external. See the [client initialization and operations checklist](CLEAN_CLIENT_INITIALIZATION.md). Nothing here authorizes spending money: choosing and paying for hosting is the owner's decision.
 
 ## What must run
 

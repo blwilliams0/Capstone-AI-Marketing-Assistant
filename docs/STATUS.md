@@ -1,12 +1,18 @@
 # Development Status
 
+## Marketing Studio Phase 4F.1
+
+Advisor receives verified source dates and can combine independently consented document and photo inputs. Conversation responses use safe Markdown. Staff Management supports audited role changes and access restoration. Approval recording and Ready to Post check current approver authority. Practice, evaluation and client setup paths remain separate.
+
+See the [requirements audit](REQUIREMENTS_TRACEABILITY.md), [client initialization and onboarding](CLEAN_CLIENT_INITIALIZATION.md), [test log](TEST_LOG.md), and [live evaluation plan](AI_EVALUATION.md). Real Auth, live reasoning quality, production recovery, management approval and client deployment remain external acceptance work. Selective transitive conversation replay remains limited.
+
 ## Marketing Studio Phase 4E
 
 Performance Insights provides complete Pacific-day activity reports, manual versioned aggregate KPIs, management verification, and authorized brand reference, activity and CSV exports. Strategy can use verified bounded measurements with provenance and coverage. Reporting and exports retain explicit unknown values. Management can inspect AI usage and set an audited budget within the server allowance. Persistent reservations protect concurrent live requests and retain uncertain charges conservatively.
 
 Generic CSV import and vendor-specific integrations are outside this checkpoint. Management still needs to choose actual KPI sources, evidence owners and reporting cadence, set the live budget and provider cap, and authorize live quality evaluation. Production readiness, deployment and operations remain M6. [API](API.md) · [Handoff](DEVELOPER_HANDOFF.md) · [Preview](STUDIO_PREVIEW.md)
 
-### Phase 4F refinement backlog
+### Historical Phase 4F refinement backlog
 
 **Current menu awareness and proactive clarification.** For requests that substantially depend on today's menu, use context-aware reasoning to check for relevant, current, verified information and recognize when it is missing, expired, outdated, or insufficient. Ask for the latest menu or confirmation of the specific details needed, and offer the existing document attachment workflow. Interpret staff uploads as working context. Management approval still governs admission to organizational knowledge.
 

@@ -43,6 +43,7 @@ it('makes a durable reservation before a simulated live provider call, including
     const result = await Promise.all([send(), send()]);
     expect(result.map((item) => item.status).sort()).toEqual([200, 503]);
     expect(calls).toBe(1);
+    expect(result.find((item) => item.status === 503)?.body.reason).toBe('evaluation_limit');
     expect(await h.db.query('SELECT count(*)::int AS n FROM evaluation_provider_calls')).toEqual([{ n: 1 }]);
   } finally { await h.db.close(); }
 });

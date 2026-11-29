@@ -290,40 +290,32 @@ export function Assistant() {
             <p className="ml-auto max-w-prose break-words rounded-lg bg-stone-900 px-4 py-2 text-white">{t.question}</p>
             <div className="max-w-prose rounded-lg bg-white p-4 shadow-sm ring-1 ring-stone-200">
               <ResponseMarkdown text={t.answer} />
-              {t.sources.length > 0 && (
-                <details className="mt-3 text-sm">
-                  <summary className="cursor-pointer font-medium">Sources ({t.sources.length})</summary>
-                  <ul className="mt-2 space-y-2">
-                    {t.sources.map((s) => (
-                      <li key={s.versionId} className="rounded border border-stone-200 p-2">
-                        <span className="font-medium">{s.title}</span> <span title={s.versionId} className="text-xs text-stone-500">· {kindName(s.kind)}</span>
-                        {s.quotes.map((q, j) => (
-                          <blockquote key={j} className="mt-1 border-l-2 border-stone-300 pl-2 text-xs text-stone-600">
-                            {q}
-                          </blockquote>
-                        ))}
-                      </li>
+              <details className="mt-3 text-sm">
+                <summary className="cursor-pointer font-medium">
+                  {t.sources.length > 0 ? `Approved sources (${t.sources.length})` : 'Source status'}
+                </summary>
+                {t.sources.length === 0 && <p className="mt-2 text-xs text-studio-muted">No approved source was cited for this reply.</p>}
+                {t.sources.length > 0 && <ul className="mt-2 space-y-2">{t.sources.map((source) => (
+                  <li key={source.versionId} className="rounded border border-studio-linen p-2">
+                    <span className="font-medium">{source.title}</span>
+                    <p className="break-all text-xs text-studio-muted">{kindName(source.kind)} · Version {source.versionId}</p>
+                    {source.quotes.map((quote, index) => (
+                      <blockquote key={index} className="mt-1 border-l-2 border-studio-linen pl-2 text-xs">{quote}</blockquote>
                     ))}
-                  </ul>
-                </details>
-              )}
+                  </li>
+                ))}</ul>}
+                {t.consulted && t.consulted.length > 0 && <div className="mt-2 text-xs text-studio-muted">
+                  <p>Approved knowledge consulted</p>
+                  <ul className="mt-1 list-disc pl-5">{t.consulted.map((source, index) => (
+                    <li key={index}>{source.title} ({kindName(source.kind)}{source.core ? ', brand core' : ''})</li>
+                  ))}</ul>
+                </div>}
+                <p className="mt-2 text-xs text-studio-muted">Staff uploads are working evidence. General suggestions may need confirmation.</p>
+              </details>
               {canDraft && (
                 <Link to="/create" state={{ topic: t.question.slice(0, 1000) }} className="mt-3 inline-block text-sm underline underline-offset-4">
                   Draft content from this question
                 </Link>
-              )}
-              {t.consulted && t.consulted.length > 0 && (
-                <details className="mt-2 text-xs text-stone-500">
-                  <summary className="cursor-pointer">Approved knowledge consulted ({t.consulted.length})</summary>
-                  <ul className="mt-1 list-disc pl-5">
-              {t.consulted.map((c, j) => (
-                      <li key={j}>
-                        {c.title} ({kindName(c.kind)}
-                        {c.core ? ', brand core' : ''})
-                      </li>
-                    ))}
-                  </ul>
-                </details>
               )}
             </div>
           </div>
@@ -342,7 +334,7 @@ export function Assistant() {
         <Composer value={question} onChange={setQuestion} pending={busy} autoFocus documentAction
           attachmentTools={canDraft && Boolean(status?.photoAdviceAvailable)} disabled={opening || documentBusy || !status?.available}
           onSend={(text, photoIds, documents) => {
-            if (photoIds && (documents?.length || handoffDocuments?.length)) void submit(text, conversationId, documents ?? handoffDocuments, undefined, photoIds);
+            if (photoIds && (documents?.length || handoffDocuments?.length || attachments.some((file) => file.state === 'active'))) void submit(text, conversationId, documents ?? handoffDocuments, undefined, photoIds);
             else if (photoIds) void submitPhotos(text, photoIds, conversationId);
             else void submit(text, conversationId, documents ?? handoffDocuments);
           }}>
