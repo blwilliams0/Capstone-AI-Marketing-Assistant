@@ -1,5 +1,13 @@
 # Development Status
 
+## Marketing Studio Phase 4D
+
+Advisor supports opt-in working preferences and private, bounded continuation across authorized conversation, documents and creative work. Management can analyze explicitly shared corrections on demand and edit suggestions through Brand Studio's existing proposal and approval workflow. Practice mode uses simulated output and does not synthesize groups.
+
+Text and document brand review persists structured observations, verification points, approved source versions, and checked file locations. The photo brand review uses the existing permission, consent, and editing workflow. New text and creative results and Feed Planner evaluations record consulted approved versions. Revocation uses conservative whole-thread replay checks when turn independence cannot be established. Existing uncatalogued historical dependencies remain a limitation.
+
+Strategy uses a 60-day recorded publication sample and a separate 30-day approved calendar sample scoped to the restaurant. Model instructions frame audience-specific opportunities and explicitly identify missing business measurements. Live model quality and management onboarding remain outstanding. [API](API.md) · [Handoff](DEVELOPER_HANDOFF.md) · [Evaluation](AI_EVALUATION.md)
+
 ## Marketing Studio Phase 4C.2
 
 Feed Planner runs with Instagram disconnected. A revisioned restaurant baseline combines with independent named layouts and exact formal publication records in a three-column grid. Teams can bulk-select photos, upload batches, share eligible media explicitly, report manual publications, and replace prospective tiles with saved edited copies. Private evaluation history records the reviewed positions and supports Advisor continuity. Live visual evaluation is separately gated. The optional Instagram connector remains in secondary settings and its media stays outside evaluation. [Practice](STUDIO_PREVIEW.md) · [API](API.md) · [Evaluation](AI_EVALUATION.md)

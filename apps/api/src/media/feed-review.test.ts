@@ -2,13 +2,17 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import request from 'supertest';
 import { expect, it } from 'vitest';
-import { createMockAiProvider, type StructuredRequest } from '../ai/provider.js';
+import { createMockAiProvider, type AnswerRequest, type StructuredRequest } from '../ai/provider.js';
 import { createHarness } from '../testing/harness.js';
 
 it('passes a normalized grid in display order and never calls the provider for inaccessible photos', async () => {
   const mock = createMockAiProvider();
   const calls: StructuredRequest<unknown>[] = [];
-  const h = await createHarness({ ai: { ...mock, structured: async <T>(req: StructuredRequest<T>) => {
+  const answers: AnswerRequest[] = [];
+  const h = await createHarness({ ai: { ...mock, async answer(input) {
+    answers.push(input);
+    return mock.answer(input);
+  }, structured: async <T>(req: StructuredRequest<T>) => {
     calls.push(req as StructuredRequest<unknown>);
     return mock.structured(req);
   } } });
@@ -35,6 +39,10 @@ it('passes a normalized grid in display order and never calls the provider for i
     expect((await post(owner.token, endpoint).send({ photos: [photos[0], photos[0]], privacyConfirmed: true })).status).toBe(400);
     expect((await post(owner.token, endpoint).send({ photos, privacyConfirmed: false })).status).toBe(400);
     expect(calls).toHaveLength(0);
+    const standard = await post(owner.token, '/api/knowledge').send({ kind: 'brand_rule',
+      title: 'Fictional photo standard', body: 'Use a restrained hue.' }).expect(201);
+    await post(peer.token, '/api/knowledge/versions/' + standard.body.versionId + '/approve').send({}).expect(200);
+    await post(peer.token, '/api/knowledge/' + standard.body.itemId + '/brand-core').send({ inBrandCore: true }).expect(200);
     const response = await post(owner.token, endpoint).send({ photos, privacyConfirmed: true });
     expect(response.status).toBe(200);
     expect(response.body.evaluation.photos).toEqual(photos);
@@ -54,5 +62,15 @@ it('passes a normalized grid in display order and never calls the provider for i
       expect(decoded.info).toMatchObject({ width: 360, height: 360 });
       expect(decoded.data[index === 0 ? 2 : 0]).toBeGreaterThan(220);
     }
+    expect(calls[0]?.documents).toEqual(expect.arrayContaining([expect.objectContaining({ versionId: standard.body.versionId })]));
+    expect(await h.db.query('SELECT knowledge_dependencies FROM feed_evaluations WHERE id=$1', [response.body.evaluation.id]))
+      .toEqual([{ knowledge_dependencies: [standard.body.versionId] }]);
+    await post(peer.token, '/api/knowledge/' + standard.body.itemId + '/retire').send({ reason: 'Practice fixture retirement' }).expect(200);
+    expect((await history(owner.token)).body.evaluations).toEqual([]);
+    await post(owner.token, '/api/assistant/ask').send(discuss).expect(404);
+    await post(owner.token, '/api/assistant/ask').send({ question: 'What should we prioritize now?',
+      conversationId: discussion.body.conversationId, mode: 'strategy' }).expect(200);
+    expect(answers.at(-1)?.history).toEqual([]);
+    expect(answers.at(-1)?.question).not.toContain('Practice review received');
   } finally { await h.db.close(); }
 });

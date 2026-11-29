@@ -227,6 +227,13 @@ export function Assistant() {
     navigate(location.pathname + location.search, { replace: true, state: null });
   }, [handoff, status, location.key, location.pathname, location.search, navigate, submit, submitPhotos, canDraft, conversationId]);
 
+  const taskLink = (task?: string) => {
+    const query = new URLSearchParams();
+    if (conversationId) query.set('conversation', conversationId);
+    if (task) query.set('mode', task);
+    return query.size ? `/assistant?${query}` : '/assistant';
+  };
+
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="space-y-4">
@@ -240,9 +247,9 @@ export function Assistant() {
           </Link>}
         </div>
         <nav aria-label="Advisor tasks" className="flex flex-wrap gap-2 text-sm">
-          <Link to="/assistant" className={secondaryButtonClass}>Conversation</Link>
-          <Link to="/assistant?mode=brand_consistency" className={secondaryButtonClass}>Review brand consistency</Link>
-          <Link to="/assistant?mode=strategy" className={secondaryButtonClass}>Explore marketing strategy</Link>
+          <Link to={taskLink()} className={secondaryButtonClass}>Conversation</Link>
+          <Link to={taskLink('brand_consistency')} className={secondaryButtonClass}>Review brand consistency</Link>
+          <Link to={taskLink('strategy')} className={secondaryButtonClass}>Explore marketing strategy</Link>
         </nav>
         {status?.provider === 'mock' && (
           <Alert kind="info">Practice mode: no AI service is connected, so answers are placeholders. Nothing is sent anywhere.</Alert>

@@ -16,6 +16,11 @@ export async function ownedFeedEvaluations(db: Db, actor: AuthContext, id?: stri
     WHERE e.restaurant_id=$1 AND e.user_id=$2 AND ($4::uuid IS NULL OR e.id=$4)
       AND (e.layout_id IS NULL OR (c.archived_at IS NULL AND
         (c.owner_id=$2 OR c.visibility='team' OR (c.visibility='management' AND $3::boolean))))
+      AND NOT EXISTS (SELECT 1 FROM unnest(e.knowledge_dependencies) AS source(id) WHERE NOT EXISTS (
+        SELECT 1 FROM knowledge_versions v JOIN knowledge_items i ON i.id = v.item_id AND i.restaurant_id = v.restaurant_id
+        WHERE v.id = source.id AND v.restaurant_id = e.restaurant_id AND v.status = 'approved' AND i.retired_at IS NULL
+          AND (v.expires_at IS NULL OR v.expires_at > now())
+      ))
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(e.formal_photos) item
         WHERE NOT $5::boolean OR NOT EXISTS (SELECT 1 FROM post_records r
           WHERE r.restaurant_id=$1 AND r.item_id=(item->>'postId')::uuid AND r.content_version_id=(item->>'versionId')::uuid))

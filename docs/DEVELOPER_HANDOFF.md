@@ -192,3 +192,9 @@ A local Poppler and Tesseract experiment recovered a line from a fictional scann
 - **Menu, wine and events.** Review information about seasonal changes, wine service, dining experiences, private-event spaces and referral arrangements. Record the source, owner and review or expiry date wherever details can change. Identify anything staff should confirm before quoting.
 - **Photography.** Approve the relevant authenticity, framing and color guidance. Manage visual presets and permissions through Visual Standards. Make external image use a separate exact-version consent decision.
 - **Approval.** Use a management interview or enter proposals in Brand Studio. Review each exact version before approving it. Retire stale guidance and keep transient offerings out of the stable brand core. Record the reason when rejecting or retiring rules.
+
+### Strategy context and M5 measurement boundary
+
+`strategyActivity()` supplies two bounded first-party activity samples. A publication record is evidence that a publication was logged. An approved calendar item is planned work. Neither reveals what happened to reservations, referrals, inquiries, or revenue. `verifiedBusinessMeasurements` is explicitly null until verified measurements are available.
+
+M5 can supply a separately authorized, versioned measurements input here. Each measurement should identify the tenant, metric definition, source, reporting window, collection date, unit, channel and available audience segment, and evidence owner. Include coverage and limitations and represent missing values as null. Report workflow activity and business outcomes as separate categories. Link identifiers only when access and provenance are validated. Comparison and attribution require explicit methods and evidence. Avoid duplicates with existing publication, approval, revision and AI usage records.

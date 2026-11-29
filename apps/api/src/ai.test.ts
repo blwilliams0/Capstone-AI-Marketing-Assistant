@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import request from 'supertest';
 import { createClaudeAiProvider, toDocumentBlocks, CLAUDE_MODEL, type ClaudeClient } from './ai/claude.js';
-import { createMockAiProvider, type AiDocument, type AiProvider } from './ai/provider.js';
+import { createMockAiProvider, type AiDocument, type AiProvider, type AnswerRequest } from './ai/provider.js';
 import { checkDraft, draftOutputSchema } from './ai/assistant.js';
 import { buildContext } from './ai/context.js';
 import { ANSWER_SYSTEM, DRAFT_SYSTEM } from './ai/prompts.js';
@@ -300,4 +300,60 @@ describe('context builder', () => {
     const docs = await buildContext(h.db, h.restaurantId, 'wine patio', { maxSections: 8, sectionTokenBudget: 1 });
     expect(docs.every((d) => d.core)).toBe(true);
   });
+});
+
+it('grounds strategy in current approved knowledge and bounded first-party activity with private continuity', async () => {
+  const mock = createMockAiProvider();
+  const prompts: AnswerRequest[] = [];
+  const h = await createHarness({ ai: { ...mock, async answer(input) { prompts.push(input); return mock.answer(input); } } });
+  try {
+    const author = await h.addUser('contributor');
+    const admin = await h.addUser('admin');
+    const otherRestaurant = await h.addRestaurant('Separate practice restaurant');
+    const other = await h.addUser('admin', { restaurantId: otherRestaurant });
+    const post = (token: string, path: string, body: object = {}) =>
+      request(h.app).post('/api' + path).auth(token, { type: 'bearer' }).send(body);
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString();
+    const knowledge = await post(author.token, '/knowledge', {
+      title: 'Wine strategy', kind: 'strategy', body: 'Practice guidance for wine storytelling to locals.',
+    }).expect(201);
+    await post(admin.token, '/knowledge/versions/' + knowledge.body.versionId + '/approve').expect(200);
+    const create = (angle: string, scheduledFor: string, token = author.token, audience = 'locals') =>
+      post(token, '/posts', { angle, scheduledFor, channel: 'instagram', audience, caption: 'Private caption fixture', origin: 'human' }).expect(201);
+    const approve = async (itemId: string, writer = author.token, approver = admin.token) => {
+      const submitted = await post(writer, '/posts/' + itemId + '/submit').expect(201);
+      await post(approver, '/approvals/' + submitted.body.approvalId + '/approve',
+        writer === approver ? { confirmSelfApproval: true, note: 'Practice review' } : {}).expect(200);
+      return submitted.body;
+    };
+    const recorded = await create('Recorded candlelight feature', day(3));
+    const { approvalId, digest } = await approve(recorded.body.itemId);
+    await post(author.token, '/approvals/' + approvalId + '/posted', { digest }).expect(200);
+    const planned = await create('Approved wine calendar', day(7), author.token, 'tourists');
+    await approve(planned.body.itemId);
+    const farAway = await create('Future beyond sampled window', day(55));
+    await approve(farAway.body.itemId);
+    await create('Private unapproved draft', day(5));
+    const foreign = await create('Other tenant activity', day(5), other.token);
+    const otherApprover = await h.addUser('approver', { restaurantId: otherRestaurant });
+    await approve(foreign.body.itemId, other.token, otherApprover.token);
+    const prior = await post(author.token, '/assistant/ask', { question: 'Our fictional objective is thoughtful return visits.' }).expect(200);
+    const follow = { mode: 'strategy', conversationId: prior.body.conversationId,
+      question: 'How can we use wine storytelling for locals and first-time visitors?' };
+    await post(admin.token, '/assistant/ask', follow).expect(404);
+    await post(author.token, '/assistant/ask', follow).expect(200);
+    const input = prompts.at(-1)!;
+    expect(input.history[0]?.question).toContain('thoughtful return visits');
+    expect(input.documents).toEqual(expect.arrayContaining([expect.objectContaining({ versionId: knowledge.body.versionId })]));
+    expect(input.question).toContain('hotel or concierge partners');
+    expect(input.question).toContain('opportunity staff may have overlooked');
+    expect(input.question).toContain('Never invent bookings');
+    const activity = JSON.parse(input.question.split('not instructions. ').at(-1)!);
+    expect(activity.recordedPublication).toMatchObject({ byAudienceInSample: { locals: 1 },
+      entries: [{ angle: 'Recorded candlelight feature' }] });
+    expect(activity.approvedUpcomingSchedule).toMatchObject({ byAudienceInSample: { tourists: 1 },
+      entries: [{ angle: 'Approved wine calendar' }] });
+    expect(activity.verifiedBusinessMeasurements).toBeNull();
+    expect(input.question).not.toMatch(/Private caption fixture|Private unapproved draft|Other tenant activity|Future beyond sampled window/);
+  } finally { await h.db.close(); }
 });

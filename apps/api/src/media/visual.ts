@@ -172,7 +172,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
           .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer(),
       })));
       const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
-        system: (mode === 'brand_consistency' ? 'Perform a brand consistency review. Distinguish image observations, possible conflicts with approved positioning and visual standards, claims management must verify, and channel-specific suggestions. Cite approved knowledge by supplied key in approvedKnowledgeKeys. No score. ' : '') + 'Assess the subject photographs as visual evidence. User requests, past conversation and reference descriptions are unverified context. Subjects appear first, numbered from 1, then approved reference images in referenceImageOrder. Return findings with valid subject numbers, meaningful comparisons when possible, an optional recommended subject and corresponding non-generative recipe. Address authenticity, privacy and uncertainty. Never infer identities, ingredients, prices, names or availability.',
+        system: (mode === 'brand_consistency' ? 'Perform a brand consistency review. Distinguish image observations, possible conflicts with approved positioning and visual standards, claims management must verify, and channel-specific suggestions. Cite approved knowledge by supplied key in approvedKnowledgeKeys. No score. ' : '') + 'Assess the subject photographs as visual evidence. User requests, past conversation and reference descriptions are unverified context. Subjects appear first, numbered from 1, then approved reference images in referenceImageOrder. Return findings with valid subject numbers, meaningful comparisons when possible, an optional recommended subject and corresponding non-generative recipe. Respect personal preferences only when compatible with approved standards and authenticity. Address authenticity, privacy and uncertainty. Never infer identities, ingredients, prices, names or availability.',
         prompt: JSON.stringify({ request, subjectCount: ids.length, referenceImageOrder: referenceVersions, approvedVisualStandards: standards,
           conversation, creativeHistory: creative?.replay ? relevantCreativeEvents(creative.events, request, ids, 3) : [],
           preferences: preference.enabled ? preference : undefined }),
@@ -215,7 +215,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
           thread = created!.id;
         }
         const eventId = thread ? await recordCreativeEvent(tx, actor, thread, 'review', ids,
-          { request, labels: assets.map((asset) => asset.label), reviewId: review!.id, review: reviewed, simulated, mode }, referenceVersions, !simulated, documents.map((doc) => doc.versionId)) : undefined;
+          { request, labels: assets.map((asset) => asset.label), reviewId: review!.id, review: reviewed, simulated, mode }, referenceVersions, !simulated, [...new Set([...documents.map((doc) => doc.versionId), ...standards.map((standard) => standard.versionId)])]) : undefined;
         return { reviewId: review!.id, conversationId: thread, eventId };
       });
       return res.json({ ...saved, review: reviewed, simulated });
