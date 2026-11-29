@@ -2,10 +2,11 @@ import { AdvisorFeedback } from '../visual/AdvisorMemory';
 import { VisualStandards } from '../visual/VisualStandards';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { CreativeEvent, PostSummary, VisualAsset, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
+import type { CreativeEvent, PostSummary, VisualAsset, VisualCollection, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../ui';
 import { AlbumManager } from '../visual/AlbumManager';
+import { AlbumChoice, PhotoSharing, privatePhoto, useSavePhotoAlbum, visibilityLabel } from '../visual/PhotoSharing';
 import { PhotoEditor } from '../visual/PhotoEditor';
 
 const accepted = ['image/jpeg', 'image/png', 'image/webp'];
@@ -44,7 +45,7 @@ function AssetTile({ asset, active, open }: { asset: VisualAsset; active: boolea
         : <div className="grid aspect-[4/3] place-items-center bg-studio-linen p-2 text-xs">{url === null ? 'Preview unavailable' : 'Loading preview…'}</div>}
       <span className="block truncate px-3 pt-2 text-sm font-semibold">{asset.label}</span>
       <span className="block px-3 pb-2 text-xs text-studio-muted">
-        {asset.parentId ? 'Edited copy' : 'Source photo'} · {new Date(asset.createdAt).toLocaleDateString()}
+        {asset.parentId ? 'Edited copy' : 'Source photo'} · {visibilityLabel[asset.sharing ?? 'private']}
       </span>
     </button>
   );
@@ -54,6 +55,12 @@ type Upload = { id: string; blob: Blob; label: string; parentId?: string; edits?
 
 export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string }) {
   const { me, apiFetch } = useAuth();
+  const [albums, setAlbums] = useState<VisualCollection[]>([]);
+  const [albumRevision, setAlbumRevision] = useState(0);
+  const [choice, setChoice] = useState(privatePhoto);
+  const [audience, setAudience] = useState('all');
+  const [batchBusy, setBatchBusy] = useState(false);
+  const saveAlbum = useSavePhotoAlbum();
   const [assets, setAssets] = useState<VisualAsset[]>();
   const autoEditSent = useRef(false);
   const [active, setActive] = useState<string | undefined>(initialAssetId);
@@ -81,6 +88,22 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     setAssets(((await result.json()) as { assets: VisualAsset[] }).assets);
   }, [apiFetch]);
 
+  const loadAlbums = useCallback(async () => {
+    const response = await apiFetch('/api/visual/collections?kind=album');
+    if (!response.ok) throw new Error(await readError(response));
+    setAlbums(((await response.json()) as { collections: VisualCollection[] }).collections);
+  }, [apiFetch]);
+
+  async function refreshSharing() {
+    await Promise.all([load(), loadAlbums()]);
+    setAlbumRevision((current) => current + 1);
+    setAlbumIds(null);
+  }
+
+  useEffect(() => {
+    if (canUse && !advisor) void loadAlbums().catch(() => setError('Could not load sharing albums.'));
+  }, [advisor, canUse, loadAlbums]);
+
   useEffect(() => {
     if (canUse) void load().catch(() => setError('Could not load the photo library.'));
   }, [canUse, load]);
@@ -104,7 +127,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     return () => control.abort();
   }, [apiFetch, conversationId, eventId, initialAssetId]);
 
-  async function upload(request: Upload) {
+  async function upload(request: Upload, batch = false) {
     setBusy(true);
     setError('');
     setNotice('');
@@ -130,21 +153,44 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
         setPrivacyConfirmed(false);
         setReview(undefined);
       }
-      setNotice(request.parentId ? 'Edited copy saved.' : 'Photo added to your private library.');
+      if (!batch) setNotice(request.parentId ? 'Edited copy saved.' : 'Photo added to your private library.');
+      return saved;
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : 'Upload failed.';
       setError(message);
-      if (request.parentId) throw new Error(message);
+      if (request.parentId || batch) throw new Error(message);
     } finally { setBusy(false); }
   }
 
-  function receive(file?: File) {
-    if (!file || busy) return;
-    if (!accepted.includes(file.type) || file.size > 10 * 1024 * 1024) {
-      setError('Choose a JPEG, PNG or WebP up to 10 MB.');
+  async function receive(files: FileList | null) {
+    if (!files?.length || busy || batchBusy) return;
+    const list = Array.from(files);
+    if (list.length > 10 || list.some((file) => !accepted.includes(file.type) || !file.size || file.size > 10 * 1024 * 1024)) {
+      setError('Choose up to 10 JPEG, PNG or WebP photos, each up to 10 MB.');
       return;
     }
-    void upload({ id: crypto.randomUUID(), blob: file, label: [...file.name.replace(/\.[^.]+$/, '')].slice(0, 95).join('') || 'Photo' });
+    if (choice.visibility !== 'private' && !choice.albumId && !choice.name.trim()) {
+      setError('Choose a shared album or enter a name for a new album.');
+      return;
+    }
+    setBatchBusy(true);
+    const saved: string[] = [];
+    try {
+      for (const file of list) {
+        const photo = await upload({ id: crypto.randomUUID(), blob: file, label: [...file.name.replace(/\.[^.]+$/, '')].slice(0, 95).join('') || 'Photo' }, true);
+        if (photo) saved.push(photo.id);
+      }
+      if (choice.visibility !== 'private') {
+        await saveAlbum(choice, albums, saved);
+        await refreshSharing();
+      }
+      setNotice(`${saved.length} ${saved.length === 1 ? 'photo' : 'photos'} added · ${visibilityLabel[choice.visibility]}`);
+      setChoice(privatePhoto);
+    } catch (failure) {
+      setError(`${failure instanceof Error ? failure.message : 'Upload failed.'} ${saved.length ? `Saved photos: ${saved.length}. Check Manage sharing for their current access.` : ''}`.trim());
+    } finally {
+      setBatchBusy(false);
+    }
   }
 
   function toggleReview(id: string) {
@@ -184,6 +230,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
 
   if (!canUse) return <Alert kind="info">Your role does not have access to private photo tools.</Alert>;
   const shown = (assets ?? []).filter((item) => (!albumIds || albumIds.includes(item.id)) && item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+    && (audience === 'all' || (audience === 'private') === (!item.sharing || item.sharing === 'private'))
     && (view === 'all' || (view === 'edited') === Boolean(item.parentId)));
 
   return (
@@ -191,31 +238,39 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       {error && <Alert kind="error">{error} {retry && <button type="button" className="underline" onClick={() => void upload(retry).catch(() => {})}>Retry upload</button>}</Alert>}
       {notice && <Alert kind="success">{notice}</Alert>}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-studio-taupe bg-studio-pearl p-4"
-        onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); receive(event.dataTransfer.files[0]); }}>
+        onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void receive(event.dataTransfer.files); }}>
         <div>
-          <p className="font-semibold">{busy ? 'Working…' : 'Add a private photo'}</p>
-          <p className="text-sm text-studio-muted">Drop a JPEG, PNG or WebP here, up to 10 MB.</p>
+          <p className="font-semibold">Add photos</p>
+          <p className="text-sm text-studio-muted">Choose or drop up to 10 JPEG, PNG or WebP photos, each up to 10 MB.</p>
         </div>
         <label className={`${secondaryButtonClass} relative ${busy ? 'opacity-60' : 'cursor-pointer'} focus-within:outline-2`}>
-          Choose photo
-          <input type="file" aria-label="Choose photo" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" accept={accepted.join(',')} disabled={busy}
-            onChange={(event) => { receive(event.target.files?.[0]); event.target.value = ''; }} />
+          Choose photos
+          <input type="file" aria-label="Choose photos" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" accept={accepted.join(',')} multiple disabled={busy || batchBusy}
+            onChange={(event) => { void receive(event.target.files); event.target.value = ''; }} />
         </label>
+        {!advisor && <fieldset disabled={batchBusy} className="w-full">
+          <AlbumChoice choice={choice} albums={albums} change={setChoice} />
+        </fieldset>}
+        {batchBusy && <p role="status" className="text-sm">Adding photos…</p>}
       </div>
       {selected && <Card title={selected.label}>
         <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto}
           suggested={reviewPreview?.assetId === selected.id ? reviewPreview.recipe : undefined} initialPrompt={!autoEditSent.current && selected.id === initialAssetId ? initialPrompt : undefined}
           conversationId={conversationId}
           onAutoEdit={() => { autoEditSent.current = true; }}
-          save={(blob, edits, parentId) => upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits })} />
+          save={async (blob, edits, parentId) => { await upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits }); }} />
+        {!advisor && selected.owned !== false && <PhotoSharing key={selected.id} id={selected.id} albums={albums} onChange={refreshSharing} />}
       </Card>}
       <Card title={advisor ? 'Photos for this review' : 'Your photo library'}>
-        {!advisor && assets && <AlbumManager initiallyOpen={showAlbums} assets={assets} onFilter={setAlbumIds} />}
+        {!advisor && assets && <AlbumManager initiallyOpen={showAlbums} assets={assets} onFilter={setAlbumIds} refresh={albumRevision} onChanged={() => void refreshSharing().catch(() => setError("Could not reload sharing."))} />}
         <div className="mb-3 flex flex-wrap gap-2">
           <input className={`${inputClass} max-w-64`} type="search" aria-label="Search your photos" placeholder="Search your photos" value={query} onChange={(event) => setQuery(event.target.value)} />
           <select className={`${inputClass} max-w-40`} aria-label="Filter originals and edits" value={view} onChange={(event) => setView(event.target.value)}>
             <option value="all">All photos</option><option value="source">Source photos</option><option value="edited">Edited copies</option>
           </select>
+          {!advisor && <select className={`${inputClass} max-w-40`} aria-label="Filter by sharing" value={audience} onChange={(event) => setAudience(event.target.value)}>
+            <option value="all">Any visibility</option><option value="private">Only me</option><option value="shared">Shared photos</option>
+          </select>}
         </div>
         {!assets ? <p className="text-sm text-studio-muted">Loading photo library…</p>
           : !shown.length ? <p className="text-sm text-studio-muted">{assets.length ? 'No photos match those filters.' : 'Add a photo above to start your library.'}</p>

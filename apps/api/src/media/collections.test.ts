@@ -21,6 +21,8 @@ it('shares only explicitly included photos and preserves revision order without 
       expect((await as(owner.token).post('/api/visual/assets').type('image/jpeg')
         .set('x-photo-id', id).set('x-photo-label', 'Fictional').send(photo)).status).toBe(201);
     }
+    const photos = async (token: string) => (await as(token).get('/api/visual/assets')).body.assets;
+    expect((await photos(owner.token)).map((asset: { sharing: string }) => asset.sharing)).toEqual(['private', 'private']);
     const image = '/api/visual/assets/' + ids[0] + '/image';
     const items = ids.map((assetId) => ({ assetId }));
     const album = { kind: 'album', name: 'Team photos', visibility: 'management', items };
@@ -29,11 +31,15 @@ it('shares only explicitly included photos and preserves revision order without 
     expect((await as(peer.token).post(base).send(album)).status).toBe(403);
     const restricted = await as(owner.token).post(base).send(album);
     expect(restricted.status).toBe(201);
+    expect((await photos(owner.token)).map((asset: { sharing: string }) => asset.sharing)).toEqual(['management', 'management']);
+    expect(await photos(peer.token)).toEqual([]);
     expect((await as(peer.token).get(base + '?kind=album')).body.collections).toHaveLength(10);
     expect((await as(owner.token).post(base).send(feed)).status).toBe(400);
     const shared = await as(owner.token).post(base + '?id=' + restricted.body.id)
       .send({ ...album, visibility: 'team', revision: 1 });
     expect(shared.status).toBe(200);
+    expect((await photos(peer.token)).map((asset: { sharing: string }) => asset.sharing)).toEqual(['team', 'team']);
+    expect(await photos(outsider.token)).toEqual([]);
     expect((await as(peer.token).get(image)).status).toBe(200);
     expect((await as(outsider.token).get(image)).status).toBe(404);
     expect((await as(peer.token).post(base).send({ ...album, visibility: 'team' })).status).toBe(400);

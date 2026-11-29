@@ -18,7 +18,7 @@ export function CollectionVisibility({ value, onChange, allowPrivate = true }: {
   </label>;
 }
 
-export function AlbumManager({ assets, onFilter, initiallyOpen }: { initiallyOpen?: boolean; assets: VisualAsset[]; onFilter: (ids: string[] | null) => void }) {
+export function AlbumManager({ assets, onFilter, initiallyOpen, refresh, onChanged }: { refresh?: number; onChanged?: () => void; initiallyOpen?: boolean; assets: VisualAsset[]; onFilter: (ids: string[] | null) => void }) {
   const { apiFetch, me } = useAuth();
   const [albums, setAlbums] = useState<VisualCollection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,7 +39,7 @@ export function AlbumManager({ assets, onFilter, initiallyOpen }: { initiallyOpe
     }).catch((failure: Error) => { if (active) setError(failure.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [apiFetch]);
+  }, [apiFetch, refresh]);
 
   function select(value?: VisualCollection) {
     setAlbum(value);
@@ -65,6 +65,7 @@ export function AlbumManager({ assets, onFilter, initiallyOpen }: { initiallyOpe
       const updated = await response.json() as VisualCollection;
       setAlbums((current) => [...current.filter((item) => item.id !== updated.id), updated]);
       select(updated);
+      onChanged?.();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save the album.');
     } finally { setBusy(false); }
@@ -79,6 +80,7 @@ export function AlbumManager({ assets, onFilter, initiallyOpen }: { initiallyOpe
       if (!response.ok) throw new Error(await readError(response));
       setAlbums((current) => current.filter((item) => item.id !== value.id));
       select();
+      onChanged?.();
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }

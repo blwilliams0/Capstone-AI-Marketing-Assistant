@@ -52,6 +52,7 @@ export type VisualReviewResult = z.infer<typeof visualReviewResultSchema>;
 export interface VisualAsset {
   id: string;
   owned?: boolean;
+  sharing?: "private" | "team" | "management";
   parentId: string | null;
   label: string;
   sha256: string;
@@ -80,6 +81,7 @@ export type VisualCollection = Omit<z.output<typeof collectionInputSchema>, 'rev
   id: string;
   revision: number;
   editable: boolean;
+  owned?: boolean;
   restaurantDefault?: boolean;
   feedSlots?: (z.output<typeof collectionEntrySchema> | null)[];
 };

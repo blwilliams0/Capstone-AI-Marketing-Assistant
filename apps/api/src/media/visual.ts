@@ -11,7 +11,7 @@ import { guard, callProvider, type AiDeps } from '../ai/assistant.js';
 import { recordUsage } from '../ai/usage.js';
 import { brandCoreDocuments, buildContext } from '../ai/context.js';
 import type { PolicyRouter } from '../policy.js';
-import { visibleAsset } from './collections.js';
+import { albumGrant, visibleAsset } from './collections.js';
 import { normalizePracticePhoto } from './local.js';
 import { MEDIA_MAX_BYTES, MEDIA_TYPES, sha256Hex } from './store.js';
 
@@ -25,7 +25,10 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
   const { db } = deps;
   router.get('/visual/assets', 'content.draft', async (req, res) => {
     const actor = req.auth!;
-    const assets = await db.query<VisualAsset>(`SELECT ${summary}, a.owner_id = $2 AS "owned" FROM visual_assets a WHERE ${visibleAsset} ORDER BY created_at DESC, id DESC`, [actor.restaurantId, actor.userId, actor.role === 'admin']);
+    const assets = await db.query<VisualAsset>(`SELECT ${summary}, a.owner_id = $2 AS "owned",
+      CASE WHEN ${albumGrant.replace('$3::boolean', 'false')} THEN 'team'
+        WHEN ($3::boolean OR a.owner_id = $2) AND ${albumGrant.replace('$3::boolean', 'true')} THEN 'management'
+        ELSE 'private' END AS sharing FROM visual_assets a WHERE ${visibleAsset} ORDER BY created_at DESC, id DESC`, [actor.restaurantId, actor.userId, actor.role === 'admin']);
     res.json({ assets });
   });
 

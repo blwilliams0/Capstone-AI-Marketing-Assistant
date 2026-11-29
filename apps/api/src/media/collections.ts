@@ -18,7 +18,7 @@ export function addCollectionRoutes(router: PolicyRouter, db: Db) {
     const actor = req.auth!;
     const values = [actor.restaurantId, actor.userId, actor.role === 'admin', kind.data];
     const collections = await db.query<VisualCollection>(`
-      SELECT c.id, c.kind, c.name, c.visibility, c.revision, c.baseline_revision AS "baselineRevision", COALESCE(c.owner_id = $2, $3::boolean) AS editable, c.default_key IS NOT NULL AS "restaurantDefault",
+      SELECT c.id, c.kind, c.name, c.visibility, c.revision, c.baseline_revision AS "baselineRevision", COALESCE(c.owner_id = $2, $3::boolean) AS editable, COALESCE(c.owner_id = $2, false) AS owned, c.default_key IS NOT NULL AS "restaurantDefault",
         CASE WHEN c.kind='feed' THEN COALESCE((SELECT jsonb_agg(
           CASE WHEN ${visibleAsset} THEN jsonb_build_object('assetId', a.id, 'existingFeed', i.existing_feed) END ORDER BY i.position)
           FROM visual_collection_items i JOIN visual_assets a ON a.id=i.asset_id WHERE i.collection_id=c.id), '[]'::jsonb) END AS "feedSlots",
