@@ -56,8 +56,42 @@ export const visualReviewSchema = z.object({
   conversationId: z.uuid().optional(),
   startConversation: z.boolean().optional(),
   mode: z.literal('brand_consistency').optional(),
+  detail: z.enum(['conversation', 'studio']).optional(),
 });
 const reviewNotes = z.array(z.string().trim().min(1).max(400)).max(6);
+export const creativeDimensions = {
+  brand: 'Brand alignment', sophistication: 'Sophistication', editorial: 'Editorial quality', authenticity: 'Authenticity',
+  storytelling: 'Visual storytelling', atmosphere: 'Atmosphere', appeal: 'Food and beverage appeal', composition: 'Composition',
+  technical: 'Lighting and technical quality', emotion: 'Emotional appeal', marketing: 'Marketing suitability', references: 'Approved reference consistency',
+} as const;
+export const creativePlacements = {
+  instagram_grid: 'Instagram grid', stories: 'Instagram Stories', facebook: 'Facebook', website: 'Website',
+  email: 'Email', private_events: 'Private events', menu: 'Seasonal menus', behind_the_scenes: 'Behind the scenes',
+} as const;
+export const creativeRecommendations = {
+  ready: 'Ready to use', minor_edits: 'Recommended after minor edits', casual: 'Suitable for casual content only',
+  reshoot: 'Reshoot recommended', unsuitable: 'Unsuitable for the intended use',
+} as const;
+export const creativeRatingLabels = {
+  strong: 'Strong', adequate: 'Adequate', needs_attention: 'Needs attention', not_applicable: 'N/A',
+} as const;
+const labelKeys = <T extends Record<string, string>>(labels: T) => Object.keys(labels) as (keyof T & string)[];
+const creativeAssessment = z.object({
+  recommendation: z.enum(labelKeys(creativeRecommendations)),
+  rationale: z.string().trim().min(1).max(360),
+  priorities: z.array(z.string().trim().min(1).max(220)).max(3),
+  dimensions: z.array(z.object({
+    dimension: z.enum(labelKeys(creativeDimensions)),
+    rating: z.enum(labelKeys(creativeRatingLabels)),
+    evidence: z.string().trim().min(1).max(220),
+  })).length(12).refine((items) => new Set(items.map(({ dimension }) => dimension)).size === items.length).optional(),
+  placements: z.array(z.object({
+    placement: z.enum(labelKeys(creativePlacements)),
+    suitability: z.enum(['best_fit', 'possible', 'avoid']),
+    evidence: z.string().trim().min(1).max(220),
+  })).max(5).refine((items) => new Set(items.map(({ placement }) => placement)).size === items.length).optional(),
+  grounding: z.enum(['approved_images', 'approved_guidance', 'provisional']).optional(),
+});
 export const visualReviewResultSchema = z.object({
   observations: reviewNotes,
   brandConsiderations: reviewNotes,
@@ -73,6 +107,9 @@ export const visualReviewResultSchema = z.object({
   referenceVersions: z.array(z.uuid()).max(2).optional(),
   approvedKnowledgeKeys: z.array(z.string().max(12)).max(6).optional(),
   suggestedRecipe: visualRecipeSchema.optional(),
+  creative: creativeAssessment.optional(),
+  styles: z.array(z.object({ name: z.string().trim().min(1).max(80), reason: z.string().trim().min(1).max(180),
+    recipe: visualRecipeSchema })).max(2).refine((items) => new Set(items.map(({ name }) => name)).size === items.length).optional(),
 });
 export type VisualReviewResult = z.infer<typeof visualReviewResultSchema>;
 

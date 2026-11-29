@@ -4,7 +4,7 @@ import request from 'supertest';
 import { expect, it } from 'vitest';
 import { createMockAiProvider, type StructuredRequest } from '../ai/provider.js';
 import { createHarness } from '../testing/harness.js';
-import { visualRecipeSchema } from '@the-pocket/shared';
+import { creativeDimensions, visualRecipeSchema, visualReviewResultSchema } from '@the-pocket/shared';
 
 it('accepts legacy recipes and validates versioned crop and grading ranges', () => {
   const legacy = { exposure: 0, warmth: 0, contrast: 0, saturation: 0, highlights: 0, shadows: 0, sharpness: 0, crop: 'portrait' };
@@ -14,6 +14,45 @@ it('accepts legacy recipes and validates versioned crop and grading ranges', () 
   for (const changes of [{ version: undefined }, { customRatio: undefined }, { cropX: 5 }, { straighten: 20 }, { grain: -.2 }, { inventedEnhancement: 1 }]) {
     expect(visualRecipeSchema.safeParse({ ...advanced, ...changes }).success).toBe(false);
   }
+});
+
+it('returns a grounded Studio verdict, anchored rubric and placement evidence without disclosing unapproved references', async () => {
+  const mock = createMockAiProvider();
+  const seen: StructuredRequest<unknown>[] = [];
+  const h = await createHarness({ ai: { ...mock, async structured<T>(input: StructuredRequest<T>) {
+    seen.push(input);
+    const simulated = await mock.structured(input);
+    return { ...simulated, data: input.schema.parse({
+      ...simulated.data, creative: {
+        recommendation: 'reshoot', rationale: 'Subject detail is not legible at grid size.', priorities: ['Reshoot with side light.'],
+        dimensions: Object.keys(creativeDimensions).map((dimension) => ({
+          dimension, rating: dimension === 'references' ? 'not_applicable' : 'needs_attention', evidence: 'Fixture observation.',
+        })),
+        placements: [{ placement: 'instagram_grid', suitability: 'avoid', evidence: 'The subject lacks definition.' }],
+        grounding: 'approved_images',
+      },
+    }) };
+  } } });
+  try {
+    const actor = await h.addUser('contributor');
+    const id = randomUUID();
+    const photo = await sharp({ create: { width: 36, height: 24, channels: 3, background: '#321911' } }).jpeg().toBuffer();
+    await request(h.app).post('/api/visual/assets').auth(actor.token, { type: 'bearer' }).type('image/jpeg')
+      .set('x-photo-id', id).set('x-photo-label', 'Fictional low-light photo').send(photo).expect(201);
+    const review = () => request(h.app).post('/api/visual/review').auth(actor.token, { type: 'bearer' });
+    await review().send({ ids: [id], detail: 'studio' }).expect(400);
+    expect(seen).toHaveLength(0);
+    const sent = await review().send({ ids: [id], detail: 'studio', startConversation: true, privacyConfirmed: true }).expect(200);
+    expect(seen[0]?.images).toHaveLength(1);
+    expect(seen[0]?.system).toMatch(/meaning|Strong means/);
+    expect(JSON.parse(seen[0]!.prompt)).toMatchObject({ detail: 'studio', referenceImageOrder: [] });
+    expect(sent.body.review.creative).toMatchObject({ recommendation: 'reshoot', grounding: 'provisional',
+      placements: [{ placement: 'instagram_grid', suitability: 'avoid' }] });
+    expect(sent.body.review.creative.dimensions).toHaveLength(12);
+    const dimensions = sent.body.review.creative.dimensions.slice(1);
+    expect(visualReviewResultSchema.safeParse({ ...sent.body.review, creative: { ...sent.body.review.creative, dimensions } }).success).toBe(false);
+    await request(h.app).get('/api/assistant/conversations/' + sent.body.conversationId).auth(actor.token, { type: 'bearer' }).expect(200);
+  } finally { await h.db.close(); }
 });
 
 it('finalizes private photos idempotently, preserves edits and supplies actual normalized image bytes to review', async () => {

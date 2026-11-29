@@ -1,4 +1,5 @@
 import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
+import { CreativeAssessment } from '../visual/CreativeAssessment';
 import { Composer, PhotoAttachment, ThinkingBowl } from '../advisor/Composer';
 import { submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
@@ -471,10 +472,7 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
     <h3 className="font-semibold">{label}</h3>
     {payload.request && kind !== 'review' && <p className="whitespace-pre-wrap">{payload.request}</p>}
     {payload.simulated && <p className="text-studio-muted">Simulated result · No visual judgment was made.</p>}
-    {review && <ul className="list-disc space-y-1 pl-5">
-      {[...review.observations, ...review.brandConsiderations, ...review.recommendations, ...review.verify].map((note, index) => <li key={index}>{note}</li>)}
-      {review.findings?.map((item) => <li key={item.subject}>Photo {item.subject} · {item.composition} · {item.lighting} · {item.brandAlignment}</li>)}
-    </ul>}
+    {review && <CreativeAssessment review={review} compact />}
     {review?.approvedKnowledge?.length ? <div>
       <h4 className="font-semibold">Approved standards referenced</h4>
       <ul className="list-disc pl-5">{review.approvedKnowledge.map((source) => <li key={source.versionId}>{source.title}</li>)}</ul>
@@ -485,5 +483,9 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
       to={`/visual?asset=${asset}&conversation=${conversation}&event=${event.id}`}>
       {kind === 'derivative' ? 'Reopen edited copy' : payload.recipe || review?.suggestedRecipe ? 'Preview recommended edit in Visual Studio' : 'Open in Visual Studio'}
     </Link>}
+    {asset && review?.styles?.map((style, index) => <Link key={style.name} className="block underline underline-offset-4"
+      to={`/visual?asset=${asset}&conversation=${conversation}&event=${event.id}&style=${index}`}>
+      Preview {style.name}
+    </Link>)}
   </section>;
 }

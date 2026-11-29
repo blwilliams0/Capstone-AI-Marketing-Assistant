@@ -9,11 +9,8 @@ import { AlbumManager } from '../visual/AlbumManager';
 import { AlbumChoice, PhotoSharing, privatePhoto, useSavePhotoAlbum, visibilityLabel } from '../visual/PhotoSharing';
 import { PhotoEditor } from '../visual/PhotoEditor';
 import { PhotoIntake, photoLabel } from '../visual/PhotoIntake';
-
-const sections: ['observations' | 'brandConsiderations' | 'recommendations' | 'verify', string][] = [
-  ['observations', 'Observations'], ['brandConsiderations', 'Brand considerations'],
-  ['recommendations', 'Recommendations'], ['verify', 'Check before using'],
-];
+import { usePhotoAdviceAvailable } from '../advisor/Composer';
+import { CreativeAssessment } from '../visual/CreativeAssessment';
 
 function usePrivateImage(id: string, thumbnail = false, enabled = true) {
   const { apiFetch } = useAuth();
@@ -66,7 +63,7 @@ function AssetTile({ asset, active, open }: { asset: VisualAsset; active: boolea
 
 type Upload = { id: string; blob: Blob; label: string; parentId?: string; edits?: VisualRecipe };
 
-export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId, capture }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string; capture?: boolean }) {
+export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId, capture, style }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string; capture?: boolean; style?: number }) {
   const { me, apiFetch } = useAuth();
   const [albums, setAlbums] = useState<VisualCollection[]>([]);
   const [albumRevision, setAlbumRevision] = useState(0);
@@ -81,8 +78,11 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false);
   const [review, setReview] = useState<VisualReviewResult>();
   const [reviewId, setReviewId] = useState<string>();
+  const [reviewConversation, setReviewConversation] = useState<string>();
+  const [simulatedReview, setSimulatedReview] = useState(false);
+  const reviewing = useRef(false);
   const [reviewAssetId, setReviewAssetId] = useState<string>();
-  const [reviewHistory, setReviewHistory] = useState<{ id: string; result: VisualReviewResult; createdAt: string; assetCount: number }[]>([]);
+  const [reviewHistory, setReviewHistory] = useState<{ id: string; result: VisualReviewResult; createdAt: string; assetCount: number; simulated: boolean }[]>([]);
   const [reviewPreview, setReviewPreview] = useState<{ assetId: string; recipe: VisualRecipe; id: string }>();
   const [query, setQuery] = useState('');
   const [view, setView] = useState('all');
@@ -93,7 +93,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const intake = useRef<HTMLDivElement>(null);
   const selected = assets?.find((asset) => asset.id === active);
   const canUse = me?.capabilities.includes('content.draft') ?? false;
-  const canReview = __MOCK_AUTH__ && (me?.capabilities.includes('assistant.use') ?? false);
+  const canReview = usePhotoAdviceAvailable() && (me?.capabilities.includes('assistant.use') ?? false);
   useEffect(() => {
     if (capture) intake.current?.focus({ preventScroll: false });
   }, [capture]);
@@ -137,11 +137,13 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       const review = event.payload.review;
       const subject = review?.recommendedSubject ?? (event.assetIds.length === 1 ? 1 : undefined);
       const recipe = event.kind === 'recommendation' ? event.payload.recipe
-        : subject && event.assetIds[subject - 1] === initialAssetId ? review?.suggestedRecipe : undefined;
+        : subject && event.assetIds[subject - 1] === initialAssetId
+          ? (style !== undefined ? review?.styles?.[style]?.recipe : undefined) ?? review?.suggestedRecipe ?? review?.styles?.[0]?.recipe
+          : undefined;
       if (recipe) setReviewPreview({ assetId: initialAssetId, recipe, id: eventId });
     }).catch((failure: Error) => { if (!control.signal.aborted) setError(failure.message); });
     return () => control.abort();
-  }, [apiFetch, conversationId, eventId, initialAssetId]);
+  }, [apiFetch, conversationId, eventId, initialAssetId, style]);
 
   async function upload(request: Upload, batch = false) {
     setBusy(true);
@@ -213,18 +215,24 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   }
 
   async function assess() {
+    if (reviewing.current || !privacyConfirmed || !reviewIds.length) return;
+    reviewing.current = true;
     setBusy(true);
     setReview(undefined);
     setError('');
     try {
-      const response = await apiFetch('/api/visual/review', { method: 'POST', body: { ids: reviewIds, privacyConfirmed } });
+      const response = await apiFetch('/api/visual/review', { method: 'POST',
+        body: { ids: reviewIds, privacyConfirmed, conversationId, startConversation: !conversationId, detail: 'studio' } });
       if (!response.ok) return setError(await readError(response));
-      const result = await response.json() as { reviewId: string; review: VisualReviewResult };
+      const result = await response.json() as { reviewId: string; review: VisualReviewResult; simulated: boolean; conversationId?: string };
       setReview(result.review);
       setReviewId(result.reviewId);
-      setReviewAssetId(reviewIds.length === 1 ? reviewIds[0] : undefined);
+      setReviewConversation(result.conversationId);
+      setSimulatedReview(result.simulated);
+      const subject = result.review.recommendedSubject ?? (reviewIds.length === 1 ? 1 : undefined);
+      setReviewAssetId(subject ? reviewIds[subject - 1] : undefined);
     } catch { setError('Could not read the photo review.'); }
-    finally { setBusy(false); }
+    finally { reviewing.current = false; setBusy(false); }
   }
 
   async function loadReviewHistory() {
@@ -293,33 +301,36 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
               ))}
             </div>}
       </Card>
-      {canReview && <Card title="Practice photo review">
+      {canReview && <Card title="Creative photo review">
         <div className="space-y-3">
-          <p className="text-sm text-studio-muted">Choose up to three photos for a simulated review. Images are processed locally in practice mode.</p>
+          <p className="text-sm text-studio-muted">Choose up to three photos and confirm permission to review them.</p>
           {reviewIds.length > 0 && <p className="text-sm font-semibold">Selected: {reviewIds.map((id) => assets?.find((asset) => asset.id === id)?.label).filter(Boolean).join(', ')}</p>}
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={privacyConfirmed} onChange={(event) => setPrivacyConfirmed(event.target.checked)} />
             I have permission to use these photos and they contain no identifiable guests or private details.
           </label>
           <button type="button" className={buttonClass} disabled={!privacyConfirmed || !reviewIds.length || busy} onClick={() => void assess()}>
-            {reviewIds.length > 1 ? 'Run practice comparison' : 'Run practice review'}
+            {reviewIds.length > 1 ? 'Compare photos' : 'Review photo'}
           </button>
           {active && <button type="button" className={secondaryButtonClass} onClick={() => void loadReviewHistory()}>Load selected photo’s saved reviews</button>}
           {reviewHistory.map((record) => <button key={record.id} type="button" className={secondaryButtonClass} onClick={() => {
             setReview(record.result); setReviewId(record.id); setReviewAssetId(record.assetCount === 1 ? active : undefined);
+            setSimulatedReview(record.simulated); setReviewConversation(undefined);
           }}>Review from {new Date(record.createdAt).toLocaleString()}</button>)}
           {review && <div className="space-y-4" aria-live="polite">
-            <Alert kind="info">Simulated result. The practice provider makes no visual judgments.</Alert>
+            {simulatedReview && <Alert kind="info">Simulated result. The practice provider makes no visual judgments.</Alert>}
             {reviewId && <AdvisorFeedback key={reviewId} reviewId={reviewId} />}
+            {reviewConversation && <Link className="block text-sm underline" to={`/assistant?conversation=${reviewConversation}`}>Open the review in Advisor</Link>}
             {reviewAssetId && review.suggestedRecipe && <button type="button" className={buttonClass} onClick={() => {
               setReviewPreview({ assetId: reviewAssetId, recipe: review.suggestedRecipe!, id: crypto.randomUUID() });
               openPhoto(reviewAssetId);
               window.setTimeout(() => document.getElementById('photo-editor')?.scrollIntoView({ block: 'start' }), 0);
             }}>Preview suggested recipe in editor</button>}
-            {sections.map(([key, title]) => <section key={key}>
-              <h3 className="font-semibold">{title}</h3>
-              <ul className="list-disc pl-5 text-sm">{review[key].map((item, index) => <li key={index}>{item}</li>)}</ul>
-            </section>)}
+            {reviewAssetId && review.styles?.map((item) => <button key={item.name} type="button" className={secondaryButtonClass} title={item.reason} onClick={() => {
+              setReviewPreview({ assetId: reviewAssetId, recipe: item.recipe, id: crypto.randomUUID() });
+              openPhoto(reviewAssetId);
+            }}>Preview {item.name}</button>)}
+            <CreativeAssessment review={review} />
           </div>}
         </div>
       </Card>}
@@ -409,7 +420,7 @@ export function VisualStudio() {
       })}`}>Return to Feed Planner</Link>}
     {params.get('conversation') && <Link className="text-sm underline underline-offset-4"
       to={`/assistant?conversation=${encodeURIComponent(params.get('conversation')!)}`}>Return to conversation</Link>}
-    <VisualWorkspace key={params.toString()} eventId={params.get('event') ?? undefined} initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} capture={params.get('capture') === '1'} />
+    <VisualWorkspace key={params.toString()} eventId={params.get('event') ?? undefined} initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} capture={params.get('capture') === '1'} style={params.has('style') ? Number(params.get('style')) : undefined} />
     <VisualStandards />
   </div>;
 }

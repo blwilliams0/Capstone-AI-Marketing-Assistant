@@ -201,7 +201,7 @@ export async function ask(
     mediaType: 'image/jpeg' as const,
     bytes: await sharp(Buffer.from(bytes, 'base64')).resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer(),
   }))) : undefined;
-  const photoEvidence = images ? `There are ${images.length} subject photos, in attachment order numbered from 1. Refer to photos by that number. Do not infer a dish identity, ingredients, people or availability from an image. Connect observations to document evidence only when supported.` : '';
+  const photoEvidence = images ? `There are ${images.length} subject photos in attachment order, numbered from 1. Refer to photos by number. Lead a photo review with a short creative verdict for the requested purpose, the visible reason and an actionable edit or reshoot. Distinguish intentional mood, movement and framing from lost subject detail. Expand for detailed requests. Ground brand claims in approved evidence and label provisional aesthetics. Do not infer restaurant identity, dish identity, ingredients, people or availability from an image. Connect observations to document evidence only when supported.` : '';
   const docs = attachmentOnly ? [] : await buildContext(db, actor.restaurantId, input.question, undefined, history.at(-1)?.question);
   const freshness = docs.length ? await db.query<{ id: string; lastApproved: string; expires: string | null }>(
     'SELECT id, decided_at AS "lastApproved", expires_at AS expires FROM knowledge_versions WHERE restaurant_id=$1 AND id=ANY($2::uuid[])',

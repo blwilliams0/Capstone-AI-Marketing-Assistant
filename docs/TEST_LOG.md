@@ -633,3 +633,7 @@ The two Visual Studio API tests passed, including legacy recipe acceptance, boun
 ## Creative Studio checkpoint F — proposed presets
 
 Chromium produced eight distinct pixel digests from a single color-and-tone fixture and rendered all eight thumbnails from the selected high-resolution photo at a mobile viewport. It exercised intensity and before/after switching. The earlier practice presets stay available with their original values. Management can start from a proposed look and revise the recipe through the existing Visual Standards approval path. Shared and web builds passed.
+
+## Creative Studio checkpoint G/H — creative assessment
+
+Nine media, conversation and approved-reference tests passed. A provider spy verified that the review receives the actual normalized photo and the Studio detail request. The API validates the anchored twelve-dimension assessment, channel evidence and recipe fields, and records provisional grounding when no reference or approved guidance reached the provider. Advisor leads with the verdict and highest-impact actions. Detailed Studio review and multiple proposed styles use the original review and conversation systems. Typecheck passed. Live model taste, accuracy and response length remain acceptance checks.
