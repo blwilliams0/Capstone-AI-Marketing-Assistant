@@ -10,13 +10,12 @@ const controls = [
   ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['sharpness', 'Sharpness'],
 ] as const;
 
-export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, onAutoEdit, adviceAssetId, conversationId }: {
+export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, onAutoEdit, conversationId }: {
   url: string;
   assetId: string;
   initialRecipe?: VisualRecipe;
   initialPrompt?: string;
   onAutoEdit?: () => void;
-  adviceAssetId?: string;
   conversationId?: string;
   save?: (image: Blob, edits: VisualRecipe, assetId: string) => Promise<void>;
 }) {
@@ -103,7 +102,7 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
     setAdvice(undefined);
     try {
       const response = await apiFetch('/api/visual/edit-advice', {
-        method: 'POST', body: { assetId: adviceAssetId ?? assetId, request: prompt, currentRecipe: recipe, conversationId, privacyConfirmed: privacy, previousRequests },
+        method: 'POST', body: { assetId, request: prompt, currentRecipe: recipe, conversationId, privacyConfirmed: privacy, previousRequests },
       });
       if (!response.ok) throw new Error(await readError(response));
       setAdvice(await response.json() as VisualEditResult);
@@ -112,7 +111,7 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not get editing advice.');
     } finally { setAsking(false); }
-  }, [apiFetch, assetId, adviceAssetId, prompt, recipe, privacy, previousRequests, conversationId]);
+  }, [apiFetch, assetId, prompt, recipe, privacy, previousRequests, conversationId]);
 
   useEffect(() => {
     if (initialPrompt && !autoAsked.current) {

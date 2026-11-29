@@ -305,7 +305,7 @@ function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, onAutoEdi
 
   return <div id="photo-editor" className="space-y-4">
     {source && <button className="text-sm font-semibold underline underline-offset-4" type="button" onClick={() => onSource(source.id)}>Open source: {source.label}</button>}
-    {url ? <PhotoEditor url={url} save={(replaySource ?? asset).owned === false ? undefined : save} assetId={replaySource ? replaySource.id : asset.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} onAutoEdit={onAutoEdit} adviceAssetId={asset.id} conversationId={conversationId} /> : <p role="status">{url === null ? 'Photo unavailable.' : 'Loading image…'}</p>}
+    {url ? <PhotoEditor url={url} save={(replaySource ?? asset).owned === false ? undefined : save} assetId={replaySource ? replaySource.id : asset.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} onAutoEdit={onAutoEdit} conversationId={conversationId} /> : <p role="status">{url === null ? 'Photo unavailable.' : 'Loading image…'}</p>}
     {__MOCK_AUTH__ && url && <div className="flex flex-wrap items-end gap-2 border-t border-studio-linen pt-3">
       {!posts ? <button type="button" className={secondaryButtonClass} onClick={() => void loadPosts()}>Choose a draft to attach this version</button>
         : posts.length ? <>
