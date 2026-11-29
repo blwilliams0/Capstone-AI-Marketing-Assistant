@@ -1,5 +1,9 @@
 # Development Status
 
+## Marketing Studio Phase 4C.2
+
+Feed Planner runs with Instagram disconnected. A revisioned restaurant baseline combines with independent named layouts and exact formal publication records in a three-column grid. Teams can bulk-select photos, upload batches, share eligible media explicitly, report manual publications, and replace prospective tiles with saved edited copies. Private evaluation history records the reviewed positions and supports Advisor continuity. Live visual evaluation is separately gated. The optional Instagram connector remains in secondary settings and its media stays outside evaluation. [Practice](STUDIO_PREVIEW.md) · [API](API.md) · [Evaluation](AI_EVALUATION.md)
+
 ## Marketing Studio Phase 4C.1
 
 Feed Preview has a management connection panel and a separate recent published media section. Migration 022 adds tenant-bound OAuth state, encrypted credentials and generation-checked sync snapshots. The official read-only adapter is disabled until configured. Cloud Chromium exercised fictional authorization, image and thumbnail loading, rate-limit preservation, expiry, reconnect, reload, role restriction and disconnect. External account eligibility, review and authorization remain future rollout work. The combined grid and whole-feed analysis are assigned to Phase 4C.2. [Setup](INSTAGRAM_SETUP.md) · [Verification](TEST_LOG.md)

@@ -33,7 +33,7 @@ const kindName = (k: string) => KNOWLEDGE_KIND_LABELS[k as KnowledgeKind]?.name 
 export function Assistant() {
   const location = useLocation();
   const navigate = useNavigate();
-  const handoff = location.state as { question?: string; assetId?: string; photoIds?: string[]; documentKey?: string; feedEvaluationId?: string } | null;
+  const handoff = location.state as { question?: string; assetId?: string; photoIds?: string[]; documentKey?: string; conversationId?: string; feedEvaluationId?: string } | null;
   const params = new URLSearchParams(location.search);
   const selectedMode = params.get('mode');
   const mode = selectedMode === 'strategy' || selectedMode === 'brand_consistency' ? selectedMode : undefined;
@@ -42,6 +42,7 @@ export function Assistant() {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [conversationId, setConversationId] = useState<string | undefined>();
+  const [feed, setFeed] = useState<{ layoutId: string | null; outdated?: boolean }>();
   const [question, setQuestion] = useState('');
   const [handoffDocuments, setHandoffDocuments] = useState<DocumentAttachment[]>();
   const [creativeEvents, setCreativeEvents] = useState<CreativeEvent[]>([]);
@@ -75,8 +76,9 @@ export function Assistant() {
   const loadAttachments = useCallback(async (id: string, signal?: AbortSignal) => {
     const response = await apiFetch(`/api/assistant/conversations/${id}`, { signal });
     if (response.ok && !signal?.aborted) {
-      const value = await response.json() as { attachments?: DocumentAttachment[]; creativeEvents?: CreativeEvent[] };
+      const value = await response.json() as { attachments?: DocumentAttachment[]; creativeEvents?: CreativeEvent[]; feed?: { layoutId: string | null; outdated?: boolean } };
       if (!signal?.aborted) {
+        setFeed(value.feed);
         setAttachments(value.attachments ?? []);
         setCreativeEvents(value.creativeEvents ?? []);
       }
@@ -188,6 +190,7 @@ export function Assistant() {
         next.set('conversation', out.conversationId);
         navigate(`/assistant?${next}`, { replace: true });
       }
+      if (feedEvaluationId && id) void loadAttachments(id, controller.signal);
       if (documents?.length) {
         setHandoffDocuments(undefined);
         if (id) void loadAttachments(id, controller.signal);
@@ -207,7 +210,7 @@ export function Assistant() {
   useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
-    if (!handoff?.question || consumed.current === location.key) return;
+    if (!handoff?.question || consumed.current === location.key || (handoff.conversationId && handoff.conversationId !== conversationId)) return;
     if (!handoff.assetId && !handoff.photoIds?.length && !status) return;
     consumed.current = location.key;
     const files = takeDocuments(handoff.documentKey);
@@ -217,12 +220,12 @@ export function Assistant() {
     } else if (handoff.assetId && __MOCK_AUTH__ && canDraft) {
       setPhotoTask({ assetId: handoff.assetId, question: handoff.question, key: location.key });
     } else if (status?.available) {
-      void submit(handoff.question, undefined, files, handoff.feedEvaluationId);
+      void submit(handoff.question, handoff.conversationId, files, handoff.feedEvaluationId);
     } else {
       setQuestion(handoff.question);
     }
     navigate(location.pathname + location.search, { replace: true, state: null });
-  }, [handoff, status, location.key, location.pathname, location.search, navigate, submit, submitPhotos, canDraft]);
+  }, [handoff, status, location.key, location.pathname, location.search, navigate, submit, submitPhotos, canDraft, conversationId]);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
@@ -232,6 +235,9 @@ export function Assistant() {
           <p className="text-sm text-stone-600">
             Answers use The Pocket's approved brand rules, facts and strategy. Always check anything marked "Please confirm" before acting.
           </p>
+          {conversationId && feed && <Link className="text-sm underline" to={`/feed-planner?${new URLSearchParams({ conversation: conversationId, ...(feed.layoutId ? { layout: feed.layoutId } : {}) })}`}>
+            {feed.outdated ? 'Open the current Feed Planner arrangement' : 'Return to Feed Planner'}
+          </Link>}
         </div>
         <nav aria-label="Advisor tasks" className="flex flex-wrap gap-2 text-sm">
           <Link to="/assistant" className={secondaryButtonClass}>Conversation</Link>
@@ -329,6 +335,7 @@ export function Assistant() {
           setQuestion('');
           setTurns([]);
           setConversationId(undefined);
+          setFeed(undefined);
           setCreativeEvents([]);
           if (requestedConversation) navigate('/assistant', { replace: true });
           setPhotoTask(undefined);

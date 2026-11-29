@@ -111,7 +111,7 @@ export function Home() {
           {([
             ['assistant.use', '/assistant', 'chat', 'Brainstorm ideas'],
             ['content.draft', '/visual', 'photo', 'Edit a photo'],
-            ['content.draft', '/feed-planner', 'grid', 'Preview our feed'],
+            ['content.draft', '/feed-planner', 'grid', 'Plan our feed'],
             ['content.draft', '/visual?albums=1', 'grid', 'Browse albums'],
             ['knowledge.view', '/knowledge', 'book', 'Explore Brand Studio'],
             ['content.draft', '/create', 'file', 'Create marketing content'],

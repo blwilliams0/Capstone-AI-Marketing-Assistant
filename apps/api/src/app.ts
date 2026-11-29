@@ -35,6 +35,7 @@ export interface AppDeps {
   practiceInstagram?: boolean;
   instagram?: InstagramSettings;
   livePhotoAdvice?: boolean;
+  liveFeedReview?: boolean;
   liveReferenceImages?: boolean;
   evaluationMaxCalls?: number;
 }
@@ -67,6 +68,7 @@ export function createApp(deps: AppDeps): { app: express.Express; policies: Poli
     practiceInstagram: deps.practiceInstagram,
     instagram: deps.instagram,
     livePhotoAdvice: deps.livePhotoAdvice,
+    liveFeedReview: deps.liveFeedReview,
     liveReferenceImages: deps.liveReferenceImages,
     evaluationMaxCalls: deps.evaluationMaxCalls,
     aiLimit,

@@ -101,3 +101,13 @@ The API allows up to two simultaneous provider calls per account and eight per r
 ### Phase 4C.1 fictional Instagram
 
 In the usual practice launcher, sign in as **Administrator**, open **Feed Preview**, and choose **Connect fictional Instagram**. Confirm in the fictional authorization screen and return to Feed Preview. Select **Refresh feed** to show the photo, carousel representative cover and Reel thumbnail. A fourth fixture illustrates an unavailable thumbnail. Use **Practice scenario** to simulate a rate limit or expiration. Reconnect, refresh and reload to check persistence. The launcher saves a separate local practice encryption key with the practice database. A contributor can see current previews and the connection status. [Official integration setup after approval](INSTAGRAM_SETUP.md)
+
+### Phase 4C.2 standalone Feed Planner
+
+Open **Feed Planner** in the isolated practice launch. An administrator can choose **Edit existing feed**, select several library photos or upload up to 12 files at once, and save their order. Existing-feed photos require a team album. The setup offers a separate action to share the selected photos you own. The baseline supports 36 tiles. Private layouts support 24 additional tiles.
+
+Add planned photos, use drag-and-drop or the arrow buttons in a photo's disclosure, and save a named arrangement. **Save a private copy** makes an alternative without changing the source layout. Open a planned photo in Visual Studio, save an edited copy, and use **Return to Feed Planner**. In the planned photo's disclosure choose **Replace with edited copy** and save the arrangement. If the named layout has unsaved changes, save it before navigating to the editor. Management can record a manual publication with **Mark as published**.
+
+In **Evaluate feed**, provide a question and confirm privacy. Review history is private. The panel identifies excluded grid positions and earlier arrangements. Use **Discuss this evaluation in Advisor** to start a thread or continue an eligible owned conversation. The optional fictional Instagram workflow lives under **Optional Instagram integration**.
+
+Live feed evaluation requires `AI_LIVE_FEED_REVIEW=true` with the existing isolated Claude evaluation setup. `AI_LIVE_REFERENCE_IMAGES=true` separately allows eligible approved reference bytes with owner consent. The default preview uses fictional providers.

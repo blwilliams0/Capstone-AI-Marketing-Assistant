@@ -330,6 +330,12 @@ export function VisualStudio() {
       <h1 className="text-4xl font-semibold">Visual Studio</h1>
       <p className="mt-1 text-sm text-studio-muted">Prepare photographs, compare adjustments, and save edited versions.</p>
     </header>
+    {params.get('feed') && <Link className="text-sm underline underline-offset-4"
+      to={`/feed-planner?${new URLSearchParams({
+        ...(params.get('feed') !== 'draft' ? { layout: params.get('feed')! } : {}),
+        ...(params.get('revision') ? { revision: params.get('revision')! } : {}),
+        ...(params.get('conversation') ? { conversation: params.get('conversation')! } : {}),
+      })}`}>Return to Feed Planner</Link>}
     {params.get('conversation') && <Link className="text-sm underline underline-offset-4"
       to={`/assistant?conversation=${encodeURIComponent(params.get('conversation')!)}`}>Return to conversation</Link>}
     <VisualWorkspace key={params.toString()} eventId={params.get('event') ?? undefined} initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} />

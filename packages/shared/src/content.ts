@@ -132,6 +132,7 @@ export interface PostRecordView {
   postUrl: string | null;
   note: string | null;
   digest: string;
+  contentVersionId?: string;
 }
 
 export interface ActivityEntry {

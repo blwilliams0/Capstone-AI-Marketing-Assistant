@@ -66,6 +66,7 @@ export const collectionInputSchema = z.object({
   visibility: collectionVisibilitySchema,
   items: z.array(collectionEntrySchema).max(100),
   revision: z.number().int().positive().optional(),
+  baselineRevision: z.number().int().nonnegative().nullable().optional(),
 }).superRefine((value, ctx) => {
   if (new Set(value.items.map((item) => item.assetId)).size !== value.items.length
     || (value.kind === 'feed' && value.items.length > 24)
@@ -78,6 +79,7 @@ export type VisualCollection = Omit<z.output<typeof collectionInputSchema>, 'rev
   revision: number;
   editable: boolean;
   restaurantDefault?: boolean;
+  feedSlots?: (z.output<typeof collectionEntrySchema> | null)[];
 };
 
 export const practicePhotoPresets = [
@@ -129,17 +131,45 @@ export interface VisualStandard {
   recipe: VisualRecipe | null;
 }
 
+export const feedBaselineEntrySchema = z.object({
+  assetId: z.uuid(),
+  publishedOn: z.iso.date().optional(),
+  postUrl: z.url({ protocol: /^https$/ }).max(500).refine((value) => {
+    const url = new URL(value);
+    return ['instagram.com', 'www.instagram.com'].includes(url.hostname) && !url.username && !url.password && !url.port
+      && /^\/(p|reel|tv)\/[A-Za-z0-9_-]+\/?$/.test(url.pathname);
+  }).optional(),
+}).strict();
+export type FeedBaselineEntry = z.infer<typeof feedBaselineEntrySchema>;
+export interface FeedBaseline {
+  revision: number;
+  items: (FeedBaselineEntry | null)[];
+}
+export const feedExcludedPositionSchema = z.object({
+  position: z.number().int().min(1).max(100),
+  reason: z.enum(['unavailable', 'recorded', 'review_limit', 'duplicate']),
+});
+export const formalFeedPhotoSchema = z.object({
+  postId: z.uuid(), versionId: z.uuid(), position: z.number().int().min(1).max(100),
+}).strict();
 export const feedReviewRequestSchema = z.object({
   layout: z.object({ id: z.uuid(), revision: z.number().int().positive() }).optional(),
-  photos: z.array(z.object({ assetId: z.uuid(), existingFeed: z.boolean() })).min(2).max(9)
+  photos: z.array(z.object({ assetId: z.uuid(), existingFeed: z.boolean(), position: z.number().int().min(1).max(100).optional(), source: z.enum(['planned', 'baseline', 'layout_existing']).optional() }).strict()).max(9)
     .refine((photos) => new Set(photos.map((photo) => photo.assetId)).size === photos.length),
+  baselineRevision: z.number().int().nonnegative().optional(),
+  formalPhotos: z.array(formalFeedPhotoSchema).max(9).optional(),
+  excluded: z.array(feedExcludedPositionSchema).max(100).optional(),
+  instruction: z.string().trim().max(600).optional(),
   privacyConfirmed: z.literal(true),
-});
+}).strict().refine(({ photos, formalPhotos = [] }) => photos.length + formalPhotos.length >= 2
+  && photos.length + formalPhotos.length <= 9 && new Set(formalPhotos.map(({ postId }) => postId)).size === formalPhotos.length);
 
 export const feedReviewResultSchema = z.object({
   observations: z.array(z.string().trim().min(1).max(400)).min(1).max(5),
   suggestions: z.array(z.string().trim().min(1).max(400)).max(5),
   uncertainty: z.string().trim().min(1).max(500),
+  findings: z.array(z.object({ position: z.number().int().min(1).max(100), observation: z.string().trim().min(1).max(320) })).max(9).optional(),
+  plannedOrder: z.array(z.number().int().min(1).max(100)).min(2).max(9).optional(),
 });
 export type FeedReviewResult = z.infer<typeof feedReviewResultSchema>;
 
@@ -147,7 +177,12 @@ export interface SavedFeedEvaluation {
   id: string;
   layoutId: string | null;
   layoutRevision: number | null;
-  photos: { assetId: string; existingFeed: boolean }[];
+  photos: z.infer<typeof feedReviewRequestSchema>['photos'];
+  baselineRevision?: number | null;
+  provider?: 'anthropic' | 'mock';
+  formalPhotos?: z.infer<typeof formalFeedPhotoSchema>[];
+  excluded?: z.infer<typeof feedExcludedPositionSchema>[];
+  outdated?: boolean;
   result: FeedReviewResult;
   createdAt: string;
 }

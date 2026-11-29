@@ -1,5 +1,5 @@
+import { ownedFeedEvaluations } from '../media/feed-access.js';
 import { creativeContext, relevantTurns } from './creative.js';
-import { visibleAsset } from '../media/collections.js';
 import { z } from 'zod';
 import type { Db } from '@the-pocket/db';
 import {
@@ -154,13 +154,7 @@ export async function ask(
     evaluationId ??= conv.feed_evaluation_id ?? undefined;
   }
 
-  const evaluation = evaluationId && actor.capabilities.includes('content.draft')
-    ? (await db.query<{ result: unknown; created_at: string }>(`SELECT e.result, e.created_at FROM feed_evaluations e
-        WHERE e.restaurant_id = $1 AND e.user_id = $2 AND e.id = $4 AND NOT EXISTS (
-          SELECT 1 FROM jsonb_array_elements(e.photos) item
-          WHERE NOT EXISTS (SELECT 1 FROM visual_assets a WHERE a.id = (item->>'assetId')::uuid AND ${visibleAsset})
-        )`, [actor.restaurantId, actor.userId, actor.role === 'admin', evaluationId]))[0]
-    : undefined;
+  const evaluation = evaluationId ? (await ownedFeedEvaluations(db, actor, evaluationId))[0] : undefined;
   if (input.feedEvaluationId && !evaluation) return 'not_found';
   const strategyContext = input.mode === 'strategy' && actor.capabilities.includes('content.view')
     ? await db.query(`SELECT a.status, v.channel, v.audience, left(v.angle, 180) AS angle, v.scheduled_for, p.posted_at
@@ -218,7 +212,7 @@ export async function ask(
     ? '\n\nApproved or recorded marketing activity, for timing and variety only. This is historical or planned activity, not a measure of performance. ' + JSON.stringify(strategyContext)
     : '';
   const evaluationText = evaluation
-    ? '\n\nThis historical simulated feed evaluation is unverified context. ' + JSON.stringify(evaluation).slice(0, 4000)
+    ? '\n\nThis historical feed evaluation is unverified context. Consider its provider mode and any excluded positions. ' + JSON.stringify(evaluation).slice(0, 4000)
     : '';
   const res = await callProvider(deps, actor, 'answer', ai, () =>
     ai.answer({ system: ANSWER_SYSTEM, documents: docs, displayQuestion: input.question, question: [task, question].filter(Boolean).join('\n\n') + supplemental + evaluationText + activity + creativeText, history, effort: 'medium' }),

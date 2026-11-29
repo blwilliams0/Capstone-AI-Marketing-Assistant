@@ -1,3 +1,4 @@
+import { addFeedBaselineRoutes } from './media/feed-baseline.js';
 import { addInstagramRoutes, type InstagramSettings } from './instagram/connection.js';
 import { addDocumentRoutes } from './documents/routes.js';
 import type { RequestHandler, Response } from 'express';
@@ -34,6 +35,7 @@ export interface RouteDeps {
   practiceInstagram?: boolean;
   instagram?: InstagramSettings;
   livePhotoAdvice?: boolean;
+  liveFeedReview?: boolean;
   liveReferenceImages?: boolean;
   evaluationMaxCalls?: number;
   media?: MediaStore;
@@ -221,7 +223,8 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
   addVisualStandardRoutes(r, db);
   const aiDeps: AiDeps = { db, ai: deps.ai, budgetUsd: deps.aiBudgetUsd, evaluationMaxCalls: deps.evaluationMaxCalls };
   addVisualRoutes(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveReferenceImages);
-  addFeedReviewRoute(r, aiDeps, deps.aiLimit);
+  addFeedBaselineRoutes(r, db);
+  addFeedReviewRoute(r, aiDeps, deps.aiLimit, deps.liveFeedReview, deps.liveReferenceImages, deps.media);
   addEditAdviceRoute(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveReferenceImages);
   addInterviewRoutes(r, aiDeps, deps.aiLimit);
   addAssistantRoutes(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice);

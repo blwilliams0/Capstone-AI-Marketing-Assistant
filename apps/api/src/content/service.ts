@@ -313,8 +313,8 @@ export async function getPost(db: Db, restaurantId: string, itemId: string): Pro
   if (!item) return null;
   const versions = await db.query<VersionRow>(`${VERSION_SELECT} WHERE v.item_id = $1 ORDER BY v.version DESC`, [itemId]);
   const approvals = await db.query<ApprovalRow>(`${APPROVAL_SELECT} WHERE a.item_id = $1 ORDER BY a.requested_at DESC`, [itemId]);
-  const [post] = await db.query<{ posted_by: string; name: string; posted_at: Date | string; post_url: string | null; note: string | null; digest: string }>(
-    `SELECT r.posted_by, p.name, r.posted_at, r.post_url, r.note, r.digest FROM post_records r JOIN profiles p ON p.user_id = r.posted_by WHERE r.item_id = $1`,
+  const [post] = await db.query<{ posted_by: string; name: string; posted_at: Date | string; post_url: string | null; note: string | null; digest: string; content_version_id: string }>(
+    `SELECT r.posted_by, p.name, r.posted_at, r.post_url, r.note, r.digest, r.content_version_id FROM post_records r JOIN profiles p ON p.user_id = r.posted_by WHERE r.item_id = $1`,
     [itemId],
   );
   const events = await db.query<EventRow>(`${EVENT_SELECT} WHERE e.item_id = $1 ORDER BY e.created_at, e.id`, [itemId]);
@@ -333,7 +333,7 @@ export async function getPost(db: Db, restaurantId: string, itemId: string): Pro
     approvals: approvals.map(toApproval),
     openApproval: open ? toApproval(open) : null,
     post: post
-      ? { postedBy: { id: post.posted_by, name: post.name }, postedAt: iso(post.posted_at)!, postUrl: post.post_url, note: post.note, digest: post.digest }
+      ? { postedBy: { id: post.posted_by, name: post.name }, postedAt: iso(post.posted_at)!, postUrl: post.post_url, note: post.note, digest: post.digest, contentVersionId: post.content_version_id }
       : null,
     activity: events.map(toActivity),
     blockers: status === 'posted' || status === 'archived' ? [] : blockersOf(sourcesOf(latest, sources)),

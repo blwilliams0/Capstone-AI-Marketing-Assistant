@@ -17,6 +17,7 @@ export interface Config {
   aiMode: 'claude' | 'mock' | 'disabled';
   aiMonthlyBudgetUsd: number;
   livePhotoAdvice: boolean;
+  liveFeedReview: boolean;
   liveReferenceImages: boolean;
   evaluationMaxCalls?: number;
 }
@@ -33,6 +34,7 @@ const envSchema = z.object({
   AI_ISOLATED_EVALUATION: z.enum(['true', 'false']).default('false'),
   AI_LIVE_REFERENCE_IMAGES: z.enum(['true', 'false']).default('false'),
   AI_EVALUATION_MAX_CALLS: z.coerce.number().int().min(1).max(20).default(5),
+  AI_LIVE_FEED_REVIEW: z.enum(['true', 'false']).default('false'),
   AI_LIVE_PHOTO_ADVICE: z.enum(['true', 'false']).default('false'),
   AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(10_000).default(25),
 });
@@ -86,7 +88,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     anthropicApiKey,
     aiMode,
     livePhotoAdvice: e.AI_LIVE_PHOTO_ADVICE === 'true' && aiMode === 'claude',
-    liveReferenceImages: e.AI_LIVE_REFERENCE_IMAGES === 'true' && e.AI_LIVE_PHOTO_ADVICE === 'true' && aiMode === 'claude',
+    liveFeedReview: e.AI_LIVE_FEED_REVIEW === 'true' && aiMode === 'claude',
+    liveReferenceImages: e.AI_LIVE_REFERENCE_IMAGES === 'true' && (e.AI_LIVE_PHOTO_ADVICE === 'true' || e.AI_LIVE_FEED_REVIEW === 'true') && aiMode === 'claude',
     evaluationMaxCalls: evaluation ? e.AI_EVALUATION_MAX_CALLS : undefined,
     aiMonthlyBudgetUsd: e.AI_MONTHLY_BUDGET_USD,
   };

@@ -50,7 +50,7 @@ export function InstagramCallback() {
     const states = url.searchParams.getAll('state');
     const codes = url.searchParams.getAll('code');
     if (!browser || states.length !== 1 || codes.length > 1 || url.searchParams.has('error') === Boolean(codes.length)) {
-      setResult('This authorization could not be matched to your browser. Return to Feed Preview and start again.');
+      setResult('This authorization could not be matched to your browser. Return to Feed Planner and start again.');
       return;
     }
     setWaiting(true);
@@ -67,7 +67,7 @@ export function InstagramCallback() {
         : result ? <p role="status">{result}</p>
           : <button className={buttonClass} type="button" disabled={waiting} onClick={() => void finish()}>
             {waiting ? 'Verifying authorization…' : 'Confirm Instagram connection'}</button>}
-      <Link className="block underline" to="/feed-planner">Return to Feed Preview</Link>
+      <Link className="block underline" to="/feed-planner">Return to Feed Planner</Link>
     </div>
   </Card>;
 }

@@ -1,3 +1,4 @@
+import { ownedFeedEvaluations } from '../media/feed-access.js';
 import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
@@ -52,7 +53,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
   r.get('/assistant/conversations', 'assistant.use', async (req, res) => {
     const a = req.auth!;
     const rows = await db.query(
-      `SELECT id, title, created_at FROM conversations WHERE restaurant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 50`,
+      `SELECT id, title, created_at, feed_evaluation_id AS "feedEvaluationId" FROM conversations WHERE restaurant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 50`,
       [a.restaurantId, a.userId],
     );
     res.json({ conversations: rows });
@@ -62,8 +63,8 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     const p = convParam.safeParse(req.params);
     if (!p.success) return badRequest(res, p.error);
     const a = req.auth!;
-    const [conv] = await db.query<{ id: string; title: string }>(
-      `SELECT id, title FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3`,
+    const [conv] = await db.query<{ id: string; title: string; feedEvaluationId: string | null }>(
+      `SELECT id, title, feed_evaluation_id AS "feedEvaluationId" FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3`,
       [p.data.conversationId, a.restaurantId, a.userId],
     );
     if (!conv) {
@@ -74,7 +75,9 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
       `SELECT id, role, content, sources, created_at FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq`,
       [conv.id],
     );
-    res.set('Cache-Control', 'no-store').json({ conversation: conv, messages, creativeEvents: (await creativeContext(db, a, conv.id)).events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
+    const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
+    res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, title: conv.title }, messages,
+      feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: (await creativeContext(db, a, conv.id)).events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
   });
 
   r.post('/drafts/generate', 'content.draft', aiLimit, async (req, res) => {

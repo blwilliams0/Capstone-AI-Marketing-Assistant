@@ -1,3 +1,4 @@
+import { ownedFeedEvaluations } from '../media/feed-access.js';
 import type { AuthContext } from '../types.js';
 import type { Db } from '@the-pocket/db';
 import { canReplayDocumentHistory } from '../documents/routes.js';
@@ -22,14 +23,9 @@ export async function recordCreativeEvent(db: Db, actor: AuthContext, id: string
 
 export async function creativeContext(db: Db, actor: AuthContext, id: string) {
   if (!await ownsConversation(db, actor, id)) return { events: [], replay: false };
-  const [feed] = await db.query<{ allowed: boolean }>(`
-    SELECT c.feed_evaluation_id IS NULL OR EXISTS (
-      SELECT 1 FROM feed_evaluations f WHERE f.id = c.feed_evaluation_id AND f.restaurant_id = $1 AND f.user_id = $2
-      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(f.photos) item WHERE NOT EXISTS (
-        SELECT 1 FROM visual_assets a WHERE a.id = (item->>'assetId')::uuid AND ${visibleAsset}
-      ))
-    ) AS allowed FROM conversations c WHERE c.restaurant_id=$1 AND c.user_id=$2 AND c.id=$4`,
-  [actor.restaurantId, actor.userId, actor.role === 'admin', id]);
+  const [feed] = await db.query<{ id: string | null }>(
+    'SELECT feed_evaluation_id AS id FROM conversations WHERE restaurant_id=$1 AND user_id=$2 AND id=$3', [actor.restaurantId, actor.userId, id]);
+  const feedAllowed = feed && (!feed.id || (await ownedFeedEvaluations(db, actor, feed.id)).length > 0);
   const documentsAllowed = await canReplayDocumentHistory(db, actor.restaurantId, actor.userId, id);
   const events = await db.query<{ id: string; kind: EventKind; assetIds: string[]; payload: unknown;
     references: string[]; live: boolean; visible: boolean; createdAt: string }>(`
@@ -48,7 +44,7 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
     : [new Set<string>(), new Set<string>()];
   const authorized = events.filter((event) => actor.capabilities.includes('content.draft') && event.visible
     && event.references.every((version) => (event.live ? consented : eligible).has(version)));
-  const replay = Boolean(feed?.allowed) && documentsAllowed && authorized.length === events.length;
+  const replay = Boolean(feedAllowed) && documentsAllowed && authorized.length === events.length;
   return {
     replay,
     events: authorized.filter((event) => event.payload && (event.kind === 'derivative' || replay))

@@ -18,7 +18,10 @@ export function addCollectionRoutes(router: PolicyRouter, db: Db) {
     const actor = req.auth!;
     const values = [actor.restaurantId, actor.userId, actor.role === 'admin', kind.data];
     const collections = await db.query<VisualCollection>(`
-      SELECT c.id, c.kind, c.name, c.visibility, c.revision, COALESCE(c.owner_id = $2, $3::boolean) AS editable, c.default_key IS NOT NULL AS "restaurantDefault",
+      SELECT c.id, c.kind, c.name, c.visibility, c.revision, c.baseline_revision AS "baselineRevision", COALESCE(c.owner_id = $2, $3::boolean) AS editable, c.default_key IS NOT NULL AS "restaurantDefault",
+        CASE WHEN c.kind='feed' THEN COALESCE((SELECT jsonb_agg(
+          CASE WHEN ${visibleAsset} THEN jsonb_build_object('assetId', a.id, 'existingFeed', i.existing_feed) END ORDER BY i.position)
+          FROM visual_collection_items i JOIN visual_assets a ON a.id=i.asset_id WHERE i.collection_id=c.id), '[]'::jsonb) END AS "feedSlots",
         COALESCE((SELECT jsonb_agg(jsonb_build_object('assetId', a.id, 'existingFeed', i.existing_feed) ORDER BY i.position)
           FROM visual_collection_items i JOIN visual_assets a ON a.id = i.asset_id
           WHERE i.collection_id = c.id AND ${visibleAsset}), '[]'::jsonb) AS items
@@ -36,7 +39,7 @@ export function addCollectionRoutes(router: PolicyRouter, db: Db) {
       return res.status(400).json({ error: 'Invalid collection or revision.' });
     }
     const actor = req.auth!;
-    const { kind, name, visibility, revision, items } = parsed.data;
+    const { kind, name, visibility, revision, items, baselineRevision } = parsed.data;
     const admin = actor.role === 'admin';
     if (visibility === 'management' && !admin) return res.status(403).json({ error: 'Management access is restricted.' });
     const result = await db.transaction(async (tx) => {
@@ -64,13 +67,17 @@ export function addCollectionRoutes(router: PolicyRouter, db: Db) {
         [actor.restaurantId, actor.userId, visibility === 'management' || (visibility === 'private' && admin), items.map((item) => item.assetId)],
       );
       if (allowed.length !== items.length) return 'assets';
+      if (kind === 'feed' && baselineRevision != null) {
+        const [baseline] = await tx.query<{ revision: number }>('SELECT revision FROM feed_baselines WHERE restaurant_id=$1', [actor.restaurantId]);
+        if ((baseline?.revision ?? 0) !== baselineRevision) return 'conflict';
+      }
       const [saved] = id.data
         ? await tx.query<{ id: string; revision: number }>(
-          'UPDATE visual_collections SET name = $1, visibility = $2, revision = revision + 1 WHERE id = $3 RETURNING id, revision',
-          [name, visibility, id.data])
+          'UPDATE visual_collections SET name = $1, visibility = $2, revision = revision + 1, baseline_revision = $4 WHERE id = $3 RETURNING id, revision',
+          [name, visibility, id.data, kind === 'feed' ? baselineRevision ?? null : null])
         : await tx.query<{ id: string; revision: number }>(
-          'INSERT INTO visual_collections (restaurant_id, owner_id, kind, name, visibility) VALUES ($1,$2,$3,$4,$5) RETURNING id, revision',
-          [actor.restaurantId, actor.userId, kind, name, visibility]);
+          'INSERT INTO visual_collections (restaurant_id, owner_id, kind, name, visibility, baseline_revision) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, revision',
+          [actor.restaurantId, actor.userId, kind, name, visibility, kind === 'feed' ? baselineRevision ?? null : null]);
       if (!saved) throw new Error('Collection write returned no row.');
       await tx.query('DELETE FROM visual_collection_items WHERE collection_id = $1', [saved.id]);
       if (items.length) {
@@ -82,7 +89,7 @@ export function addCollectionRoutes(router: PolicyRouter, db: Db) {
       await recordAudit(tx, { action: 'visual.collection_saved', restaurantId: actor.restaurantId,
         actorUserId: actor.userId, targetType: kind, targetId: saved.id,
         requestId: req.requestId, details: { revision: saved.revision, visibility, itemCount: items.length } });
-      return { ...saved, kind, visibility, name, items, editable: true, restaurantDefault };
+      return { ...saved, kind, visibility, name, items, editable: true, restaurantDefault, baselineRevision };
     });
     if (result === 'missing') return res.status(404).json({ error: 'Collection unavailable.' });
     if (result === 'conflict') return res.status(409).json({ error: 'This collection changed. Reload it before saving again.' });
