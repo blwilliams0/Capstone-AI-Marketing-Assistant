@@ -102,9 +102,9 @@ it('blocks a demoted or removed approver at eligibility, recording and the datab
 
 it('reports safe provider error categories and keeps uncertain reservations', async () => {
   const mock = createMockAiProvider();
-  let failure: { status?: number; name?: string };
+  let failure: { status?: number; name?: string; message?: string };
   const h = await createHarness({ ai: { ...mock, name: 'anthropic', async answer() {
-    throw { ...failure, message: 'confidential fixture should never appear in the response' };
+    throw { message: 'confidential fixture should never appear in the response', ...failure };
   } } });
   try {
     const staff = await h.addUser('contributor');
@@ -112,6 +112,8 @@ it('reports safe provider error categories and keeps uncertain reservations', as
       [{ status: 401 }, 'provider_credentials', 503],
       [{ status: 403 }, 'provider_permissions', 503],
       [{ status: 402 }, 'provider_billing', 503],
+      [{ status: 400, message: 'Your credit balance is too low to access the Anthropic API. confidential fixture' }, 'provider_billing', 503],
+      [{ status: 400, message: 'Invalid request. confidential fixture' }, 'provider_error', 502],
       [{ status: 429 }, 'provider_rate_limit', 429],
       [{ name: 'APIConnectionTimeoutError' }, 'provider_timeout', 504],
       [{ name: 'APIConnectionError' }, 'provider_connection', 502],
@@ -123,7 +125,11 @@ it('reports safe provider error categories and keeps uncertain reservations', as
         .send({ question: 'Fictional provider diagnostic.' }).expect(status);
       expect(result.body.reason).toBe(reason);
       expect(JSON.stringify(result.body)).not.toContain('confidential fixture');
+      if (reason === 'provider_billing') expect(result.body.error).toMatch(/Anthropic.*credit.*Console/);
     }
-    expect(await h.db.query('SELECT id FROM ai_spend_reservations WHERE actual_usd IS NULL')).toHaveLength(cases.length);
+    const holds = await h.db.query(`SELECT r.failure_reason AS reason, u.outcome FROM ai_spend_reservations r
+      JOIN ai_usage_events u ON u.reservation_id=r.id WHERE r.actual_usd IS NULL AND r.finished_at IS NOT NULL`);
+    expect(holds).toHaveLength(cases.length);
+    expect(holds).toEqual(expect.arrayContaining(cases.map(([, reason]) => ({ reason, outcome: 'error' }))));
   } finally { await h.db.close(); }
 });

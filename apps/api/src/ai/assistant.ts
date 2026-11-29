@@ -25,7 +25,7 @@ import { buildContext } from './context.js';
 import { readAdvisorPreference } from './memory.js';
 import { STRATEGY_GUIDANCE, strategyActivity } from './strategy.js';
 import { ANSWER_SYSTEM, DRAFT_SYSTEM } from './prompts.js';
-import type { AiDocument, AiProvider, AnswerResult } from './provider.js';
+import type { AiDocument, AiProvider, AnswerResult, RequestTokenBounds } from './provider.js';
 import { budgetLimit, monthToDateCostUsd, recordUsage, reserveLiveCall, settleLiveCall, type AiTask } from './usage.js';
 import { recentMarketing, saveDraftIdeas, scrubDocumentKeys } from './history.js';
 
@@ -66,7 +66,7 @@ export async function guard(deps: AiDeps, actor: AuthContext, task: AiTask): Pro
 
 const inFlightByApp = new WeakMap<AiDeps, Map<string, number>>();
 
-export async function callProvider<T>(deps: AiDeps, actor: AuthContext, task: AiTask, ai: AiProvider, fn: () => Promise<T>): Promise<T> {
+export async function callProvider<T>(deps: AiDeps, actor: AuthContext, task: AiTask, ai: AiProvider, fn: (provider: AiProvider) => Promise<T>): Promise<T> {
   let active = inFlightByApp.get(deps);
   if (!active) {
     active = new Map();
@@ -87,21 +87,29 @@ export async function callProvider<T>(deps: AiDeps, actor: AuthContext, task: Ai
   }
 }
 
-async function runProvider<T>(deps: AiDeps, actor: AuthContext, task: AiTask, ai: AiProvider, fn: () => Promise<T>): Promise<T> {
-  const attempt = ai.name === 'anthropic'
-    ? await reserveLiveCall(deps.db, actor.restaurantId, task, deps.budgetUsd, deps.evaluationMaxCalls) : null;
-  if (attempt?.reason) {
-    await recordUsage(deps.db, { restaurantId: actor.restaurantId, userId: actor.userId, task, provider: ai.name, model: 'none',
-      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }, outcome: 'blocked_budget' });
-    throw new AiUnavailableError(attempt.reason);
+async function runProvider<T>(deps: AiDeps, actor: AuthContext, task: AiTask, ai: AiProvider, fn: (provider: AiProvider) => Promise<T>): Promise<T> {
+  let reservation: string | undefined;
+  async function authorize(bounds?: RequestTokenBounds) {
+    if (reservation) throw new Error('Provider dispatch is already authorized.');
+    const attempt = await reserveLiveCall(deps.db, actor.restaurantId, task, deps.budgetUsd, deps.evaluationMaxCalls, bounds);
+    if (attempt.reason) {
+      await recordUsage(deps.db, { restaurantId: actor.restaurantId, userId: actor.userId, task, provider: ai.name, model: 'none',
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }, outcome: 'blocked_budget' });
+      throw new AiUnavailableError(attempt.reason);
+    }
+    reservation = attempt.id;
   }
-  const reservation = attempt?.id;
+  const bounded = ai.name === 'anthropic' && deps.evaluationMaxCalls !== undefined
+    ? ai.withDispatchAuthorization?.(authorize) : undefined;
+  if (ai.name === 'anthropic' && !bounded) await authorize();
+  let result: T;
   try {
-    const result = await fn();
-    if (reservation) await settleLiveCall(deps.db, reservation, result);
-    return result;
+    result = await fn(bounded ?? ai);
   } catch (err) {
-    if (reservation) await settleLiveCall(deps.db, reservation);
+    if (err instanceof AiUnavailableError) throw err;
+    const reason = providerFailure(err);
+    if (!reservation && reason === 'provider_input') throw new AiUnavailableError(reason);
+    if (reservation) await settleLiveCall(deps.db, reservation, undefined, reason);
     await recordUsage(deps.db, {
       restaurantId: actor.restaurantId,
       userId: actor.userId,
@@ -110,11 +118,13 @@ async function runProvider<T>(deps: AiDeps, actor: AuthContext, task: AiTask, ai
       model: 'unknown',
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
       outcome: 'error',
+      reservationId: reservation,
     });
-    const reason = providerFailure(err);
-    console.error(JSON.stringify({ level: 'error', msg: 'ai provider error', task, reason }));
+    console.error(JSON.stringify({ level: 'error', msg: 'ai provider error', task, reason, reservationId: reservation }));
     throw new AiUnavailableError(reason);
   }
+  if (reservation) await settleLiveCall(deps.db, reservation, result);
+  return result;
 }
 
 export async function ask(
@@ -232,7 +242,7 @@ export async function ask(
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
     };
   } else if (input.mode === 'brand_consistency') {
-    const result = await callProvider(deps, actor, 'answer', ai, () => ai.structured({
+    const result = await callProvider(deps, actor, 'answer', ai, (dispatch) => dispatch.structured({
       system: BRAND_REVIEW_SYSTEM + (photoEvidence ? `\n${photoEvidence}` : ''), documents: docs, images, effort: 'medium', schema: brandReviewSchema,
       prompt: JSON.stringify({ question, earlierTurns: history, attachments: excerpts.map((file, index) => ({
         name: file.name, attachment: index + 1, uploadedAt: file.uploadedAt, coverage: file.coverage, excerpts: file.excerpts,
@@ -252,8 +262,7 @@ export async function ask(
     if (!result.refused && output.success) brandReview = validateBrandReview(output.data, docs, excerpts);
     res = { text: brandReview ? formatBrandReview(brandReview) : '', citations: [], model: result.model, usage: result.usage, refused: result.refused };
   } else {
-    res = await callProvider(deps, actor, 'answer', ai, () =>
-      ai.answer({ system: ANSWER_SYSTEM, documents: docs, images, displayQuestion: input.question, question: [task, question, photoEvidence, attached.length ? 'Match the requested length and format. For explicitly fictional exercises, use supplied scenario facts within the simulation and keep pending items pending. For real work, draft provisionally from sufficient working evidence and briefly note material checks before publication. Ask only for details essential to the immediate task, without reopening unrelated or resolved questions. Only describe an earlier answer as cut off if the conversation explicitly indicates it.' : ''].filter(Boolean).join('\n\n') + supplemental + timing + evaluationText + activity + creativeText, history, effort: 'medium' }),
+    res = await callProvider(deps, actor, 'answer', ai, (dispatch) => dispatch.answer({ system: ANSWER_SYSTEM, documents: docs, images, displayQuestion: input.question, question: [task, question, photoEvidence, attached.length ? 'Match the requested length and format. For explicitly fictional exercises, use supplied scenario facts within the simulation and keep pending items pending. For real work, draft provisionally from sufficient working evidence and briefly note material checks before publication. Ask only for details essential to the immediate task, without reopening unrelated or resolved questions. Only describe an earlier answer as cut off if the conversation explicitly indicates it.' : ''].filter(Boolean).join('\n\n') + supplemental + timing + evaluationText + activity + creativeText, history, effort: 'medium' }),
     );
   }
 
@@ -407,8 +416,7 @@ export async function draft(deps: AiDeps, actor: AuthContext, req: DraftRequest)
     .filter((line, i, all) => line !== '' || all[i - 1] !== '')
     .join('\n');
 
-  const res = await callProvider(deps, actor, 'draft', ai, () =>
-    ai.structured({ system: DRAFT_SYSTEM, documents: docs, prompt, schema: draftOutputSchema, effort: 'medium', mock: () => mockDraft(docs, req) }),
+  const res = await callProvider(deps, actor, 'draft', ai, (dispatch) => dispatch.structured({ system: DRAFT_SYSTEM, documents: docs, prompt, schema: draftOutputSchema, effort: 'medium', mock: () => mockDraft(docs, req) }),
   );
   await recordUsage(deps.db, {
     restaurantId: actor.restaurantId,

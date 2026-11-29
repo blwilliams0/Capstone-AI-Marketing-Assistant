@@ -94,8 +94,10 @@ export function AdvisorSubmissions({ children }: { children: ReactNode }) {
             photoPrivacyConfirmed: ids?.length ? true : undefined, documentPrivacyConfirmed: documentIds?.length ? true : undefined },
       });
       if (!response.ok) {
+        const { reason } = await response.clone().json().catch(() => ({})) as { reason?: string };
         const error = await readError(response);
-        if (!request.signal.aborted) setFailures((previous) => [...previous, { ...attempt, error, uncertain: response.status >= 500 }]);
+        const rejected = reason === 'budget' || reason === 'evaluation_limit' || reason === 'provider_billing' || reason === 'disabled';
+        if (!request.signal.aborted) setFailures((previous) => [...previous, { ...attempt, error, uncertain: response.status >= 500 && !rejected }]);
         return;
       }
       let result: Receipt['result'];

@@ -79,7 +79,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       const referenceImages = await Promise.all(references.map(async ({ bytes }) => ({
         mediaType: 'image/jpeg' as const, bytes: await normalize(bytes),
       })));
-      const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
+      const result = await callProvider(deps, actor, 'photo_review', provider, (dispatch) => dispatch.structured({
         system: SYSTEM, documents, images: [{ mediaType: 'image/jpeg', bytes }, ...referenceImages],
         prompt: JSON.stringify({ request: parsed.data.request, currentRecipe: parsed.data.currentRecipe, previousRequests: !conversationId || creative?.replay ? parsed.data.previousRequests ?? [] : [], conversation,
           creativeHistory: creative?.replay ? relevantCreativeEvents(creative.events, parsed.data.request, [parsed.data.assetId], 3) : [], preferences: preference.enabled ? preference : undefined, approvedVisualStandards: visualStandards, referenceImageOrder: references.map((item) => item.versionId) }),

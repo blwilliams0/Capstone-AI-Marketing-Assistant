@@ -46,8 +46,12 @@ describe('configuration safety', () => {
     expect(loadConfig(evaluation)).toMatchObject({ aiMode: 'claude', evaluationMaxCalls: 3, livePhotoAdvice: false });
     expect(loadConfig({ ...evaluation, AI_LIVE_PHOTO_ADVICE: 'true', AI_LIVE_REFERENCE_IMAGES: 'true' }))
       .toMatchObject({ livePhotoAdvice: true, liveReferenceImages: true });
+    expect(loadConfig({ ...evaluation, AI_MONTHLY_BUDGET_USD: '10', AI_EVALUATION_MAX_CALLS: '50' }))
+      .toMatchObject({ aiMonthlyBudgetUsd: 10, evaluationMaxCalls: 50 });
     expect(() => loadConfig({ ...evaluation, ...real })).toThrow(/practice database/);
-    expect(() => loadConfig({ ...evaluation, AI_MONTHLY_BUDGET_USD: '20' })).toThrow(/isolated/);
+    expect(() => loadConfig({ ...evaluation, AI_MONTHLY_BUDGET_USD: '10.01' })).toThrow(/isolated/);
+    expect(() => loadConfig({ ...evaluation, AI_MONTHLY_BUDGET_USD: '0' })).toThrow(/isolated/);
+    expect(() => loadConfig({ ...evaluation, AI_EVALUATION_MAX_CALLS: '51' })).toThrow(/AI_EVALUATION_MAX_CALLS/);
   });
 
   it('rejects a non-practice database with mock auth and rejects practice flags with real auth', () => {

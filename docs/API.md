@@ -230,7 +230,7 @@ Strategy can accept `performanceWindow: { from, through }` in `POST /api/assista
 
 - `POST /api/assistant/ask` accepts up to three distinct `photoIds` with `photoPrivacyConfirmed: true` alongside the existing document fields and consent. Photo input also requires the content capability and the environment photo gate. The server rechecks access, normalizes image bytes and persists ordered photo dependencies. Conversation replay remains conservative if any dependency becomes unavailable.
 - AI routes distinguish credentials, permissions, identifiable payment errors, provider rates, timeouts, connectivity, model availability, application budget and isolated call exhaustion. Response bodies omit upstream payloads. Unsupported upstream error shapes receive a generic safe error.
-- `GET /api/ai/usage` includes an evaluation call counter only when an isolated evaluation limit is configured.
+- `GET /api/ai/usage` includes an evaluation call counter only when an isolated evaluation limit is configured. `requestSpecificReservations` identifies the isolated Claude adapter’s per-request estimates. `liveReservationUsd` remains the fixed allowance for providers using the legacy calculation.
 - `POST /api/admin/members/:id/access` accepts a valid `role` and optional `reinstate` boolean. It checks the actor and target in the same tenant, preserves the last active administrator, and audits role changes and reinstatements. Membership restoration reuses the original identity.
 - Ready to Post excludes approvals from actors without current authority. Recording rechecks authority under a membership lock and migration 031 independently enforces it at insert. A fresh version and reapproval are required when the original approver is no longer authorized.
 

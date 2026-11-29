@@ -32,9 +32,10 @@ try {
     role: m.role,
     capabilities: capabilitiesFor(m.role),
   };
-  const ai = createClaudeAiProvider(createClaudeClient(config.anthropicApiKey!));
+  const evaluation = config.evaluationMaxCalls !== undefined;
+  const ai = createClaudeAiProvider(createClaudeClient(config.anthropicApiKey!, evaluation), evaluation);
   const started = Date.now();
-  const res = await ask({ db, ai, budgetUsd: config.aiMonthlyBudgetUsd }, actor, { question });
+  const res = await ask({ db, ai, budgetUsd: config.aiMonthlyBudgetUsd, evaluationMaxCalls: config.evaluationMaxCalls }, actor, { question });
   if (typeof res === 'string') throw new Error('Conversation or document unavailable.');
   const [u] = await db.query<Record<string, unknown>>(
     `SELECT model, outcome, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd

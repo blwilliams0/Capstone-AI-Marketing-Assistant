@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createHarness } from '../testing/harness.js';
 import { createMockAiProvider } from './provider.js';
 import { LIVE_RESERVATION_USD, PRICED_MODEL } from './usage.js';
+import { createClaudeAiProvider, type ClaudeClient } from './claude.js';
 
 it('reserves across concurrent users, reconciles known usage, and keeps uncertain charges reserved', async () => {
   const mock = createMockAiProvider();
@@ -50,6 +51,73 @@ it('reserves across concurrent users, reconciles known usage, and keeps uncertai
     await ask(contributor.token).expect(503);
     await api.get('/api/performance?from=2026-11-01&through=2026-11-30').auth(contributor.token, { type: 'bearer' }).expect(200);
     expect(await h.db.query("SELECT 1 FROM audit_events WHERE action='ai.budget_changed'")).toHaveLength(1);
+  } finally { release(); await h.db.close(); }
+});
+
+it('preserves prior evaluation holds and reserves a bounded request before dispatch using the new configurable ceilings', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let started!: () => void;
+  const active = new Promise<void>((resolve) => { started = resolve; });
+  let calls = 0;
+  const client = { beta: { messages: { async create(params: { max_tokens: number; fallbacks?: string }) {
+    calls++;
+    started();
+    await held;
+    expect(params.max_tokens).toBe(1800);
+    expect(params.fallbacks).toBeUndefined();
+    return { model: PRICED_MODEL, stop_reason: 'end_turn', content: [{ type: 'text', text: 'A fictional reply.' }],
+      usage: { input_tokens: 100, output_tokens: 50 } };
+  } } } } as unknown as ClaudeClient;
+  const h = await createHarness({ aiBudgetUsd: 10, evaluationMaxCalls: 50, ai: createClaudeAiProvider(client, true) });
+  try {
+    const admin = await h.addUser('admin');
+    const contributor = await h.addUser('contributor');
+    const api = request(h.app);
+    const post = (token: string, path: string, body: object) => api.post('/api' + path).auth(token, { type: 'bearer' }).send(body);
+    const report = () => api.get('/api/ai/usage').auth(admin.token, { type: 'bearer' }).expect(200);
+    const edge = `date_trunc('month', now() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles'`;
+    const legacy = await h.db.query(`INSERT INTO ai_spend_reservations (restaurant_id,task,reserved_usd,started_at,finished_at)
+      SELECT restaurant_id,'answer',1.64,(${edge}) + offset_at, now() FROM memberships
+      CROSS JOIN (VALUES (interval '-1 day'), (interval '0')) times(offset_at) WHERE user_id=$1
+      RETURNING id, reserved_usd, actual_usd, started_at, finished_at`, [admin.userId]);
+    await h.db.query(`INSERT INTO evaluation_provider_calls (restaurant_id)
+      SELECT restaurant_id FROM memberships CROSS JOIN generate_series(1,9) WHERE user_id=$1`, [admin.userId]);
+    await h.db.query(`INSERT INTO ai_usage_events (restaurant_id,user_id,task,provider,model,cost_usd,outcome)
+      SELECT restaurant_id,user_id,'answer','anthropic',$2,0.2465,'ok' FROM memberships WHERE user_id=$1`, [admin.userId, PRICED_MODEL]);
+    const initial = (await report()).body;
+    expect(initial).toMatchObject({ budgetUsd: 10, ceilingUsd: 10, monthToDateUsd: 0.2465, heldUsd: 3.28,
+      uncertainReservations: 2, evaluation: { recordedCalls: 9, maxCalls: 50 }, requestSpecificReservations: true });
+    expect(initial.remainingUsd).toBeCloseTo(6.4735, 6);
+    const first = post(admin.token, '/assistant/ask', { question: 'Hi' }).then((result) => result);
+    try {
+      await Promise.race([active, first.then((res) => { throw new Error(`Dispatch ended early: ${res.status}`); })]);
+      const [pending] = await h.db.query<{ usd: number; input: number; output: number }>(`SELECT reserved_usd::float8 AS usd,
+        input_token_bound AS input, output_token_limit AS output FROM ai_spend_reservations WHERE finished_at IS NULL`);
+      expect(pending!.input).toBeGreaterThan(4096);
+      expect(pending!.output).toBe(1800);
+      expect(pending!.usd).toBeCloseTo((pending!.input * 5 + pending!.output * 20) / 1_000_000, 6);
+      expect(pending!.usd).toBeLessThan(LIVE_RESERVATION_USD);
+      const availableWithFirst = Math.ceil((0.2465 + 3.28 + pending!.usd) * 100) / 100;
+      await post(admin.token, '/ai/budget', { budgetUsd: availableWithFirst }).expect(200);
+      const blocked = await post(contributor.token, '/assistant/ask', { question: 'Hi' }).expect(503);
+      expect(blocked.body).toMatchObject({ reason: 'budget', error: expect.stringMatching(/app.*allowance.*held reservations/) });
+      expect(calls).toBe(1);
+    } finally { release(); }
+    expect((await first).status).toBe(200);
+    const saved = (await report()).body;
+    expect(saved).toMatchObject({ heldUsd: 3.28, uncertainReservations: 2, evaluation: { recordedCalls: 10, maxCalls: 50 } });
+    expect(saved.monthToDateUsd).toBeCloseTo(0.2479, 6);
+    const prior = await h.db.query(`SELECT id, reserved_usd, actual_usd, started_at, finished_at
+      FROM ai_spend_reservations WHERE input_token_bound IS NULL ORDER BY id`);
+    expect(prior).toEqual(expect.arrayContaining(legacy));
+    expect(prior).toHaveLength(2);
+    await post(admin.token, '/ai/budget', { budgetUsd: 10 }).expect(200);
+    await h.db.query(`INSERT INTO evaluation_provider_calls (restaurant_id)
+      SELECT restaurant_id FROM memberships CROSS JOIN generate_series(1,40) WHERE user_id=$1`, [admin.userId]);
+    expect((await post(contributor.token, '/assistant/ask', { question: 'Hi again' }).expect(503)).body.reason).toBe('evaluation_limit');
+    expect((await report()).body.evaluation).toEqual({ recordedCalls: 50, maxCalls: 50 });
+    expect(calls).toBe(1);
   } finally { release(); await h.db.close(); }
 });
 

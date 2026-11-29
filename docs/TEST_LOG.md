@@ -601,3 +601,13 @@ Isolated Chromium exercised a delayed text send from At a Glance, immediate scro
 Build, typecheck, lint, and the 23-file bundle check passed. Vite reported its existing large-chunk warning. Browser and provider verification used fictional practice data and no paid AI.
 
 The full suite passed 280 automated tests, and a fresh run passed all 14 migration and security tests. An initial run hit one document-worker processing timeout. The full rerun passed without changing the processing limit.
+
+## Isolated live evaluation budget and reservations
+
+The cloud checkout contained the ordinary practice database only. The two reported holds match the legacy fixed reservation policy. The original requests and provider usage records were unavailable for reconciliation. The change leaves both holds intact. Migration 035 makes future input bounds, output limits, and sanitized failure reasons durable. The API links new provider errors to their reservations.
+
+Fake Claude requests verified the $10 configuration, the persistent 50-call cap, concurrent budget enforcement, single-model dispatch, structured photo and output bounds, and rejection before dispatch when the allowance or call count cannot cover a request. They distinguished app budget blocks from Anthropic credit responses, including its 400 response for a low balance. The fictional fixture carried two unsettled holds across a month boundary and kept both amounts in the available-allowance calculation.
+
+A disposable PostgreSQL upgrade applied migration 035 to a populated migration-034 fixture. The two reservation rows, nine call records, usage record, conversation, message, and asset checksum matched before and after. A repeat applied no migrations. Row-level security and public-role access restrictions passed. No paid AI requests were made.
+
+Final verification passed build, typecheck, lint, the 23-file bundle scan and all 282 automated tests.

@@ -75,18 +75,40 @@ Ordinary preview still strips the Claude key and uses the existing practice data
    read -r -s -p "Authorized Anthropic key: " ANTHROPIC_API_KEY
    printf '\n'
    export ANTHROPIC_API_KEY
-   export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=5 AI_MONTHLY_BUDGET_USD=2
+   export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=50 AI_MONTHLY_BUDGET_USD=10
    export AI_LIVE_PHOTO_ADVICE=false AI_LIVE_REFERENCE_IMAGES=false
    POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
    ```
 
-3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. Five is the configured persistent call cap for this isolated database. Configuration accepts an application allowance above zero and at most $5. A new live dispatch needs at least $1.64 of available allowance. $2 is an example only and must fit the actual approved budget and current remaining provider credits.
+3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. The launcher reopens the existing `.tmp/live-evaluation` database and media. The commands above select the permitted maxima for this evaluation. Lower values remain configurable through the same variables. If an Administrator previously saved a lower monthly limit in **Performance Insights → AI operating costs**, that value still applies until an Administrator saves a new one.
 
-   Before submitting, sign in as the mock Administrator and inspect **Performance Insights → AI operating costs**. Compare recorded evaluation calls and the configured cap, known estimates, held amounts, unknown costs and available allowance. Separately check the provider console balance, invoice and provider-side limit without sharing credentials. Keep prior counters, reservations and usage. Known usage settles against the estimate. Unknown charges remain held conservatively. Closing the tab or cancelling a request does not cancel a dispatched provider request.
+   Before submitting, sign in as the mock Administrator and inspect **Performance Insights → AI operating costs**. Compare recorded evaluation calls and the configured cap, known estimates, held amounts, unknown costs and available allowance. Each new evaluation request reserves an estimate from the prepared input and capped output. Check the Anthropic Console credit balance, invoice and provider-side limit separately without sharing credentials. Known usage settles against the estimate. Unknown charges remain held in evaluation mode across month boundaries. Closing the tab or cancelling a request does not cancel a dispatched provider request.
 4. For authorized subject-photo tests, stop and restart with `AI_LIVE_PHOTO_ADVICE=true`. For authorized reference comparisons, also set `AI_LIVE_REFERENCE_IMAGES=true`. In Brand Studio approve an eligible on-brand photo version and have the image owner explicitly allow that version for live evaluation. Current team sharing remains required. Confirm photo privacy before each edit request.
 5. To stop, press **Control-C**, run `unset ANTHROPIC_API_KEY POCKET_PREVIEW_LIVE_EVALUATION AI_EVALUATION_MAX_CALLS AI_MONTHLY_BUDGET_USD AI_LIVE_PHOTO_ADVICE AI_LIVE_REFERENCE_IMAGES`, and start the usual preview. Advisor should say it is using practice mode. Exit the temporary Bash shell when finished.
 
 Do not put the credential in the repository, app interface or chat. These instructions were reviewed against the code and exercised with test providers. No paid request was sent.
+
+### Inspect unsettled evaluation reservations
+
+Run this from the repository in a second terminal with the isolated evaluation running on your Mac. It checks the database directory before querying and outputs only reservation metadata. Migration 035 adds the failure reason for new calls. For older holds, compare the UTC timestamps and task with retained local request logs and Anthropic’s usage records. Keep any amount with an unverified outcome reserved.
+
+```bash
+pocket_eval_psql="$(brew --prefix postgresql@17)/bin/psql"
+pocket_eval_url='postgresql://pocket_preview@127.0.0.1:55437/postgres'
+if [ "$("$pocket_eval_psql" "$pocket_eval_url" -XAtc 'SHOW data_directory')" = "$(pwd -P)/.tmp/live-evaluation/postgres" ]; then
+  "$pocket_eval_psql" "$pocket_eval_url" -X <<'SQL'
+BEGIN READ ONLY;
+SELECT id, task, reserved_usd, started_at AT TIME ZONE 'UTC' AS started_utc,
+       finished_at AT TIME ZONE 'UTC' AS finished_utc, failure_reason
+FROM ai_spend_reservations
+WHERE actual_usd IS NULL
+ORDER BY started_at;
+ROLLBACK;
+SQL
+else
+  printf '%s\n' 'Start this checkout’s isolated live evaluation before inspecting its reservations.'
+fi
+```
 
 ## Phase 4A document preview
 

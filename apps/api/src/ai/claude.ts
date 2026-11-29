@@ -1,12 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import type { AiDocument, AiProvider, AiUsage, AnswerRequest, StructuredRequest } from './provider.js';
+import type { AiDocument, AiProvider, AiUsage, AnswerRequest, RequestTokenBounds, StructuredRequest } from './provider.js';
 
 import sharp from 'sharp';
 import { PRICED_MODEL } from './usage.js';
+import { ProviderInputError } from './provider-errors.js';
 
 export const CLAUDE_MODEL = PRICED_MODEL;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+const INPUT_HEADROOM = 4096;
 
 /** The subset of the SDK client this provider uses, so tests can pass a fake (no network). */
 export interface ClaudeClient {
@@ -55,43 +57,53 @@ function historyText(history: AnswerRequest['history']): ContentBlock[] {
 function boundInput(text: string, documents: AiDocument[], imageAllowance = 0) {
   const bytes = Buffer.byteLength(text) + documents.reduce((sum, document) =>
     sum + Buffer.byteLength(document.text) + Buffer.byteLength(document.title) + 256, 0);
-  if (bytes + imageAllowance > 175_000) throw new Error('Provider request exceeds the reserved context limit');
+  if (bytes + imageAllowance > 175_000) throw new ProviderInputError('Provider request exceeds the reserved context limit');
+  // Charge a token per UTF-8 byte, with headroom for provider framing and schema processing.
+  return bytes + imageAllowance + INPUT_HEADROOM;
 }
 
 async function imageAllowance(images: NonNullable<StructuredRequest<unknown>['images']>) {
-  if (images.length > 40) throw new Error('Too many provider images');
+  if (images.length > 40) throw new ProviderInputError('Too many provider images');
   const pixels = await Promise.all(images.map(async ({ bytes }) => {
-    if (bytes.byteLength > 5_000_000) throw new Error('Provider image is too large');
+    if (bytes.byteLength > 5_000_000) throw new ProviderInputError('Provider image is too large');
     const { width, height } = await sharp(bytes, { limitInputPixels: 1_440_000 }).metadata();
-    if (!width || !height || width > 1200 || height > 1200) throw new Error('Provider image dimensions exceed the limit');
+    if (!width || !height || width > 1200 || height > 1200) throw new ProviderInputError('Provider image dimensions exceed the limit');
     return 4 * Math.ceil(width / 28) * Math.ceil(height / 28);
   }));
   return pixels.reduce((sum, count) => sum + count + 256, 0);
 }
 
-export function createClaudeAiProvider(client: ClaudeClient, evaluation = false): AiProvider {
+export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
+  authorize?: (bounds: RequestTokenBounds) => Promise<void>): AiProvider {
   return {
     name: 'anthropic',
+    ...(evaluation && {
+      withDispatchAuthorization: (check) => createClaudeAiProvider(client, true, check),
+    }),
 
     async answer(req) {
-      boundInput(req.system + req.question + JSON.stringify(req.history), req.documents, await imageAllowance(req.images ?? []));
-      const response = await client.beta.messages.create({
+      if (evaluation && !authorize) throw new Error('Isolated evaluation requires a spending reservation.');
+      const history = historyText(req.history);
+      const output = evaluation ? 1800 : 4000;
+      const input = boundInput(req.system + req.question + JSON.stringify(evaluation ? history : req.history), req.documents, await imageAllowance(req.images ?? []));
+      const params = {
         model: CLAUDE_MODEL,
-        max_tokens: evaluation ? 1800 : 4000,
-        betas: [FALLBACK_BETA],
-        fallbacks: 'default',
+        max_tokens: output,
+        ...(!evaluation && { betas: [FALLBACK_BETA], fallbacks: 'default' }),
         inference_geo: 'us',
         output_config: { effort: req.effort },
         system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
         messages: [
           {
             role: 'user',
-            content: [...toDocumentBlocks(req.documents, true), ...historyText(req.history), ...(req.images ?? []).map(({ bytes, mediaType }) => ({
+            content: [...toDocumentBlocks(req.documents, true), ...history, ...(req.images ?? []).map(({ bytes, mediaType }) => ({
               type: 'image' as const, source: { type: 'base64' as const, media_type: mediaType, data: Buffer.from(bytes).toString('base64') },
             })), { type: 'text', text: req.question }],
           },
         ],
-      });
+      } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
+      if (authorize) await authorize({ input, output });
+      const response = await client.beta.messages.create(params);
 
       if (response.stop_reason === 'refusal') {
         return { text: '', citations: [], usage: usageOf(response.usage), model: response.model, refused: true };
@@ -112,29 +124,31 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false)
     },
 
     async structured<T>(req: StructuredRequest<T>) {
+      if (evaluation && !authorize) throw new Error('Isolated evaluation requires a spending reservation.');
       // Long jobs (rule drafting from a whole interview) get more output room and more time, but
       // fewer retries, so a person is never left waiting many minutes.
       const long = (req.maxTokens ?? 8000) > 8000;
       const format = betaZodOutputFormat(req.schema);
-      boundInput(req.system + req.prompt + JSON.stringify(format), req.documents, await imageAllowance(req.images ?? []));
-      const response = await client.beta.messages.parse(
-        {
-          model: CLAUDE_MODEL,
-          max_tokens: Math.min(req.maxTokens ?? (evaluation ? 2400 : 8000), evaluation ? 2400 : 32000),
-          betas: [FALLBACK_BETA],
-          fallbacks: 'default',
-          inference_geo: 'us',
-          output_config: { effort: req.effort, format },
-          system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
-          messages: [{ role: 'user', content: [
-            ...toDocumentBlocks(req.documents, false),
-            ...(req.images ?? []).map((image) => ({
-              type: 'image' as const,
-              source: { type: 'base64' as const, media_type: image.mediaType, data: Buffer.from(image.bytes).toString('base64') },
-            })),
-            { type: 'text', text: req.prompt },
-          ] }],
-        },
+      const input = boundInput(req.system + req.prompt + JSON.stringify(format), req.documents, await imageAllowance(req.images ?? []));
+      const output = Math.min(req.maxTokens ?? (evaluation ? 2400 : 8000), evaluation ? 2400 : 32000);
+      const params = {
+        model: CLAUDE_MODEL,
+        max_tokens: output,
+        ...(!evaluation && { betas: [FALLBACK_BETA], fallbacks: 'default' }),
+        inference_geo: 'us',
+        output_config: { effort: req.effort, format },
+        system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
+        messages: [{ role: 'user', content: [
+          ...toDocumentBlocks(req.documents, false),
+          ...(req.images ?? []).map((image) => ({
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: image.mediaType, data: Buffer.from(image.bytes).toString('base64') },
+          })),
+          { type: 'text', text: req.prompt },
+        ] }],
+      } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
+      if (authorize) await authorize({ input, output });
+      const response = await client.beta.messages.parse(params,
         long && !evaluation ? { timeout: 300_000, maxRetries: 0 } : undefined,
       );
       const refused = response.stop_reason === 'refusal';

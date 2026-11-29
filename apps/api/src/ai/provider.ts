@@ -65,12 +65,19 @@ export interface StructuredResult<T> {
   truncated?: boolean;
 }
 
+export interface RequestTokenBounds {
+  input: number;
+  output: number;
+}
+
 /**
  * The application's only door to an AI model. Implementations never receive tools that can approve,
  * post, invite, change permissions or spend money: they only read documents and return text.
  */
 export interface AiProvider {
   readonly name: 'anthropic' | 'mock';
+  /** The isolated adapter can authorize the fully prepared request immediately before dispatch. */
+  withDispatchAuthorization?(authorize: (bounds: RequestTokenBounds) => Promise<void>): AiProvider;
   answer(req: AnswerRequest): Promise<AnswerResult>;
   structured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>>;
 }

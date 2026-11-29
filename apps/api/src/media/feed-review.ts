@@ -114,7 +114,7 @@ export function addFeedReviewRoute(router: PolicyRouter, deps: AiDeps, limit: Re
         mediaType: 'image/jpeg' as const, bytes: await sharp(Buffer.from(reference.bytes, 'base64')).resize(480, 480, { fit: 'inside' }).jpeg().toBuffer(),
       })));
       const order = subjects.map((subject) => subject.order);
-      const output = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
+      const output = await callProvider(deps, actor, 'photo_review', provider, (dispatch) => dispatch.structured({
         system: SYSTEM, documents, images: [...images, ...referenceImages], effort: 'low', maxTokens: 1800, schema: feedReviewResultSchema,
         prompt: JSON.stringify({ gridColumns: 3, visualStandards, order, instruction, excluded, referenceIds, preferences: preference.enabled ? preference : undefined }),
         mock: () => ({ observations: [`Practice review received ${subjects.length} photos in grid order.`],

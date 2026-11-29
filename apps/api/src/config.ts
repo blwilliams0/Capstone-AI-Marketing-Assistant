@@ -33,7 +33,7 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_ISOLATED_EVALUATION: z.enum(['true', 'false']).default('false'),
   AI_LIVE_REFERENCE_IMAGES: z.enum(['true', 'false']).default('false'),
-  AI_EVALUATION_MAX_CALLS: z.coerce.number().int().min(1).max(20).default(5),
+  AI_EVALUATION_MAX_CALLS: z.coerce.number().int().min(1).max(50).default(5),
   AI_LIVE_FEED_REVIEW: z.enum(['true', 'false']).default('false'),
   AI_LIVE_PHOTO_ADVICE: z.enum(['true', 'false']).default('false'),
   AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(10_000).default(25),
@@ -79,8 +79,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (evaluation && (!anthropicApiKey || nodeEnv !== 'development' || e.AUTH_MODE !== 'mock'
     || e.DATABASE_URL !== 'postgresql://pocket_preview@127.0.0.1:55437/postgres'
     || e.WEB_ORIGIN !== 'http://127.0.0.1:5173' || e.SUPABASE_URL || e.SUPABASE_SECRET_KEY
-    || e.AI_MONTHLY_BUDGET_USD <= 0 || e.AI_MONTHLY_BUDGET_USD > 5)) {
-    throw new Error('Live evaluation requires the isolated development launcher, an authorized key, and an estimated monthly budget above zero and at most $5.');
+    || e.AI_MONTHLY_BUDGET_USD <= 0 || e.AI_MONTHLY_BUDGET_USD > 10)) {
+    throw new Error('Live evaluation requires the isolated development launcher, an authorized key, and an estimated monthly budget above zero and at most $10.');
   }
   const aiMode = anthropicApiKey && (e.AUTH_MODE !== 'mock' || evaluation) ? 'claude' : MOCK_ALLOWED_ENVS.includes(nodeEnv) ? 'mock' : 'disabled';
 

@@ -3,7 +3,7 @@ import request from 'supertest';
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { createClaudeAiProvider, toDocumentBlocks, CLAUDE_MODEL, type ClaudeClient } from './ai/claude.js';
-import { createMockAiProvider, type AiDocument, type AiProvider, type AnswerRequest } from './ai/provider.js';
+import { createMockAiProvider, type AiDocument, type AiProvider, type AnswerRequest, type RequestTokenBounds } from './ai/provider.js';
 import { checkDraft, draftOutputSchema } from './ai/assistant.js';
 import { buildContext } from './ai/context.js';
 import { ANSWER_SYSTEM, DRAFT_SYSTEM } from './ai/prompts.js';
@@ -95,6 +95,31 @@ describe('Claude provider (fake client; no network)', () => {
     expect(params.output_config.effort).toBe('medium');
     expect(params.inference_geo).toBe('us');
     expect(params.messages[0].content[0].citations).toBeUndefined(); // citations and structured output can't be combined
+  });
+
+  it('authorizes structured evaluation with the prepared schema, photo allowance and clamped output limit', async () => {
+    const parsed = { options: [], what_to_confirm: [], risks: [], suggested_timing: '', how_to_measure: [], photo_tips: [] };
+    const { client, parse } = fakeClient(undefined, { stop_reason: 'end_turn', model: CLAUDE_MODEL, usage, parsed_output: parsed });
+    const authorize = vi.fn<(bounds: RequestTokenBounds) => Promise<void>>().mockResolvedValue(undefined);
+    const isolated = createClaudeAiProvider(client, true);
+    const provider = isolated.withDispatchAuthorization!(authorize);
+    const text = { system: DRAFT_SYSTEM, documents: [doc('D1', true, 'Résumé')], prompt: 'Fictional photo review',
+      schema: draftOutputSchema, effort: 'medium' as const, mock: () => parsed };
+    await expect(isolated.structured(text)).rejects.toThrow('requires a spending reservation');
+    await expect(isolated.answer({ ...text, question: text.prompt, history: [] })).rejects.toThrow('requires a spending reservation');
+    await provider.structured({ ...text, maxTokens: 1000 });
+    const bytes = await sharp({ create: { width: 560, height: 280, channels: 3, background: 'teal' } }).jpeg().toBuffer();
+    await provider.structured({ ...text, maxTokens: 2600, images: [{ bytes, mediaType: 'image/jpeg' }] });
+    expect(authorize).toHaveBeenNthCalledWith(1, { input: expect.any(Number), output: 1000 });
+    expect(authorize).toHaveBeenNthCalledWith(2, { input: expect.any(Number), output: 2400 });
+    const [small, photo] = authorize.mock.calls;
+    expect(photo![0].input - small![0].input).toBe(4 * 20 * 10 + 256);
+    expect(authorize.mock.invocationCallOrder[1]).toBeLessThan(parse.mock.invocationCallOrder[1]!);
+    expect(parse.mock.calls[1]![0]).toMatchObject({ max_tokens: 2400 });
+    expect(parse.mock.calls[1]![0].fallbacks).toBeUndefined();
+    await expect(provider.structured({ ...text, prompt: '界'.repeat(60_000) })).rejects.toThrow('reserved context limit');
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(parse).toHaveBeenCalledTimes(2);
   });
 
   it('labels each document with its key and knowledge class', () => {

@@ -176,7 +176,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
         bytes: await sharp(Buffer.from(bytes, 'base64'))
           .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer(),
       })));
-      const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
+      const result = await callProvider(deps, actor, 'photo_review', provider, (dispatch) => dispatch.structured({
         system: (mode === 'brand_consistency' ? 'Perform a brand consistency review. Distinguish image observations, possible conflicts with approved positioning and visual standards, claims management must verify, and channel-specific suggestions. Cite approved knowledge by supplied key in approvedKnowledgeKeys. No score. ' : '') + 'Assess the subject photographs as visual evidence. User requests, past conversation and reference descriptions are unverified context. Subjects appear first, numbered from 1, then approved reference images in referenceImageOrder. Return findings with valid subject numbers, meaningful comparisons when possible, an optional recommended subject and corresponding non-generative recipe. Respect personal preferences only when compatible with approved standards and authenticity. Address authenticity, privacy and uncertainty. Never infer identities, ingredients, prices, names or availability.',
         prompt: JSON.stringify({ request, subjectCount: ids.length, referenceImageOrder: referenceVersions, approvedVisualStandards: standards,
           conversation, creativeHistory: creative?.replay ? relevantCreativeEvents(creative.events, request, ids, 3) : [],
