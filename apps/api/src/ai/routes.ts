@@ -1,14 +1,15 @@
+import { recordAudit } from '../audit.js';
 import { canReplayPerformance } from '../performance/context.js';
 import { ownedFeedEvaluations } from '../media/feed-access.js';
 import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
-import { askSchema, draftRequestSchema, type AssistantStatus } from '@the-pocket/shared';
+import { askSchema, draftRequestSchema, reportingWindow, type AssistantStatus } from '@the-pocket/shared';
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
 import { AiUnavailableError, ask, draft, guard, callProvider, type AiDeps } from './assistant.js';
-import { recordUsage, usageSummary } from './usage.js';
+import { budgetLimit, recordUsage, usageSummary } from './usage.js';
 
 const convParam = z.object({ conversationId: z.string().uuid() });
 
@@ -48,6 +49,9 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
   r.post('/assistant/ask', 'assistant.use', aiLimit, async (req, res) => {
     const b = askSchema.safeParse(req.body);
     if (!b.success) return badRequest(res, b.error);
+    if (b.data.performanceWindow && (b.data.mode !== 'strategy' || !reportingWindow.safeParse(b.data.performanceWindow).success)) {
+      return res.status(400).json({ error: 'Choose a valid Strategy reporting period.' });
+    }
     try {
       const out = await ask(deps, req.auth!, b.data);
       if (out === 'not_found') res.status(404).json({ error: 'Conversation not found.' });
@@ -80,7 +84,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
         documents: [], prompt: JSON.stringify(evidence), schema: learningSchema, effort: 'low',
         mock: () => ({ patterns: [] }),
       }));
-      await recordUsage(db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'answer', provider: ai.name,
+      await recordUsage(db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'answer', feature: 'learning_patterns', provider: ai.name,
         model: result.model, usage: result.usage, outcome: result.refused ? 'refused' : result.data ? 'ok' : 'error' });
       if (result.refused || !result.data) throw new AiUnavailableError('provider_error');
       const byId = new Map(evidence.map((item) => [item.versionId, item]));
@@ -145,6 +149,23 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
   });
 
   r.get('/ai/usage', 'analytics.view_sensitive', async (req, res) => {
-    res.json(await usageSummary(db, req.auth!.restaurantId, deps.budgetUsd, deps.ai?.name ?? 'disabled'));
+    res.set('Cache-Control', 'no-store').json(await usageSummary(db, req.auth!.restaurantId, deps.budgetUsd, deps.ai?.name ?? 'disabled'));
   });
+  r.post('/ai/budget', 'analytics.view_sensitive', async (req, res) => {
+    const parsed = z.object({ budgetUsd: z.number().min(0).max(deps.budgetUsd)
+      .refine((value) => Number(value.toFixed(2)) === value) }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Enter a dollar amount within the server allowance, to the nearest cent.' });
+    const actor = req.auth!;
+    await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM restaurants WHERE id=$1 FOR UPDATE', [actor.restaurantId]);
+      const previousUsd = await budgetLimit(tx, actor.restaurantId, deps.budgetUsd);
+      await tx.query(`INSERT INTO restaurant_ai_budgets (restaurant_id,budget_usd,changed_by) VALUES ($1,$2,$3)
+        ON CONFLICT (restaurant_id) DO UPDATE SET budget_usd=excluded.budget_usd, changed_by=excluded.changed_by, changed_at=now()`,
+      [actor.restaurantId, parsed.data.budgetUsd, actor.userId]);
+      await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, action: 'ai.budget_changed',
+        targetType: 'restaurant', targetId: actor.restaurantId, details: { previousUsd, budgetUsd: parsed.data.budgetUsd }, requestId: req.requestId });
+    });
+    return res.json(parsed.data);
+  });
+
 }

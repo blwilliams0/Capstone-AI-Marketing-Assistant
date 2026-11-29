@@ -13,6 +13,9 @@ try {
   const dir = fileURLToPath(new URL('../db/migrations/', import.meta.url));
   await runMigrations(db, dir);
   await db.exec(await readFile(new URL('./preview-seed.sql', import.meta.url), 'utf8'));
+  if (process.env.AI_ISOLATED_EVALUATION !== 'true') {
+    await db.exec(await readFile(new URL('./preview-performance.sql', import.meta.url), 'utf8'));
+  }
 } finally {
   await db.close();
 }

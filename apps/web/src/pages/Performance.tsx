@@ -3,12 +3,13 @@ import { Link } from 'react-router';
 import { AUDIENCES, CHANNELS, KPI_COVERAGE, KPI_OWNERS, KPI_SOURCES, METRICS, reportingWindow, type KpiRecord, type ReportingWindow } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { AiCosts } from './AiCosts';
 
 type Activity = {
   practice: boolean; definitions: Record<string, string>;
   distribution: { channel: string; audience: string; count: number }[];
 } & Record<string, unknown>;
-type Report = { activity: Activity; outcomes: KpiRecord[]; outcomesTruncated: boolean };
+type Report = { activity: Activity; outcomes: (KpiRecord & { editable: boolean })[]; outcomesTruncated: boolean };
 const labels: Record<string, string> = {
   created: 'Content created', submitted: 'Items submitted', approved: 'Items approved', published: 'Publications recorded',
   requests: 'Approval requests', pending: 'Pending at period end', rejected: 'Items rejected', changesRequested: 'Changes requested',
@@ -98,7 +99,12 @@ export function Performance() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const raw = form.get('value');
-    const evidence = { value: form.get('unknown') || raw === '' ? null : Number(raw), collectedOn: form.get('collectedOn'),
+    const unknown = form.has('unknown');
+    if (!unknown && (raw === '' || raw === null)) {
+      setError('Enter a measured value or select Value unavailable.');
+      return;
+    }
+    const evidence = { value: unknown ? null : Number(raw), collectedOn: form.get('collectedOn'),
       source: form.get('source'), evidenceOwner: form.get('evidenceOwner'), coverage: form.get('coverage'), notes: form.get('notes') };
     if (entry && entry !== 'new') {
       void update('/' + entry.id + '/correct', { ...evidence, revision: entry.revision }, 'Correction submitted for review.');
@@ -143,6 +149,7 @@ export function Performance() {
     {message && <Alert kind="success">{message}</Alert>}
     {facts?.practice && <Alert kind="info">Fictional practice workspace</Alert>}
     {!data && !error && <p role="status">Loading performance…</p>}
+
     {data && <>
       <section className="space-y-3"><h2 className="text-2xl font-semibold">Marketing activity</h2>
         {values(['created', 'submitted', 'approved', 'published'])}</section>
@@ -171,7 +178,7 @@ export function Performance() {
           <label>Source<select name="source" className={inputClass} defaultValue={entry === 'new' ? undefined : entry.source}>{KPI_SOURCES.map((key) => <option key={key} value={key}>{readable(key)}</option>)}</select></label>
           <label>Evidence owner<select name="evidenceOwner" className={inputClass} defaultValue={entry === 'new' ? undefined : entry.evidenceOwner}>{KPI_OWNERS.map((key) => <option key={key} value={key}>{readable(key)}</option>)}</select></label>
           <label>Coverage<select name="coverage" className={inputClass} defaultValue={entry === 'new' ? 'unknown' : entry.coverage}>{KPI_COVERAGE.map((key) => <option key={key} value={key}>{readable(key)}</option>)}</select></label>
-          <label className="sm:col-span-2">Coverage notes (aggregate only)<textarea name="notes" maxLength={300} className={inputClass} defaultValue={entry === 'new' ? '' : entry.notes} /></label>
+          <label className="sm:col-span-2">Coverage notes (no guest or employee details)<textarea name="notes" maxLength={300} className={inputClass} defaultValue={entry === 'new' ? '' : entry.notes} /></label>
           <div className="flex gap-2 sm:col-span-2"><button className={buttonClass} disabled={busy}>Submit for review</button>
             <button className={secondaryButtonClass} type="button" onClick={() => setEntry(undefined)}>Cancel</button></div>
         </form>}
@@ -182,7 +189,7 @@ export function Performance() {
           <p>{row.value === null ? 'Unknown' : row.value.toLocaleString() + ' ' + METRICS[row.metric][1]} · {readable(row.verification)}</p>
           <p className="text-sm text-studio-muted">{row.from} to {row.through} · {readable(row.channel)} / {readable(row.audience)} · {readable(row.coverage)} coverage · {readable(row.source)} · {readable(row.evidenceOwner)} · Collected {row.collectedOn} · Revision {row.revision}</p>
           {row.notes && <p className="text-sm">{row.notes}</p>}
-          {canEnter && <div className="mt-2 flex flex-wrap gap-2">
+          {canEnter && row.editable && <div className="mt-2 flex flex-wrap gap-2">
             <button className={secondaryButtonClass} onClick={() => setEntry(row)}>Correct</button>
             <button className={secondaryButtonClass} onClick={() => void openHistory(row)}>Revision history</button>
             {management && row.verification === 'pending' && (['verified', 'rejected'] as const).map((decision) =>
@@ -201,5 +208,6 @@ export function Performance() {
         </>}
       </div>
     </>}
+    {management && <AiCosts />}
   </div>;
 }

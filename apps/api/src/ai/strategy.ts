@@ -1,3 +1,4 @@
+import { MOCK_RESTAURANT_ID } from '../auth/authenticator.js';
 import type { Db } from '@the-pocket/db';
 import type { AuthContext } from '../types.js';
 
@@ -19,14 +20,16 @@ export async function strategyActivity(db: Db, actor: AuthContext) {
       SELECT v.channel, v.audience, left(v.angle, 180) AS angle, p.posted_at AS date
       FROM post_records p JOIN content_versions v ON v.id = p.content_version_id
         AND v.item_id = p.item_id AND v.restaurant_id = p.restaurant_id
-      WHERE p.restaurant_id = $1 AND p.posted_at BETWEEN now() - interval '60 days' AND now()
-      ORDER BY p.posted_at DESC, p.id DESC LIMIT 12`, [actor.restaurantId]),
+      JOIN content_items i ON i.id = p.item_id AND i.restaurant_id=p.restaurant_id
+      WHERE p.restaurant_id = $1 AND ($2::boolean OR (NOT i.is_demonstration AND i.title NOT ILIKE 'demo%')) AND p.posted_at BETWEEN now() - interval '60 days' AND now()
+      ORDER BY p.posted_at DESC, p.id DESC LIMIT 12`, [actor.restaurantId, actor.restaurantId === MOCK_RESTAURANT_ID]),
     db.query<Activity>(`
       SELECT v.channel, v.audience, left(v.angle, 180) AS angle, v.scheduled_for AS date
       FROM approval_requests a JOIN content_versions v ON v.id = a.content_version_id
         AND v.item_id = a.item_id AND v.restaurant_id = a.restaurant_id
       JOIN content_items i ON i.id = a.item_id AND i.restaurant_id = a.restaurant_id
       WHERE a.restaurant_id = $1 AND a.status = 'approved' AND i.archived_at IS NULL
+        AND ($2::boolean OR (NOT i.is_demonstration AND i.title NOT ILIKE 'demo%'))
         AND v.scheduled_for BETWEEN now() AND now() + interval '30 days'
         AND NOT EXISTS (SELECT 1 FROM post_records p WHERE p.item_id = a.item_id)
         AND NOT EXISTS (
@@ -37,7 +40,7 @@ export async function strategyActivity(db: Db, actor: AuthContext) {
               AND (k.expires_at IS NULL OR k.expires_at > now())
           )
         )
-      ORDER BY v.scheduled_for ASC, a.id ASC LIMIT 12`, [actor.restaurantId]),
+      ORDER BY v.scheduled_for ASC, a.id ASC LIMIT 12`, [actor.restaurantId, actor.restaurantId === MOCK_RESTAURANT_ID]),
   ]);
   const summarize = (rows: Activity[], windowDays: number) => ({
     windowDays, sampleLimit: 12, byAudienceInSample: countBy(rows, 'audience'), byChannelInSample: countBy(rows, 'channel'), entries: rows,

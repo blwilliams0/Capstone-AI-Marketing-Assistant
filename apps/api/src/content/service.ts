@@ -1,3 +1,4 @@
+import { MOCK_RESTAURANT_ID } from '../auth/authenticator.js';
 import type { Db } from '@the-pocket/db';
 import type {
   ActivityEntry,
@@ -401,10 +402,11 @@ export async function createPost(db: Db, actor: AuthContext, input: CreatePostIn
       if (ok.length !== ids.length) return 'invalid_sources' as const;
     }
     const title = (input.title || input.angle || input.caption.split('\n')[0] || 'Untitled post').slice(0, 120);
-    const [item] = await tx.query<{ id: string }>(`INSERT INTO content_items (restaurant_id, title, created_by) VALUES ($1, $2, $3) RETURNING id`, [
+    const [item] = await tx.query<{ id: string }>(`INSERT INTO content_items (restaurant_id, title, created_by, is_demonstration) VALUES ($1, $2, $3, $4) RETURNING id`, [
       actor.restaurantId,
       title,
       actor.userId,
+      actor.restaurantId === MOCK_RESTAURANT_ID || /^demo/i.test(title),
     ]);
     const [v] = await tx.query<{ id: string; digest: string }>(
       `INSERT INTO content_versions (item_id, restaurant_id, version, channel, audience, angle, caption, photo_plan, scheduled_for, knowledge_version_ids, origin, created_by)

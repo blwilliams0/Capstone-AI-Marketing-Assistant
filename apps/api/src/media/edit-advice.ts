@@ -89,7 +89,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       const validPreset = !preset || preset === parsed.data.currentRecipe.presetVersionId
         || visualStandards.some((item) => item.kind === 'preset' && item.versionId === preset);
       await recordUsage(deps.db, { restaurantId: actor.restaurantId, userId: actor.userId,
-        task: 'photo_review', provider: provider.name, model: result.model, usage: result.usage,
+        task: 'photo_review', feature: 'photo_edit_advice', provider: provider.name, model: result.model, usage: result.usage,
         outcome: result.refused ? 'refused' : checked.success && validPreset ? 'ok' : 'error' });
       if (result.refused || !checked.success || !validPreset) return res.status(422).json({ error: 'No valid editing recipe was returned.' });
       const simulated = provider.name === 'mock';

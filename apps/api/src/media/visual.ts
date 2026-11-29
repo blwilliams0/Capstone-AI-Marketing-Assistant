@@ -196,7 +196,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
         && (!validated.data.suggestedRecipe?.presetVersionId || standards.some((item) =>
           item.kind === 'preset' && item.versionId === validated.data.suggestedRecipe?.presetVersionId))
         && (!validated.data.suggestedRecipe || ids.length === 1 || Boolean(validated.data.recommendedSubject));
-      await recordUsage(db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'photo_review',
+      await recordUsage(db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'photo_review', feature: 'photo_review',
         provider: provider.name, model: result.model, usage: result.usage, outcome: result.refused ? 'refused' : valid ? 'ok' : 'error' });
       if (!validated.success || !valid || result.refused) return res.status(422).json({ error: 'The provider did not return a usable review.' });
       const { approvedKnowledgeKeys, ...reviewData } = validated.data;

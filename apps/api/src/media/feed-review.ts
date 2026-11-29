@@ -128,7 +128,7 @@ export function addFeedReviewRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       const valid = checked.success && (checked.data.findings ?? []).every((item) => order.some(({ position }) => position === item.position))
         && (!checked.data.plannedOrder || (checked.data.plannedOrder.length === planned.length
           && new Set(checked.data.plannedOrder).size === planned.length && checked.data.plannedOrder.every((item) => planned.includes(item))));
-      await recordUsage(deps.db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'photo_review',
+      await recordUsage(deps.db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'photo_review', feature: 'feed_review',
         provider: provider.name, model: output.model, usage: output.usage,
         outcome: output.refused ? 'refused' : valid ? 'ok' : 'error' });
       if (output.refused || !checked.success || !valid) return res.status(422).json({ error: 'No valid review was returned.' });

@@ -33,10 +33,10 @@ export async function activityReport(db: Db, restaurantId: string, window: Repor
       SELECT a.* FROM approval_requests a JOIN items i ON i.id = a.item_id
       WHERE a.restaurant_id = $1
     ), decisions AS (
-      SELECT a.id, a.item_id, a.requested_at, e.event, e.created_at
+      SELECT a.id, a.item_id, a.requested_at, e.event, a.decided_at
       FROM approval_events e JOIN requested a ON a.id = e.approval_id CROSS JOIN bounds b
       WHERE e.restaurant_id = $1 AND e.event IN ('approved','self_approved','rejected','changes_requested')
-        AND e.created_at >= b.start_at AND e.created_at < b.end_at AND e.created_at >= a.requested_at
+        AND a.decided_at >= b.start_at AND a.decided_at < b.end_at AND a.decided_at >= a.requested_at
     ), publications AS (
       SELECT v.channel, v.audience
       FROM post_records p JOIN items i ON i.id = p.item_id
@@ -62,7 +62,7 @@ export async function activityReport(db: Db, restaurantId: string, window: Repor
         )) AS pending,
       (SELECT count(*)::int FROM publications) AS published,
       (SELECT count(DISTINCT id)::int FROM decisions) AS "decidedRequests",
-      (SELECT (avg(extract(epoch FROM (created_at - requested_at))) / 3600)::float8 FROM decisions) AS "averageDecisionHours",
+      (SELECT (avg(extract(epoch FROM (decided_at - requested_at))) / 3600)::float8 FROM decisions) AS "averageDecisionHours",
       (SELECT coalesce(jsonb_agg(to_jsonb(breakdown) ORDER BY channel, audience), '[]'::jsonb) FROM breakdown) AS distribution
     FROM bounds b`, [restaurantId, window.from, window.through, practice]);
   return { window, timezone: 'America/Los_Angeles', practice, definitions: activityDefinitions, ...rows[0]! };
