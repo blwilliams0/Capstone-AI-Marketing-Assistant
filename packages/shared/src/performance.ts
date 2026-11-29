@@ -32,7 +32,7 @@ const evidence = z.object({
   source: z.enum(KPI_SOURCES),
   evidenceOwner: z.enum(KPI_OWNERS),
   coverage: z.enum(KPI_COVERAGE),
-  notes: z.string().trim().max(300).regex(/^[^@\p{Cc}]*$/u).refine((value) => !/\d[\d(). +\-]{7,}\d/.test(value)).default(''),
+  notes: z.string().trim().max(300).regex(/^[^@\p{Cc}]*$/u).refine((value) => !/\d[\d(). +-]{7,}\d/.test(value)).default(''),
 });
 const identity = z.object({
   metric: z.enum(Object.keys(METRICS) as (keyof typeof METRICS)[]),

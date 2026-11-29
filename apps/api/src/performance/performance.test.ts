@@ -1,8 +1,14 @@
 import request from 'supertest';
 import { createMockAiProvider, type AnswerRequest } from '../ai/provider.js';
+import { recentPacificWindow } from './context.js';
 import { csvCell } from './exports.js';
 import { expect, it } from 'vitest';
 import { createHarness } from '../testing/harness.js';
+
+it('selects 30 Pacific calendar dates near midnight on either side of a DST change', () => {
+  expect(recentPacificWindow(new Date('2026-03-09T07:30:00Z'))).toEqual({ from: '2026-02-08', through: '2026-03-09' });
+  expect(recentPacificWindow(new Date('2026-11-02T07:30:00Z'))).toEqual({ from: '2026-10-03', through: '2026-11-01' });
+});
 
 it('reports complete Pacific-day activity and preserves private revisioned zero and unknown measurements', async () => {
   const h = await createHarness();

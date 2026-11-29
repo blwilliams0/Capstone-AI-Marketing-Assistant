@@ -7,21 +7,19 @@ import { measurements } from './measurements.js';
 
 const sensitive = Object.entries(METRICS).filter(([, definition]) => definition[1] !== 'count').map(([metric]) => metric);
 
-export function pacificDate(date = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' })
-    .formatToParts(date).filter(({ type }) => type !== 'literal').reduce<Record<string, string>>((parts, part) => ({
-      ...parts, [part.type]: part.value,
-    }), {});
+export function recentPacificWindow(now = new Date()): ReportingWindow {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value;
+  const through = `${get('year')}-${get('month')}-${get('day')}`;
+  const from = new Date(Date.parse(through) - 29 * 86_400_000).toISOString().slice(0, 10);
+  return { from, through };
 }
 
 export async function performanceContext(db: Db, actor: AuthContext, requested?: ReportingWindow) {
   if (!actor.capabilities.includes('analytics.view')) return null;
-  const now = new Date();
-  const date = (value: Date) => {
-    const { year, month, day } = pacificDate(value);
-    return `${year}-${month}-${day}`;
-  };
-  const window = requested ?? { from: date(new Date(now.getTime() - 29 * 86_400_000)), through: date(now) };
+  const window = requested ?? recentPacificWindow();
   if (!reportingWindow.safeParse(window).success) return null;
   const [report, fetched] = await Promise.all([
     activityReport(db, actor.restaurantId, window, actor.restaurantId === MOCK_RESTAURANT_ID),
