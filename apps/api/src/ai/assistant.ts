@@ -30,7 +30,7 @@ export interface AiDeps {
 }
 
 export class AiUnavailableError extends Error {
-  constructor(public readonly reason: 'disabled' | 'budget' | 'provider_error') {
+  constructor(public readonly reason: 'disabled' | 'budget' | 'busy' | 'provider_error') {
     super(reason);
   }
 }
@@ -55,7 +55,30 @@ export async function guard(deps: AiDeps, actor: AuthContext, task: AiTask): Pro
   return deps.ai;
 }
 
+const inFlightByApp = new WeakMap<AiDeps, Map<string, number>>();
+
 export async function callProvider<T>(deps: AiDeps, actor: AuthContext, task: AiTask, ai: AiProvider, fn: () => Promise<T>): Promise<T> {
+  let active = inFlightByApp.get(deps);
+  if (!active) {
+    active = new Map();
+    inFlightByApp.set(deps, active);
+  }
+  const tenant = actor.restaurantId;
+  const staff = `${tenant}/${actor.userId}`;
+  if ((active.get(tenant) ?? 0) >= 8 || (active.get(staff) ?? 0) >= 2) throw new AiUnavailableError('busy');
+  for (const key of [tenant, staff]) active.set(key, (active.get(key) ?? 0) + 1);
+  try {
+    return await runProvider(deps, actor, task, ai, fn);
+  } finally {
+    for (const key of [tenant, staff]) {
+      const pending = active.get(key)! - 1;
+      if (pending) active.set(key, pending);
+      else active.delete(key);
+    }
+  }
+}
+
+async function runProvider<T>(deps: AiDeps, actor: AuthContext, task: AiTask, ai: AiProvider, fn: () => Promise<T>): Promise<T> {
   const limit = deps.evaluationMaxCalls;
   if (limit !== undefined && ai.name === 'anthropic') {
     const reserved = await deps.db.transaction(async (tx) => {

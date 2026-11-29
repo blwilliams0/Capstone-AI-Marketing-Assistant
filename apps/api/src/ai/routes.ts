@@ -13,6 +13,7 @@ const convParam = z.object({ conversationId: z.string().uuid() });
 const UNAVAILABLE: Record<AiUnavailableError['reason'], [number, string]> = {
   disabled: [503, 'The marketing assistant is not set up yet. An administrator needs to add the AI service key.'],
   budget: [503, "This month's AI budget has been reached. An administrator can raise it, or it resets next month."],
+  busy: [429, 'Too many AI requests are in progress. Wait for a response and try again.'],
   provider_error: [502, 'The assistant is not responding right now. Please try again in a minute.'],
 };
 

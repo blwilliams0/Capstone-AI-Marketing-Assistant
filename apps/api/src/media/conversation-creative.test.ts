@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { expect, it } from 'vitest';
 import { createMockAiProvider, type AnswerRequest, type StructuredRequest } from '../ai/provider.js';
+import { callProvider } from '../ai/assistant.js';
 import { createHarness } from '../testing/harness.js';
 
 it('retains selective older context and links ordered photo evidence, recommendations and exact derivatives', async () => {
@@ -91,7 +92,7 @@ it('retains selective older context and links ordered photo evidence, recommenda
   } finally { await h.db.close(); }
 });
 
-it('keeps paid photo review and edit advice disabled unless explicitly enabled', async () => {
+it('enforces live photo gates and releases provider capacity when calls finish', async () => {
   const mock = createMockAiProvider();
   const h = await createHarness({ ai: { ...mock, name: 'anthropic', structured() {
     throw new Error('The photo gate must run before invoking the provider.');
@@ -107,5 +108,19 @@ it('keeps paid photo review and edit advice disabled unless explicitly enabled',
       assetId: photo, request: 'Can we retain the candlelight?', privacyConfirmed: true,
       currentRecipe: { exposure: 0, warmth: 0, contrast: 0, saturation: 0, highlights: 0, shadows: 0, sharpness: 0, crop: 'original' },
     }).expect(503);
+    const context = { userId: actor.userId, restaurantId: 'fixture', email: '', name: '', membershipId: '',
+      role: 'contributor' as const, capabilities: [] };
+    const deps = { db: h.db, ai: mock, budgetUsd: 1 };
+    const held = Promise.withResolvers<void>();
+    const first = callProvider(deps, context, 'photo_review', mock, () => held.promise);
+    const second = callProvider(deps, context, 'answer', mock, () => held.promise);
+    try {
+      await expect(callProvider(deps, context, 'photo_review', mock, async () => 'unexpected')).rejects.toMatchObject({ reason: 'busy' });
+      await expect(callProvider(deps, { ...context, userId: 'second staff' }, 'photo_review', mock, async () => 'ok')).resolves.toBe('ok');
+    } finally {
+      held.resolve();
+      await Promise.all([first, second]);
+    }
+    await expect(callProvider(deps, context, 'photo_review', mock, async () => 'ok')).resolves.toBe('ok');
   } finally { await h.db.close(); }
 });

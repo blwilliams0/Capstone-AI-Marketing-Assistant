@@ -35,10 +35,10 @@ const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
 export function usePhotoAdviceAvailable() {
   const { apiFetch, me } = useAuth();
-  const [available, setAvailable] = useState(__MOCK_AUTH__);
+  const [available, setAvailable] = useState(false);
   const canAsk = me?.capabilities.includes('assistant.use');
   useEffect(() => {
-    if (!canAsk || __MOCK_AUTH__) return;
+    if (!canAsk) return;
     const control = new AbortController();
     void apiFetch('/api/assistant/status', { signal: control.signal }).then(async (response) => {
       if (!response.ok) return;
