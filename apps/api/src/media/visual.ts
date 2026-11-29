@@ -215,6 +215,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
       return res.json({ ...saved, review: validated.data, simulated });
     } catch (error) {
       if (!(error instanceof AiUnavailableError)) throw error;
+      if (error.reason === 'busy') return res.status(429).json({ error: 'Too many AI requests are in progress. Try again shortly.' });
       return res.status(503).json({ error: 'Photo review is unavailable or its budget limit was reached.' });
     }
   });

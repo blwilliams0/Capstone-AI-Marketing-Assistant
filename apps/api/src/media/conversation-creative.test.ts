@@ -111,14 +111,15 @@ it('enforces live photo gates and releases provider capacity when calls finish',
     const context = { userId: actor.userId, restaurantId: 'fixture', email: '', name: '', membershipId: '',
       role: 'contributor' as const, capabilities: [] };
     const deps = { db: h.db, ai: mock, budgetUsd: 1 };
-    const held = Promise.withResolvers<void>();
-    const first = callProvider(deps, context, 'photo_review', mock, () => held.promise);
-    const second = callProvider(deps, context, 'answer', mock, () => held.promise);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const first = callProvider(deps, context, 'photo_review', mock, () => held);
+    const second = callProvider(deps, context, 'answer', mock, () => held);
     try {
       await expect(callProvider(deps, context, 'photo_review', mock, async () => 'unexpected')).rejects.toMatchObject({ reason: 'busy' });
       await expect(callProvider(deps, { ...context, userId: 'second staff' }, 'photo_review', mock, async () => 'ok')).resolves.toBe('ok');
     } finally {
-      held.resolve();
+      release();
       await Promise.all([first, second]);
     }
     await expect(callProvider(deps, context, 'photo_review', mock, async () => 'ok')).resolves.toBe('ok');

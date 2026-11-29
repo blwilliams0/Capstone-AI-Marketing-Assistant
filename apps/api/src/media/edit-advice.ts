@@ -99,6 +99,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       return res.json({ ...checked.data, simulated, eventId });
     } catch (error) {
       if (!(error instanceof AiUnavailableError)) throw error;
+      if (error.reason === 'busy') return res.status(429).json({ error: 'Too many AI requests are in progress. Try again shortly.' });
       return res.status(503).json({ error: 'Photo editing advice is unavailable or its budget limit was reached.' });
     }
   });

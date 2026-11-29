@@ -92,6 +92,7 @@ export function addFeedReviewRoute(router: PolicyRouter, deps: AiDeps, limit: Re
         layoutRevision: layout?.revision ?? null, photos, result: checked.data } });
     } catch (error) {
       if (!(error instanceof AiUnavailableError)) throw error;
+      if (error.reason === 'busy') return res.status(429).json({ error: 'Too many AI requests are in progress. Try again shortly.' });
       return res.status(503).json({ error: 'Feed review is unavailable or its budget limit was reached.' });
     }
   });

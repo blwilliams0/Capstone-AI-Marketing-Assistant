@@ -33,6 +33,7 @@ const fail = (res: Response, status: number, error: string, reason: string) => r
 const AI_UNAVAILABLE: Record<AiUnavailableError['reason'], [number, string]> = {
   disabled: [503, 'The AI assistant is not set up. You can still record answers and draft rules by hand.'],
   budget: [503, "This month's AI budget has been reached. Answers are still saved."],
+  busy: [429, 'Too many AI requests are in progress. Wait for a response and try again.'],
   provider_error: [502, 'The AI is not responding right now. Your answers are saved; please try again in a minute.'],
 };
 
