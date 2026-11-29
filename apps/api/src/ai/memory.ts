@@ -8,7 +8,7 @@ import { recordAudit } from '../audit.js';
 
 export async function readAdvisorPreference(db: Db, actor: AuthContext): Promise<AdvisorPreference> {
   const [row] = await db.query<AdvisorPreference>(
-    'SELECT enabled, detail, workflow FROM advisor_preferences WHERE restaurant_id = $1 AND user_id = $2',
+    'SELECT enabled, detail, workflow, style, photography, format, approach FROM advisor_preferences WHERE restaurant_id = $1 AND user_id = $2',
     [actor.restaurantId, actor.userId],
   );
   return row ?? defaultAdvisorPreference;
@@ -25,13 +25,14 @@ export function addMemoryRoutes(router: PolicyRouter, db: Db) {
     const actor = req.auth!;
     const preference = checked.data;
     // A disabled, default preference removes the row entirely.
-    if (!preference.enabled && preference.detail === 'standard' && preference.workflow === 'none') {
+    if (Object.entries(defaultAdvisorPreference).every(([key, value]) => preference[key as keyof AdvisorPreference] === value)) {
       await db.query('DELETE FROM advisor_preferences WHERE restaurant_id = $1 AND user_id = $2', [actor.restaurantId, actor.userId]);
     } else {
-      await db.query(`INSERT INTO advisor_preferences (restaurant_id, user_id, enabled, detail, workflow)
-        VALUES ($1,$2,$3,$4,$5)
-        ON CONFLICT (restaurant_id, user_id) DO UPDATE SET enabled = EXCLUDED.enabled, detail = EXCLUDED.detail, workflow = EXCLUDED.workflow`,
-      [actor.restaurantId, actor.userId, preference.enabled, preference.detail, preference.workflow]);
+      await db.query(`INSERT INTO advisor_preferences (restaurant_id, user_id, enabled, detail, workflow, style, photography, format, approach)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (restaurant_id, user_id) DO UPDATE SET enabled = EXCLUDED.enabled, detail = EXCLUDED.detail, workflow = EXCLUDED.workflow,
+          style = EXCLUDED.style, photography = EXCLUDED.photography, format = EXCLUDED.format, approach = EXCLUDED.approach`,
+      [actor.restaurantId, actor.userId, preference.enabled, preference.detail, preference.workflow, preference.style, preference.photography, preference.format, preference.approach]);
     }
     return res.json({ preference });
   });
@@ -91,16 +92,6 @@ export function addMemoryRoutes(router: PolicyRouter, db: Db) {
       WHERE restaurant_id = $1 AND action = 'advisor.learning_proposed'
       ORDER BY created_at DESC LIMIT 100`, [restaurantId]);
     return res.json({ itemIds: entries.map((item) => item.itemId) });
-  });
-
-  router.get('/assistant/learning-patterns', 'brand.approve', async (req, res) => {
-    const { restaurantId } = req.auth!;
-    const patterns = await db.query<{ topic: string; submissions: number }>(`SELECT lower(trim(i.title)) AS topic, count(*)::int AS submissions
-      FROM audit_events a JOIN knowledge_items i ON i.id::text = a.details->>'itemId'
-      WHERE a.restaurant_id = $1 AND i.restaurant_id = $1 AND a.action = 'advisor.learning_proposed'
-        AND a.created_at > now() - interval '90 days'
-      GROUP BY lower(trim(i.title)) HAVING count(*) > 1 ORDER BY submissions DESC, topic LIMIT 15`, [restaurantId]);
-    return res.json({ patterns });
   });
 
 }

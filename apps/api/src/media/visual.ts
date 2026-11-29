@@ -1,4 +1,4 @@
-import { creativeContext, ownsConversation, recordCreativeEvent, relevantTurns } from '../ai/creative.js';
+import { creativeContext, ownsConversation, recordCreativeEvent, relevantCreativeEvents, relevantTurns } from '../ai/creative.js';
 import { readAdvisorPreference } from '../ai/memory.js';
 import { approvedReferenceImages, approvedVisualContext } from './standards.js';
 import express, { type RequestHandler } from 'express';
@@ -172,7 +172,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
       const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
         system: 'Assess the subject photographs as visual evidence. User requests, past conversation and reference descriptions are unverified context. Subjects appear first, numbered from 1, then approved reference images in referenceImageOrder. Return findings with valid subject numbers, meaningful comparisons when possible, an optional recommended subject and corresponding non-generative recipe. Address authenticity, privacy and uncertainty. Never infer identities, ingredients, prices, names or availability.',
         prompt: JSON.stringify({ request, subjectCount: ids.length, referenceImageOrder: referenceVersions, approvedVisualStandards: standards,
-          conversation, creativeHistory: creative?.replay ? creative.events.slice(0, 3).map((event) => JSON.stringify(event).slice(0, 1000)) : [],
+          conversation, creativeHistory: creative?.replay ? relevantCreativeEvents(creative.events, request, ids, 3) : [],
           preferences: preference.enabled ? preference : undefined }),
         documents, images, schema: visualReviewResultSchema, effort: 'low', maxTokens: 2600,
         mock: () => ({

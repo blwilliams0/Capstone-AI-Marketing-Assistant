@@ -125,7 +125,7 @@ Routes are added only through `PolicyRouter` in `apps/api/src/policy.ts`, which 
 | `POST /api/visual/standards` | Proposes or revises a versioned visual reference or preset. Approval uses the existing exact-version knowledge decision endpoint. |
 | `POST /api/visual/edit-advice` | Produces a bounded simulated recipe from a selected accessible asset, the current recipe, and instructions. Requires image-use confirmation and mock mode. |
 | `POST /api/visual/review` and `GET /api/visual/reviews?assetId=UUID` | Runs a simulated review and stores its exact asset IDs and structured result. History is scoped to the person who ran the review. |
-| `GET /api/assistant/preferences` and `POST /api/assistant/preferences` | Reads or sets the current account’s opt-in response detail and workflow preferences. Disabling memory removes the active preference record. |
+| `GET /api/assistant/preferences` and `POST /api/assistant/preferences` | Reads or sets the current account’s opt-in working preferences for detail, workflow, communication style, photography, format and marketing approach. Disable to stop using saved preferences, or clear to delete the stored record. |
 | `POST /api/assistant/feedback` | Records private feedback against an owned conversation or photo review. It has no effect on approvals or future context. |
 
 Migrations 012–014 add tenant-scoped collections and memberships, versioned visual metadata, and private review, preference, and feedback records. A saved derivative retains its recipe and immediate source. Visual context includes bounded approved metadata. References also require current image access.
@@ -152,7 +152,7 @@ Edit advice accepts up to three optional prior editing instructions, each at mos
 | `POST /api/visual/standards/:id/image-permission` | Allows the image owner to record or revoke permission for an exact reference version. Live inclusion also requires an active approved on-brand version, team sharing and enabled subject and reference settings. |
 | `GET /api/visual/feed-reviews` | Lists the caller's recent evaluations, restricted to snapshots whose photos the caller can still access. |
 | `POST /api/visual/feed-review` | Persists exact ordered library asset IDs, optional saved layout revision, approved visual versions, provider and validated output. The server verifies the claimed layout revision and order. Simulated only. |
-| `GET /api/assistant/learning-patterns` | Management only. Returns repeated normalized titles among explicitly shared proposals in the last 90 days. |
+| `POST /api/assistant/learning-patterns` | Management only. With , analyzes up to 16 eligible explicitly shared proposals from the last 90 days. Returns suggested groupings and supporting version IDs without changing knowledge. |
 | `GET /api/instagram/practice` | Reads the tenant's fictional account status and latest successful published-media metadata. Available with practice auth. |
 | `POST /api/instagram/practice` | Requires connection management permission. Connects, refreshes, simulates errors or disconnects the fictional account. Failed syncs preserve the last successful batch. |
 

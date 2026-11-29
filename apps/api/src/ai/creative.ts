@@ -54,6 +54,18 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
 
 const terms = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
 
+export function relevantCreativeEvents(events: Awaited<ReturnType<typeof creativeContext>>['events'],
+  question: string, assetIds: string[] = [], limit = 5) {
+  const query = terms(question);
+  return events.map((event, index) => {
+    const excerpt = JSON.stringify(event).slice(0, 1200);
+    const overlap = [...terms(excerpt)].filter((word) => query.has(word)).length;
+    const sameAsset = event.assetIds.some((id) => assetIds.includes(id));
+    return { excerpt, index, score: overlap + (sameAsset ? 10 : 0) };
+  }).sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit).sort((a, b) => b.index - a.index).map(({ excerpt }) => excerpt);
+}
+
 export async function relevantTurns(db: Db, id: string, question: string) {
   const messages = await db.query<{ role: string; content: string }>(
     'SELECT role, content FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT 60', [id]);

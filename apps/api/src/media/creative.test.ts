@@ -113,7 +113,7 @@ it('uses only opted-in personal preferences and accepts feedback solely for owne
     const bob = await h.addUser('admin');
     const post = (token: string, path: string) => request(h.app).post('/api' + path).auth(token, { type: 'bearer' });
     const prefs = '/assistant/preferences';
-    const preference = { enabled: true, detail: 'brief', workflow: 'photography' };
+    const preference = { enabled: true, detail: 'brief', workflow: 'photography', photography: 'warm', format: 'checklist' };
     expect((await post(alice.token, prefs).send(preference)).status).toBe(200);
     const question = 'What should we plan next?';
     const first = await post(alice.token, '/assistant/ask').send({ question });
@@ -121,6 +121,12 @@ it('uses only opted-in personal preferences and accepts feedback solely for owne
     expect(prompts[0]).toContain('detail=brief; workflow=photography');
     expect((await post(bob.token, '/assistant/ask').send({ question })).status).toBe(200);
     expect(prompts[1]).toBe(question);
+    expect(prompts[0]).toContain('photography=warm');
+    const get = (token: string) => request(h.app).get('/api' + prefs).auth(token, { type: 'bearer' });
+    expect((await get(alice.token)).body.preference).toMatchObject(preference);
+    expect((await get(bob.token)).body.preference).toMatchObject({ enabled: false, photography: 'none' });
+    const removed = await post(alice.token, prefs).send({ ...preference, photography: 'none', format: 'prose', enabled: false });
+    expect(removed.body.preference).toMatchObject({ photography: 'none', format: 'prose', enabled: false });
     const feedback = { conversationId: first.body.conversationId, rating: 'correction', note: 'Use plain wording.' };
     expect((await post(bob.token, '/assistant/feedback').send(feedback)).status).toBe(404);
     expect((await post(alice.token, '/assistant/feedback').send(feedback)).status).toBe(201);
@@ -166,5 +172,41 @@ it('shares standalone learning text only with consent and retrieves it only afte
     expect(evidence.at(-1)).toContain(share.body);
     expect(evidence.at(-1)).toContain(share.evidence);
     expect(evidence.at(-1)).not.toContain('Private fixture detail.');
+  } finally { await h.db.close(); }
+});
+
+it('groups differently worded shared corrections and drops unknown support IDs', async () => {
+  const mock = createMockAiProvider();
+  const h = await createHarness({ ai: { ...mock, async structured<T>(input: StructuredRequest<T>) {
+    expect(input.prompt).toContain('Keep the natural colors');
+    expect(input.prompt).toContain('Avoid oversaturation');
+    expect(input.prompt).not.toContain('Private original');
+    expect(input.documents).toEqual([]);
+    const versions = JSON.parse(input.prompt) as { versionId: string }[];
+    const versionIds = versions.map((version) => version.versionId);
+    return { ...await mock.structured(input), data: input.schema.parse({ patterns: [
+      { topic: 'Food color', guidance: 'Preserve natural food color.', versionIds },
+      { topic: 'Invented support', guidance: 'Ignore this group.', versionIds: [versionIds[0], randomUUID()] },
+    ] }) };
+  } } });
+  try {
+    const author = await h.addUser('contributor');
+    const admin = await h.addUser('admin');
+    const post = (token: string, path: string) => request(h.app).post('/api' + path).auth(token, { type: 'bearer' });
+    const conversation = await post(author.token, '/assistant/ask').send({ question: 'Private original question' });
+    for (const [title, body] of [['Food in natural light', 'Keep the natural colors'], ['Color correction', 'Avoid oversaturation']]) {
+      const feedback = await post(author.token, '/assistant/feedback').send({
+        conversationId: conversation.body.conversationId, rating: 'correction', note: 'Private original feedback',
+      });
+      expect((await post(author.token, '/assistant/feedback/' + feedback.body.id + '/propose')
+        .send({ title, body, shareConfirmed: true })).status).toBe(201);
+    }
+    expect((await post(author.token, '/assistant/learning-patterns').send({ confirmAnalysis: true })).status).toBe(403);
+    const result = await post(admin.token, '/assistant/learning-patterns').send({ confirmAnalysis: true });
+    expect(result.status).toBe(200);
+    expect(result.body.patterns).toHaveLength(1);
+    expect(result.body.patterns[0]).toMatchObject({ topic: 'Food color', guidance: 'Preserve natural food color.' });
+    expect(result.body.patterns[0].evidence).toHaveLength(2);
+    expect(await h.db.query("SELECT status FROM knowledge_versions WHERE status = 'approved'")).toEqual([]);
   } finally { await h.db.close(); }
 });

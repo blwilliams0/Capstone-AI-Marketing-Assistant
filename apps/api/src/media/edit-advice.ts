@@ -1,4 +1,4 @@
-import { creativeContext, ownsConversation, recordCreativeEvent, relevantTurns } from '../ai/creative.js';
+import { creativeContext, ownsConversation, recordCreativeEvent, relevantCreativeEvents, relevantTurns } from '../ai/creative.js';
 import sharp from 'sharp';
 import { practicePhotoPresets, visualEditRequestSchema, visualEditResultSchema, type VisualEditResult } from '@the-pocket/shared';
 import type { RequestHandler } from 'express';
@@ -81,7 +81,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
         system: SYSTEM, documents, images: [{ mediaType: 'image/jpeg', bytes }, ...referenceImages],
         prompt: JSON.stringify({ request: parsed.data.request, currentRecipe: parsed.data.currentRecipe, previousRequests: !conversationId || creative?.replay ? parsed.data.previousRequests ?? [] : [], conversation,
-          creativeHistory: creative?.replay ? creative.events.slice(0, 3).map((event) => JSON.stringify(event).slice(0, 1000)) : [], preferences: preference.enabled ? preference : undefined, approvedVisualStandards: visualStandards, referenceImageOrder: references.map((item) => item.versionId) }),
+          creativeHistory: creative?.replay ? relevantCreativeEvents(creative.events, parsed.data.request, [parsed.data.assetId], 3) : [], preferences: preference.enabled ? preference : undefined, approvedVisualStandards: visualStandards, referenceImageOrder: references.map((item) => item.versionId) }),
         schema: visualEditResultSchema, effort: 'low', maxTokens: 2000, mock: () => mockEditAdvice(parsed.data, visualStandards),
       }));
       const checked = visualEditResultSchema.safeParse(result.data);

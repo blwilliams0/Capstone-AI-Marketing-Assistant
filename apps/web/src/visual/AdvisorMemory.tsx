@@ -36,7 +36,7 @@ export function AdvisorPreferences() {
 
   return <details className="rounded-lg border border-studio-linen bg-studio-pearl p-3">
     <summary className="cursor-pointer font-semibold">Personal working preferences</summary>
-    <p className="mt-2 text-sm text-studio-muted">These settings affect your Advisor replies. Restaurant standards remain under management approval.</p>
+    <p className="mt-2 text-sm text-studio-muted">Your selections are private and can shape Advisor replies, photo guidance, and feed reviews when relevant. Choose No preference to remove an individual setting. Approved restaurant standards take priority.</p>
     {error && <Alert kind="error">{error}</Alert>}
     {message && <Alert kind="success">{message}</Alert>}
     {preference && <form className="mt-2 space-y-2" onSubmit={(event) => { event.preventDefault(); void save(preference); }}>
@@ -50,12 +50,29 @@ export function AdvisorPreferences() {
         onChange={(event) => setPreference({ ...preference, workflow: event.target.value as AdvisorPreference['workflow'] })}>
         <option value="none">No preference</option><option value="brainstorm">Brainstorming</option><option value="writing">Writing</option><option value="photography">Photography</option>
       </select></label>
+      <PreferenceSelect label="Communication style" value={preference.style} options={{ none: 'None', direct: 'Direct', collaborative: 'Collaborative' }}
+        change={(style) => setPreference({ ...preference, style })} />
+      <PreferenceSelect label="Photography tendency" value={preference.photography} options={{ none: 'None', natural: 'Natural color', warm: 'Warm atmosphere', neutral: 'Neutral tones' }}
+        change={(photography) => setPreference({ ...preference, photography })} />
+      <PreferenceSelect label="Response format" value={preference.format} options={{ none: 'None', bullets: 'Bullets', prose: 'Prose', checklist: 'Checklist' }}
+        change={(format) => setPreference({ ...preference, format })} />
+      <PreferenceSelect label="Marketing approach" value={preference.approach} options={{ none: 'None', storytelling: 'Storytelling', local_retention: 'Local guest retention', visitor_discovery: 'Visitor discovery' }}
+        change={(approach) => setPreference({ ...preference, approach })} />
       <div className="flex flex-wrap gap-2">
         <button className={buttonClass} disabled={busy}>Save preferences</button>
         <button className={secondaryButtonClass} type="button" disabled={busy} onClick={() => void save(defaultAdvisorPreference)}>Clear preferences</button>
       </div>
     </form>}
   </details>;
+}
+
+function PreferenceSelect<T extends string>({ label, value, options, change }: {
+  label: string; value: T; options: Record<T, string>; change: (value: T) => void;
+}) {
+  return <label className="block text-sm">{label}<select className={inputClass} value={value}
+    onChange={(event) => change(event.target.value as T)}>
+    {(Object.keys(options) as T[]).map((key) => <option key={key} value={key}>{key === 'none' ? 'No preference' : options[key]}</option>)}
+  </select></label>;
 }
 
 export function AdvisorFeedback({ conversationId, reviewId }: { conversationId?: string; reviewId?: string }) {

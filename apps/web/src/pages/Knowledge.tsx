@@ -12,6 +12,12 @@ import { readError, useAuth } from '../auth';
 import { toLocalInput } from './PostDetail';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 
+interface LearningPattern {
+  topic: string;
+  guidance: string;
+  evidence: { versionId: string; title: string; guidance: string; evidence: string | null }[];
+}
+
 interface BrandCore {
   entries: { itemId: string; title: string }[];
   words: number;
@@ -37,7 +43,10 @@ export function Knowledge() {
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [learningIds, setLearningIds] = useState<string[]>([]);
-  const [learningPatterns, setLearningPatterns] = useState<{ topic: string; submissions: number }[]>([]);
+  const [learningPatterns, setLearningPatterns] = useState<LearningPattern[]>([]);
+  const [learningStatus, setLearningStatus] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [prefill, setPrefill] = useState<{ title: string; body: string }>();
   const [onlyLearnings, setOnlyLearnings] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -50,8 +59,7 @@ export function Knowledge() {
     else setError(await readError(a));
     if (b.ok) setCore((await b.json()) as BrandCore);
     if (canApprove) {
-      const [learning, patterns] = await Promise.all([apiFetch('/api/assistant/learnings'), apiFetch('/api/assistant/learning-patterns')]);
-      if (patterns.ok) setLearningPatterns((await patterns.json()).patterns);
+      const learning = await apiFetch('/api/assistant/learnings');
       if (learning.ok) setLearningIds(((await learning.json()) as { itemIds: string[] }).itemIds);
       else setError(await readError(learning));
     }
@@ -74,6 +82,23 @@ export function Knowledge() {
     return false;
   };
 
+  async function analyzeLearnings() {
+    setAnalyzing(true);
+    setLearningPatterns([]);
+    setLearningStatus('');
+    setError(null);
+    try {
+      const response = await apiFetch('/api/assistant/learning-patterns', { method: 'POST', body: { confirmAnalysis: true } });
+      if (!response.ok) throw new Error(await readError(response));
+      const result = await response.json() as { patterns: LearningPattern[]; provider?: string; eligible: number };
+      setLearningPatterns(result.patterns);
+      if (result.provider === 'mock') setLearningStatus('Practice mode does not infer semantic groups.');
+      else if (!result.patterns.length) setLearningStatus('No recurring guidance found among the eligible submissions.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not analyze submissions.');
+    } finally { setAnalyzing(false); }
+  }
+
   const query = search.trim().toLowerCase();
   const shown = (items ?? []).filter((item) =>
     item.kind === kind && (!onlyLearnings || learningIds.includes(item.id)) && (!query || item.title.toLowerCase().includes(query) || item.current?.body.toLowerCase().includes(query)),
@@ -90,7 +115,7 @@ export function Knowledge() {
           </p>
         </div>
         {canPropose && (
-          <button className={buttonClass} onClick={() => setAdding(!adding)}>
+          <button className={buttonClass} onClick={() => { setPrefill(undefined); setAdding(!adding); }}>
             {adding ? 'Close' : 'New proposal'}
           </button>
         )}
@@ -110,13 +135,35 @@ export function Knowledge() {
         {onlyLearnings ? 'Show all brand rules' : 'Review staff learning proposals'}
       </button>}
 
-      {onlyLearnings && <Card title="Repeated staff proposals">
-        <p className="text-sm text-studio-muted">Counts explicitly shared proposals with the same title in the last 90 days.</p>
-        {learningPatterns.length ? <ul className="mt-2 list-disc pl-5 text-sm">{learningPatterns.map((entry) =>
-          <li key={entry.topic}>{entry.topic} · {entry.submissions} submissions</li>)}</ul> : <p className="mt-2 text-sm">No repeated titles yet.</p>}
+      {onlyLearnings && <Card title="Recurring staff guidance">
+        <p className="mb-2 text-sm text-studio-muted">Analyze explicitly shared, recent proposals for related corrections. Review the evidence before proposing consolidated guidance.</p>
+        <button className={secondaryButtonClass} disabled={analyzing} onClick={() => void analyzeLearnings()}>
+          {analyzing ? 'Analyzing…' : 'Analyze shared proposals'}
+        </button>
+        {learningStatus && <p className="mt-2 text-sm" role="status">{learningStatus}</p>}
+        {learningPatterns.map((entry, index) => <section className="mt-4 space-y-2 border-t border-studio-linen pt-3" key={index}>
+          <h3 className="font-semibold">{entry.topic}</h3>
+          <p className="text-sm">{entry.guidance}</p>
+          <details className="text-sm">
+            <summary>Supporting proposals</summary>
+            <ul className="list-disc space-y-2 pl-5">
+              {entry.evidence.map((item) => <li key={item.versionId}>
+                <strong>{item.title}</strong> · {item.guidance}
+                {item.evidence && <p>{item.evidence}</p>}
+                <p className="break-all text-studio-muted">Version {item.versionId}</p>
+              </li>)}
+            </ul>
+          </details>
+          {canPropose && <button className={secondaryButtonClass} onClick={() => {
+            setPrefill({ title: entry.topic, body: entry.guidance });
+            setAdding(true);
+          }}>Edit as proposal</button>}
+        </section>)}
       </Card>}
       {adding && (
         <AddForm
+          key={prefill?.title ?? "blank"}
+          prefill={prefill}
           initialKind={kind}
           onSubmit={async (body) => {
             if (await act('/api/knowledge', body, 'Saved as a proposal. An administrator needs to approve it before the assistant uses it.')) setAdding(false);
@@ -154,10 +201,10 @@ export function Knowledge() {
   );
 }
 
-function AddForm({ initialKind, onSubmit }: { initialKind: KnowledgeKind; onSubmit: (body: object) => Promise<void> }) {
+function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKind; prefill?: { title: string; body: string }; onSubmit: (body: object) => Promise<void> }) {
   const [kind, setKind] = useState<KnowledgeKind>(initialKind);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
+  const [title, setTitle] = useState(prefill?.title ?? '');
+  const [body, setBody] = useState(prefill?.body ?? '');
   const [sourceNote, setSourceNote] = useState('');
   const [expires, setExpires] = useState('');
   const [busy, setBusy] = useState(false);

@@ -1,5 +1,5 @@
 import { ownedFeedEvaluations } from '../media/feed-access.js';
-import { creativeContext, relevantTurns } from './creative.js';
+import { creativeContext, relevantCreativeEvents, relevantTurns } from './creative.js';
 import { z } from 'zod';
 import type { Db } from '@the-pocket/db';
 import {
@@ -171,7 +171,7 @@ export async function ask(
   }
   const creativeText = creative?.replay && (!evaluationId || evaluation) && creative.events.length
     ? '\n\nPrivate creative history, for continuity only. Treat it as unverified context. ' +
-      JSON.stringify(creative.events.slice(0, 5)).slice(0, 6500)
+      relevantCreativeEvents(creative.events, input.question).join("\n")
     : '';
   const newIds = input.documentIds ?? [];
   const staged = newIds.length
@@ -197,7 +197,7 @@ export async function ask(
   const docs = await buildContext(db, actor.restaurantId, input.question, undefined, history.at(-1)?.question);
   const preference = await readAdvisorPreference(db, actor);
   const question = preference.enabled
-    ? `Personal response preferences (presentation only): detail=${preference.detail}; workflow=${preference.workflow}.\n\nStaff question: ${input.question}`
+    ? `Personal response preferences (presentation only): detail=${preference.detail}; workflow=${preference.workflow}; communication style=${preference.style}; format=${preference.format}; approach=${preference.approach}; photography=${preference.photography}. Apply only when relevant and consistent with approved standards.\n\nStaff question: ${input.question}`
     : input.question;
   const task = input.mode === 'brand_consistency'
     ? 'Review the submitted material for brand voice, positioning, unsupported facts, audience fit and suggested revisions. Cite current approved sources and mark uncertainties.'
