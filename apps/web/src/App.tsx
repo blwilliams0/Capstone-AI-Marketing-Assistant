@@ -1,27 +1,33 @@
+import { lazy, Suspense } from 'react';
 import { InstagramCallback } from './visual/InstagramConnection';
 import { Navigate, Route, Routes } from 'react-router';
 import { useAuth } from './auth';
 import { Layout } from './Layout';
 import { Activity } from './pages/Activity';
-import { Assistant } from './pages/Assistant';
 import { Calendar } from './pages/Calendar';
 import { PhotoGuide } from './pages/PhotoGuide';
 import { Reminders } from './pages/Reminders';
 import { Interview } from './pages/Interview';
 import { Interviews } from './pages/Interviews';
 import { PostDetail } from './pages/PostDetail';
-import { VisualStudio } from './pages/VisualStudio';
-import { FeedPlanner } from './pages/FeedPlanner';
-import { Performance } from './pages/Performance';
 import { Posts } from './pages/Posts';
 import { ReadyToPost } from './pages/ReadyToPost';
 import { Draft } from './pages/Draft';
 import { Home } from './pages/Home';
-import { Knowledge } from './pages/Knowledge';
 import { SetPassword } from './pages/SetPassword';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
 import { AuthShell, secondaryButtonClass } from './ui';
+
+const Assistant = lazy(() => import('./pages/Assistant').then((module) => ({ default: module.Assistant })));
+
+const VisualStudio = lazy(() => import('./pages/VisualStudio').then((module) => ({ default: module.VisualStudio })));
+
+const FeedPlanner = lazy(() => import('./pages/FeedPlanner').then((module) => ({ default: module.FeedPlanner })));
+
+const Performance = lazy(() => import('./pages/Performance').then((module) => ({ default: module.Performance })));
+
+const Knowledge = lazy(() => import('./pages/Knowledge').then((module) => ({ default: module.Knowledge })));
 
 export default function App() {
   const { status, message, signOut } = useAuth();
@@ -50,6 +56,7 @@ export default function App() {
       );
     case 'ready':
       return (
+        <Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}>
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Home />} />
@@ -73,6 +80,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
+        </Suspense>
       );
   }
 }

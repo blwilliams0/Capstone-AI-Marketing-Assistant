@@ -17,10 +17,18 @@ const UNAVAILABLE: Record<AiUnavailableError['reason'], [number, string]> = {
   disabled: [503, 'The marketing assistant is not set up yet. An administrator needs to add the AI service key.'],
   budget: [503, "This month's AI budget has been reached. An administrator can raise it, or it resets next month."],
   busy: [429, 'Too many AI requests are in progress. Wait for a response and try again.'],
+  evaluation_limit: [503, 'The isolated evaluation call limit has been reached. Ask the evaluation owner to review the configured limit and usage.'],
+  provider_credentials: [503, 'The AI service credentials were rejected. Ask an administrator to check the configured key.'],
+  provider_permissions: [503, 'The AI service denied access. Ask an administrator to check workspace and model permissions.'],
+  provider_billing: [503, 'The AI provider reported a payment issue. Ask an administrator to check billing.'],
+  provider_rate_limit: [429, 'The AI provider is rate limiting requests. Wait before trying again.'],
+  provider_timeout: [504, 'The AI provider timed out. Ask an administrator to check usage before retrying a live request.'],
+  provider_connection: [502, 'The server could not reach the AI provider. Ask an administrator to check connectivity.'],
+  provider_model: [503, 'The configured AI resource is unavailable. Ask an administrator to check model availability.'],
   provider_error: [502, 'The assistant is not responding right now. Please try again in a minute.'],
 };
 
-function handleAiError(err: unknown, res: Response): boolean {
+export function handleAiError(err: unknown, res: Response): boolean {
   if (err instanceof AiUnavailableError) {
     const [status, message] = UNAVAILABLE[err.reason];
     res.status(status).json({ error: message, reason: err.reason });
@@ -55,6 +63,8 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     try {
       const out = await ask(deps, req.auth!, b.data);
       if (out === 'not_found') res.status(404).json({ error: 'Conversation not found.' });
+      else if (out === 'photo_disabled') res.status(403).json({ error: 'Photo analysis is unavailable for this account or environment.' });
+      else if (out === 'photo_unavailable') res.status(409).json({ error: 'A photo is no longer available. Update the attachments and try again.' });
       else if (out === 'document_unavailable') res.status(409).json({ error: 'An attachment is unavailable. Remove it and upload it again.' });
       else if (out === 'document_private_data') res.status(422).json({ error: 'An attachment appears to contain private contact or identity information. Remove it and upload a redacted copy.' });
       else res.json(out);
@@ -128,7 +138,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
         CASE WHEN $2 AND (has_brand_review OR $3) THEN '[]'::jsonb ELSE sources END AS sources,
         CASE WHEN $2 THEN NULL ELSE brand_review END AS "brandReview", created_at
         FROM (
-          SELECT *, bool_or(brand_review IS NOT NULL) OVER () AS has_brand_review
+          SELECT *, bool_or(brand_review IS NOT NULL OR cardinality(photo_dependencies)>0) OVER () AS has_brand_review
           FROM conversation_messages WHERE conversation_id = $1
         ) AS thread ORDER BY seq`,
       [conv.id, !creative.replay, !performanceAllowed],
@@ -149,7 +159,13 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
   });
 
   r.get('/ai/usage', 'analytics.view_sensitive', async (req, res) => {
-    res.set('Cache-Control', 'no-store').json(await usageSummary(db, req.auth!.restaurantId, deps.budgetUsd, deps.ai?.name ?? 'disabled'));
+    const restaurantId = req.auth!.restaurantId;
+    const summary = await usageSummary(db, restaurantId, deps.budgetUsd, deps.ai?.name ?? 'disabled');
+    const [counter] = deps.evaluationMaxCalls === undefined ? [] : await db.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM evaluation_provider_calls WHERE restaurant_id=$1', [restaurantId]);
+    res.set('Cache-Control', 'no-store').json({ ...summary, ...(counter && { evaluation: {
+      recordedCalls: counter.count, maxCalls: deps.evaluationMaxCalls,
+    } }) });
   });
   r.post('/ai/budget', 'analytics.view_sensitive', async (req, res) => {
     const parsed = z.object({ budgetUsd: z.number().min(0).max(deps.budgetUsd)

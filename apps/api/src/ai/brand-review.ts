@@ -40,12 +40,12 @@ const labels = { strength: 'What works', possible_conflict: 'Possible conflict',
 
 export function formatBrandReview(review: ReturnType<typeof validateBrandReview>) {
   return [
-    'Overall assessment\n' + review.assessment,
+    '**Overall assessment**\n\n' + review.assessment,
     ...review.findings.map((finding) => [
       labels[finding.category] + ' — ' + finding.observation,
       ...finding.approved.map((source) => 'Approved standard: ' + source.title),
       ...finding.locations.map(({ file, location }) => 'Submitted material: ' + file + ' · ' + location),
-    ].join('\n')),
-    ...(review.revisedWording ? ['Suggested wording\n' + review.revisedWording] : []),
+    ].join('\n\n')),
+    ...(review.revisedWording ? ['**Suggested wording**\n\n' + review.revisedWording] : []),
   ].join('\n\n');
 }

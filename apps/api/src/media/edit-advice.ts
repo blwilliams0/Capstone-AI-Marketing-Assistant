@@ -1,8 +1,9 @@
+import { handleAiError } from '../ai/routes.js';
 import { creativeContext, ownsConversation, recordCreativeEvent, relevantCreativeEvents, relevantTurns } from '../ai/creative.js';
 import sharp from 'sharp';
 import { practicePhotoPresets, visualEditRequestSchema, visualEditResultSchema, type VisualEditResult } from '@the-pocket/shared';
 import type { RequestHandler } from 'express';
-import { guard, callProvider, AiUnavailableError, type AiDeps } from '../ai/assistant.js';
+import { guard, callProvider, type AiDeps } from '../ai/assistant.js';
 import { buildContext } from '../ai/context.js';
 import { readAdvisorPreference } from '../ai/memory.js';
 import { recordUsage } from '../ai/usage.js';
@@ -98,9 +99,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
         references.map(({ versionId }) => versionId), !simulated, [...new Set([...documents.map((doc) => doc.versionId), ...visualStandards.map((standard) => standard.versionId)])]) : undefined;
       return res.json({ ...checked.data, simulated, eventId });
     } catch (error) {
-      if (!(error instanceof AiUnavailableError)) throw error;
-      if (error.reason === 'busy') return res.status(429).json({ error: 'Too many AI requests are in progress. Try again shortly.' });
-      return res.status(503).json({ error: 'Photo editing advice is unavailable or its budget limit was reached.' });
+      if (!handleAiError(error, res)) throw error;
     }
   });
 }

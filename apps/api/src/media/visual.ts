@@ -1,3 +1,4 @@
+import { handleAiError } from '../ai/routes.js';
 import { creativeContext, ownsConversation, recordCreativeEvent, relevantCreativeEvents, relevantTurns } from '../ai/creative.js';
 import { readAdvisorPreference } from '../ai/memory.js';
 import { approvedReferenceImages, approvedVisualContext } from './standards.js';
@@ -6,7 +7,7 @@ import { z } from 'zod';
 import sharp from 'sharp';
 import { visualUploadSchema, visualReviewSchema, visualReviewResultSchema, type VisualAsset } from '@the-pocket/shared';
 import { recordAudit } from '../audit.js';
-import { guard, callProvider, AiUnavailableError, type AiDeps } from '../ai/assistant.js';
+import { guard, callProvider, type AiDeps } from '../ai/assistant.js';
 import { recordUsage } from '../ai/usage.js';
 import { brandCoreDocuments, buildContext } from '../ai/context.js';
 import type { PolicyRouter } from '../policy.js';
@@ -221,9 +222,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
       });
       return res.json({ ...saved, review: reviewed, simulated });
     } catch (error) {
-      if (!(error instanceof AiUnavailableError)) throw error;
-      if (error.reason === 'busy') return res.status(429).json({ error: 'Too many AI requests are in progress. Try again shortly.' });
-      return res.status(503).json({ error: 'Photo review is unavailable or its budget limit was reached.' });
+      if (!handleAiError(error, res)) throw error;
     }
   });
 }

@@ -12,12 +12,16 @@ export const askSchema = z.object({
   feedEvaluationId: z.uuid().optional(),
   documents: z.array(advisorDocumentSchema).max(3).optional(),
   documentIds: z.array(z.uuid()).max(3).refine((ids) => new Set(ids).size === ids.length).optional(),
+  photoIds: z.array(z.uuid()).min(1).max(3).refine((ids) => new Set(ids).size === ids.length).optional(),
+  photoPrivacyConfirmed: z.literal(true).optional(),
   documentPrivacyConfirmed: z.literal(true).optional(),
   mode: z.enum(['brand_consistency', 'strategy']).optional(),
   performanceWindow: z.object({ from: z.iso.date(), through: z.iso.date() }).optional(),
 }).refine((request) => ((request.documents?.length ?? 0) + (request.documentIds?.length ?? 0) <= 3)
   && ((!request.documents?.length && !request.documentIds?.length) || request.documentPrivacyConfirmed === true), {
   message: 'Confirm that you are allowed to use these documents and they contain no private guest or employee information.',
+}).refine(({ photoIds, photoPrivacyConfirmed }) => !photoIds || photoPrivacyConfirmed === true, {
+  message: 'Confirm that the photographs are appropriate to use.',
 });
 export type AskRequest = z.infer<typeof askSchema>;
 

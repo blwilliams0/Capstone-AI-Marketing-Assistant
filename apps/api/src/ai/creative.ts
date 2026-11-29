@@ -46,10 +46,16 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
   const [feed] = await db.query<{ id: string | null }>(
     'SELECT feed_evaluation_id AS id FROM conversations WHERE restaurant_id=$1 AND user_id=$2 AND id=$3', [actor.restaurantId, actor.userId, id]);
   const feedAllowed = feed && (!feed.id || (await ownedFeedEvaluations(db, actor, feed.id)).length > 0);
-  const [documentsAllowed, knowledgeAllowed, performanceAllowed] = await Promise.all([
+  const [documentsAllowed, knowledgeAllowed, performanceAllowed, photosAllowed] = await Promise.all([
     canReplayDocumentHistory(db, actor.restaurantId, actor.userId, id),
     canReplayKnowledge(db, actor, id),
     canReplayPerformance(db, actor, id),
+    db.query<{ allowed: boolean }>(`SELECT NOT EXISTS (
+      SELECT 1 FROM conversation_messages m CROSS JOIN LATERAL unnest(m.photo_dependencies) AS subject(id)
+      WHERE m.conversation_id=$4 AND m.restaurant_id=$1
+        AND (NOT $5::boolean OR NOT EXISTS (SELECT 1 FROM visual_assets a WHERE a.id=subject.id AND ${visibleAsset}))
+    ) AS allowed`, [actor.restaurantId, actor.userId, actor.role === 'admin', id, actor.capabilities.includes('content.draft')]),
+
   ]);
   const events = await db.query<{ id: string; kind: EventKind; assetIds: string[]; payload: unknown;
     references: string[]; live: boolean; visible: boolean; createdAt: string }>(`
@@ -68,7 +74,7 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
     : [new Set<string>(), new Set<string>()];
   const authorized = events.filter((event) => actor.capabilities.includes('content.draft') && event.visible
     && event.references.every((version) => (event.live ? consented : eligible).has(version)));
-  const replay = Boolean(feedAllowed) && documentsAllowed && knowledgeAllowed && performanceAllowed && authorized.length === events.length;
+  const replay = Boolean(feedAllowed) && documentsAllowed && knowledgeAllowed && performanceAllowed && photosAllowed[0]?.allowed === true && authorized.length === events.length;
   return {
     replay,
     events: authorized.filter((event) => event.payload && (event.kind === 'derivative' || replay))

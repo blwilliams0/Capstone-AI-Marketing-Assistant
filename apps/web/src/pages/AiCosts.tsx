@@ -4,6 +4,7 @@ import { Alert, buttonClass, inputClass } from '../ui';
 
 interface Usage {
   provider: string; budgetUsd: number; ceilingUsd: number; monthToDateUsd: number; heldUsd: number; remainingUsd: number;
+  evaluation?: { recordedCalls: number; maxCalls: number };
   uncertainReservations: number; liveReservationUsd: number;
   groups: { feature: string; provider: string; model: string; outcome: string; pricingVersion: string; requests: number;
     unknown: number; cost: number | null; input: number; output: number; cacheRead: number; cacheWrite: number }[];
@@ -57,6 +58,7 @@ export function AiCosts() {
       </dl>
       {usage.budgetUsd === 0 ? <Alert kind="info">AI requests are paused. Manual tools remain available.</Alert> :
         (usage.remainingUsd <= usage.budgetUsd * 0.2 || (usage.provider === 'anthropic' && usage.remainingUsd < usage.liveReservationUsd)) && <Alert kind="info">The remaining AI allowance is low. A new request needs room for its full reservation.</Alert>}
+      {usage.evaluation && <p className="text-sm">Evaluation calls reserved {usage.evaluation.recordedCalls} of {usage.evaluation.maxCalls}.</p>}
       {usage.uncertainReservations > 0 && <p className="text-sm">{usage.uncertainReservations} unsettled or unknown-cost reservations are held conservatively.</p>}
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => void save(event)}>
         <label>Monthly AI budget (USD)<input className={inputClass} required type="number" min={0} max={usage.ceilingUsd} step={0.01}

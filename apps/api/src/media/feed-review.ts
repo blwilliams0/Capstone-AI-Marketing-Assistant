@@ -1,3 +1,4 @@
+import { handleAiError } from '../ai/routes.js';
 import { MEDIA_MAX_BYTES, sha256Hex, type MediaStore } from './store.js';
 import { ownedFeedEvaluations } from './feed-access.js';
 import { readFeedBaseline } from './feed-baseline.js';
@@ -5,7 +6,7 @@ import { readAdvisorPreference } from '../ai/memory.js';
 import sharp from 'sharp';
 import { feedReviewRequestSchema, feedReviewResultSchema, type SavedFeedEvaluation } from '@the-pocket/shared';
 import type { RequestHandler } from 'express';
-import { AiUnavailableError, callProvider, guard, type AiDeps } from '../ai/assistant.js';
+import { callProvider, guard, type AiDeps } from '../ai/assistant.js';
 import { brandCoreDocuments } from '../ai/context.js';
 import { recordUsage } from '../ai/usage.js';
 import { recordAudit } from '../audit.js';
@@ -145,9 +146,7 @@ export function addFeedReviewRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       return res.json({ ...checked.data, simulated: provider.name === 'mock', evaluation: { ...evaluation, layoutId: layout?.id ?? null,
         layoutRevision: layout?.revision ?? null, photos, baselineRevision, excluded, formalPhotos: recorded, provider: provider.name, result: checked.data } });
     } catch (error) {
-      if (!(error instanceof AiUnavailableError)) throw error;
-      if (error.reason === 'busy') return res.status(429).json({ error: 'Too many AI requests are in progress. Try again shortly.' });
-      return res.status(503).json({ error: 'Feed review is unavailable or its budget limit was reached.' });
+      if (!handleAiError(error, res)) throw error;
     }
   });
 }

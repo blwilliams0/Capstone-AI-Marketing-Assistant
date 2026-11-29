@@ -25,6 +25,7 @@ export interface AnswerRequest {
   system: string;
   documents: AiDocument[];
   question: string;
+  images?: StructuredRequest<unknown>['images'];
   /** Original staff question for practice display. */
   displayQuestion?: string;
   /** Selected earlier and recent turns, oldest first, as plain text. */

@@ -76,15 +76,15 @@ export async function reserveLiveCall(db: Db, restaurant: string, task: AiTask, 
     await tx.query('SELECT id FROM restaurants WHERE id=$1 FOR UPDATE', [restaurant]);
     const limit = await budgetLimit(tx, restaurant, ceiling);
     const { known, held } = await spending(tx, restaurant);
-    if (Math.round((known + held + LIVE_RESERVATION_USD) * 1_000_000) > Math.floor(limit * 1_000_000)) return null;
+    if (Math.round((known + held + LIVE_RESERVATION_USD) * 1_000_000) > Math.floor(limit * 1_000_000)) return { reason: 'budget' as const };
     if (isolatedLimit !== undefined) {
       const [row] = await tx.query<{ n: number }>('SELECT count(*)::int AS n FROM evaluation_provider_calls WHERE restaurant_id=$1', [restaurant]);
-      if (row!.n >= isolatedLimit) return null;
+      if (row!.n >= isolatedLimit) return { reason: 'evaluation_limit' as const };
       await tx.query('INSERT INTO evaluation_provider_calls (restaurant_id) VALUES ($1)', [restaurant]);
     }
     const [row] = await tx.query<{ id: string }>(`INSERT INTO ai_spend_reservations (restaurant_id,task,reserved_usd)
       VALUES ($1,$2,$3) RETURNING id`, [restaurant, task, LIVE_RESERVATION_USD]);
-    return row!.id;
+    return { id: row!.id };
   });
 }
 

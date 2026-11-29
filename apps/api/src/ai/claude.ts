@@ -74,7 +74,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false)
     name: 'anthropic',
 
     async answer(req) {
-      boundInput(req.system + req.question + JSON.stringify(req.history), req.documents);
+      boundInput(req.system + req.question + JSON.stringify(req.history), req.documents, await imageAllowance(req.images ?? []));
       const response = await client.beta.messages.create({
         model: CLAUDE_MODEL,
         max_tokens: evaluation ? 1800 : 4000,
@@ -86,7 +86,9 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false)
         messages: [
           {
             role: 'user',
-            content: [...toDocumentBlocks(req.documents, true), ...historyText(req.history), { type: 'text', text: req.question }],
+            content: [...toDocumentBlocks(req.documents, true), ...historyText(req.history), ...(req.images ?? []).map(({ bytes, mediaType }) => ({
+              type: 'image' as const, source: { type: 'base64' as const, media_type: mediaType, data: Buffer.from(bytes).toString('base64') },
+            })), { type: 'text', text: req.question }],
           },
         ],
       });

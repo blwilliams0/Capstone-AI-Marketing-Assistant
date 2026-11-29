@@ -50,9 +50,9 @@ export function usePhotoAdviceAvailable() {
   return Boolean(canAsk && available);
 }
 
-export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, children }: {
+export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, children }: {
   value: string; onChange: (value: string) => void; onSend: (value: string, photoIds?: string[], documents?: DocumentAttachment[]) => void;
-  home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; children?: ReactNode;
+  home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
   const [picker, setPicker] = useState<'actions' | 'photos'>();
@@ -150,7 +150,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     else setError(await readError(response));
   }
 
-  const blocked = disabled || pending || loading || value.trim().length < 3 || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && (!documentConsent || attachedPhotos.length > 0));
+  const blocked = disabled || pending || loading || value.trim().length < 3 || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent);
   const activeAlbum = albums.find((entry) => entry.id === album);
   const send = () => {
     if (blocked) return;
@@ -188,6 +188,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
           }
         }} className="block w-full resize-y bg-transparent px-1 py-1 text-base" />
     </div>
+    {documentAction && <button type="button" className="mb-2 text-sm underline underline-offset-4"
+      disabled={disabled || pending || loading || documents.length >= 3} onClick={() => documentInput.current?.click()}>Upload documents</button>}
     {attachedPhotos.length > 0 && <div className="my-2 space-y-2 text-sm">
       <ol className="flex flex-wrap gap-3">{attachedPhotos.map((photo, index) =>
         <PhotoAttachment key={photo.id} photo={photo} index={index} remove={() => {
@@ -202,7 +204,6 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
         <button type="button" className="underline" aria-label={`Remove ${file.name}`} disabled={loading || pending} onClick={() => void discard(file)}>Remove</button>
       </li>)}</ul>
       <label className="flex items-start gap-2"><input type="checkbox" checked={documentConsent} onChange={(event) => setDocumentConsent(event.target.checked)} /> I may use these files and they contain no private guest or employee information.</label>
-      {attachedPhotos.length > 0 && <p>Send documents and photo edits in separate messages.</p>}
     </div>}
     {error && <p role="alert" className="my-2 text-sm text-studio-ink">{error}</p>}
     {loading && <p role="status" className="text-sm text-studio-muted">Preparing attachments</p>}

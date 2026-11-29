@@ -1,3 +1,4 @@
+import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
 import { takeDocuments } from '../advisor/document-handoff';
 import { Composer, PhotoAttachment } from '../advisor/Composer';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
@@ -178,7 +179,7 @@ export function Assistant() {
     }
   }, [apiFetch, loadAttachments, loadHistory, mode, navigate]);
 
-  const submit = useCallback(async (text: string, id?: string, documents?: DocumentAttachment[], feedEvaluationId?: string) => {
+  const submit = useCallback(async (text: string, id?: string, documents?: DocumentAttachment[], feedEvaluationId?: string, photoIds?: string[]) => {
     if (request.current || text.trim().length < 3) return;
     const controller = new AbortController();
     request.current = controller;
@@ -187,7 +188,7 @@ export function Assistant() {
     setError(null);
     try {
       const res = await apiFetch('/api/assistant/ask', {
-        method: 'POST', body: { question: text, conversationId: id, feedEvaluationId,
+        method: 'POST', body: { question: text, conversationId: id, feedEvaluationId, photoIds, photoPrivacyConfirmed: photoIds?.length ? true : undefined,
           performanceWindow: mode === 'strategy' && new URLSearchParams(location.search).has('from') ? {
             from: new URLSearchParams(location.search).get('from'), through: new URLSearchParams(location.search).get('through'),
           } : undefined, documentIds: documents?.map((file) => file.id), documentPrivacyConfirmed: documents?.length ? true : undefined, mode }, signal: controller.signal,
@@ -228,7 +229,9 @@ export function Assistant() {
     consumed.current = location.key;
     const files = takeDocuments(handoff.documentKey);
     if (files) setHandoffDocuments(files);
-    if (handoff.photoIds?.length && canDraft) {
+    if (handoff.photoIds?.length && files?.length && canDraft) {
+      void submit(handoff.question, handoff.conversationId, files, handoff.feedEvaluationId, handoff.photoIds);
+    } else if (handoff.photoIds?.length && canDraft) {
       void submitPhotos(handoff.question, handoff.photoIds);
     } else if (handoff.assetId && __MOCK_AUTH__ && canDraft) {
       setPhotoTask({ assetId: handoff.assetId, question: handoff.question, key: location.key });
@@ -286,14 +289,14 @@ export function Assistant() {
           <div key={i} className="space-y-3">
             <p className="ml-auto max-w-prose break-words rounded-lg bg-stone-900 px-4 py-2 text-white">{t.question}</p>
             <div className="max-w-prose rounded-lg bg-white p-4 shadow-sm ring-1 ring-stone-200">
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{t.answer}</p>
-              {t.sources.length > 0 ? (
-                <details className="mt-3 text-sm" open>
+              <ResponseMarkdown text={t.answer} />
+              {t.sources.length > 0 && (
+                <details className="mt-3 text-sm">
                   <summary className="cursor-pointer font-medium">Sources ({t.sources.length})</summary>
                   <ul className="mt-2 space-y-2">
                     {t.sources.map((s) => (
                       <li key={s.versionId} className="rounded border border-stone-200 p-2">
-                        <span className="font-medium">{s.title}</span> <span className="text-xs text-stone-500">· {kindName(s.kind)}</span>
+                        <span className="font-medium">{s.title}</span> <span title={s.versionId} className="text-xs text-stone-500">· {kindName(s.kind)}</span>
                         {s.quotes.map((q, j) => (
                           <blockquote key={j} className="mt-1 border-l-2 border-stone-300 pl-2 text-xs text-stone-600">
                             {q}
@@ -303,8 +306,6 @@ export function Assistant() {
                     ))}
                   </ul>
                 </details>
-              ) : (
-                <p className="mt-3 text-xs text-stone-500">No approved source was cited. Treat this as general advice.</p>
               )}
               {canDraft && (
                 <Link to="/create" state={{ topic: t.question.slice(0, 1000) }} className="mt-3 inline-block text-sm underline underline-offset-4">
@@ -313,13 +314,8 @@ export function Assistant() {
               )}
               {t.consulted && t.consulted.length > 0 && (
                 <details className="mt-2 text-xs text-stone-500">
-                  <summary className="cursor-pointer">What the assistant was given ({t.consulted.length})</summary>
+                  <summary className="cursor-pointer">Approved knowledge consulted ({t.consulted.length})</summary>
                   <ul className="mt-1 list-disc pl-5">
-                    {canDraft && (
-                <Link to="/create" state={{ topic: t.question.slice(0, 1000) }} className="mt-3 inline-block text-sm underline underline-offset-4">
-                  Draft content from this question
-                </Link>
-              )}
               {t.consulted.map((c, j) => (
                       <li key={j}>
                         {c.title} ({kindName(c.kind)}
@@ -343,10 +339,11 @@ export function Assistant() {
           <span>Ready to retry with {handoffDocuments.map((file) => file.name).join(', ')}.</span>
           <button type="button" className="underline" onClick={() => setHandoffDocuments(undefined)}>Remove pending documents</button>
         </div>}
-        <Composer value={question} onChange={setQuestion} pending={busy} autoFocus
+        <Composer value={question} onChange={setQuestion} pending={busy} autoFocus documentAction
           attachmentTools={canDraft && Boolean(status?.photoAdviceAvailable)} disabled={opening || documentBusy || !status?.available}
           onSend={(text, photoIds, documents) => {
-            if (photoIds) void submitPhotos(text, photoIds, conversationId);
+            if (photoIds && (documents?.length || handoffDocuments?.length)) void submit(text, conversationId, documents ?? handoffDocuments, undefined, photoIds);
+            else if (photoIds) void submitPhotos(text, photoIds, conversationId);
             else void submit(text, conversationId, documents ?? handoffDocuments);
           }}>
           {busy && <button type="button" className="text-sm underline" onClick={() => request.current?.abort()}>Cancel response display</button>}

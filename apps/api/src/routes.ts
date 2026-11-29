@@ -225,7 +225,7 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
   addPracticeInstagramRoutes(r, db, deps.practiceInstagram === true);
   addMemoryRoutes(r, db);
   addVisualStandardRoutes(r, db);
-  const aiDeps: AiDeps = { db, ai: deps.ai, budgetUsd: deps.aiBudgetUsd, evaluationMaxCalls: deps.evaluationMaxCalls };
+  const aiDeps: AiDeps = { db, ai: deps.ai, budgetUsd: deps.aiBudgetUsd, evaluationMaxCalls: deps.evaluationMaxCalls, livePhotos: deps.livePhotoAdvice };
   addVisualRoutes(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveReferenceImages);
   addFeedBaselineRoutes(r, db);
   addFeedReviewRoute(r, aiDeps, deps.aiLimit, deps.liveFeedReview, deps.liveReferenceImages, deps.media);
