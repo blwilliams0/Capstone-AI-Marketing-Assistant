@@ -346,6 +346,8 @@ export async function readyToPost(db: Db, restaurantId: string): Promise<ReadyTo
     `SELECT x.*, i.title FROM (${APPROVAL_SELECT} WHERE a.restaurant_id = $1 AND a.status = 'approved') x
        JOIN content_items i ON i.id = x.item_id AND i.archived_at IS NULL
       WHERE NOT EXISTS (SELECT 1 FROM post_records r WHERE r.approval_id = x.id)
+        AND EXISTS (SELECT 1 FROM memberships m WHERE m.restaurant_id=$1 AND m.user_id=x.decided_by
+          AND m.status='active' AND m.role IN ('admin','approver') AND (NOT x.self_approved OR m.role='admin'))
       ORDER BY x.decided_at`,
     [restaurantId],
   );
@@ -637,7 +639,7 @@ export async function archivePost(
   });
 }
 
-export type MarkPostedOutcome = 'posted' | 'not_found' | 'not_approved' | 'already_posted' | 'digest_mismatch' | 'stale_sources' | 'archived';
+export type MarkPostedOutcome = 'approver_unavailable' | 'posted' | 'not_found' | 'not_approved' | 'already_posted' | 'digest_mismatch' | 'stale_sources' | 'archived';
 
 /**
  * Records that a person published the approved text by hand. The fingerprint they were shown must
@@ -652,8 +654,8 @@ export async function markPosted(
 ): Promise<MarkPostedOutcome> {
   return db.transaction(async (tx) => {
     if (!(await lockItemOfApproval(tx, approvalId, actor.restaurantId))) return 'not_found' as const;
-    const [a] = await tx.query<{ id: string; item_id: string; status: string; digest: string; content_version_id: string; knowledge_version_ids: string[]; archived: boolean }>(
-      `SELECT a.id, a.item_id, a.status, a.digest, a.content_version_id, v.knowledge_version_ids, (i.archived_at IS NOT NULL) AS archived
+    const [a] = await tx.query<{ id: string; item_id: string; decided_by: string; self_approved: boolean; status: string; digest: string; content_version_id: string; knowledge_version_ids: string[]; archived: boolean }>(
+      `SELECT a.id, a.item_id, a.decided_by, a.self_approved, a.status, a.digest, a.content_version_id, v.knowledge_version_ids, (i.archived_at IS NOT NULL) AS archived
          FROM approval_requests a
          JOIN content_versions v ON v.id = a.content_version_id
          JOIN content_items i ON i.id = a.item_id
@@ -664,6 +666,10 @@ export async function markPosted(
     if ((await tx.query(`SELECT 1 FROM post_records WHERE approval_id = $1`, [a.id])).length) return 'already_posted' as const;
     if (a.archived) return 'archived' as const;
     if (a.status !== 'approved') return 'not_approved' as const;
+    const [approver] = await tx.query(`SELECT id FROM memberships WHERE restaurant_id=$1 AND user_id=$2
+      AND status='active' AND role IN ('admin','approver') AND (NOT $3::boolean OR role='admin') FOR SHARE`,
+      [actor.restaurantId, a.decided_by, a.self_approved]);
+    if (!approver) return 'approver_unavailable' as const;
     if (a.digest !== input.digest) return 'digest_mismatch' as const;
     const sources = await loadSources(tx, a.knowledge_version_ids);
     if ([...sources.values()].some((s) => s.problem)) return 'stale_sources' as const;

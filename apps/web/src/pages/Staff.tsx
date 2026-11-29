@@ -28,6 +28,7 @@ export function Staff() {
   const [inviteMsg, setInviteMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [access, setAccess] = useState<{ id: string; role: Role }>();
   const [reason, setReason] = useState('');
 
   const load = useCallback(async () => {
@@ -63,6 +64,18 @@ export function Staff() {
       setReason('');
       await load();
     } else alert(await readError(res));
+  }
+
+  async function saveAccess(member: Member, nextRole: Role) {
+    const reinstate = member.status === 'revoked';
+    const response = await apiFetch(`/api/admin/members/${member.id}/access`, { method: 'POST', body: { role: nextRole, reinstate } });
+    if (!response.ok) {
+      setLoadError(await readError(response));
+      return;
+    }
+    setAccess(undefined);
+    await load();
+    if (reinstate) setInviteMsg({ kind: 'success', text: 'Access restored. The member can sign in with their existing account or use password recovery.' });
   }
 
   const canInvite = me?.capabilities.includes('users.invite');
@@ -124,6 +137,16 @@ export function Staff() {
                     </button>
                   )}
                 </div>
+                {me?.capabilities.includes('users.manage') && <details className="mt-2 text-sm">
+                  <summary className="cursor-pointer">{m.status === 'revoked' ? 'Restore access' : 'Change role'}</summary>
+                  <label>Role for {m.name}<select className={inputClass} value={access?.id === m.id ? access.role : m.role}
+                    onChange={(event) => setAccess({ id: m.id, role: event.target.value as Role })}>
+                    {ROLES.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select></label>
+                  <button className={secondaryButtonClass} onClick={() => void saveAccess(m, access?.id === m.id ? access.role : m.role)}>
+                    {m.status === 'revoked' ? 'Confirm restored access' : 'Save role'}
+                  </button>
+                </details>}
                 {revoking === m.id && (
                   <div className="mt-3 flex flex-wrap items-end gap-2 rounded-md bg-stone-50 p-3">
                     <label className="block grow text-sm font-medium">

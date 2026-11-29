@@ -46,6 +46,7 @@ const DECISION: Record<DecisionOutcome, [number, string]> = {
 const POSTED: Record<MarkPostedOutcome, [number, string]> = {
   posted: [200, 'Recorded as posted.'],
   not_found: [404, 'That approval was not found.'],
+  approver_unavailable: [409, 'The original approver no longer has authority. Create a fresh revision and obtain approval.'],
   not_approved: [409, 'This post is no longer approved (it may have been edited). Refresh the page.'],
   already_posted: [409, 'This post has already been marked as posted.'],
   digest_mismatch: [409, 'The text on your screen is not the approved version. Refresh the page and copy the text again.'],

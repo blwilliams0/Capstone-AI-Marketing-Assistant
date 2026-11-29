@@ -4,7 +4,7 @@ import { addDocumentRoutes } from './documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import type { Db } from '@the-pocket/db';
-import { inviteRequestSchema, revokeRequestSchema, type MeResponse } from '@the-pocket/shared';
+import { ROLES, inviteRequestSchema, revokeRequestSchema, type MeResponse } from '@the-pocket/shared';
 import { recordAudit } from './audit.js';
 import type { AuthAdmin } from './auth/auth-admin.js';
 import { PolicyRouter } from './policy.js';
@@ -107,7 +107,7 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
       ({ userId } = await authAdmin.inviteUserByEmail(email, name));
     } catch (err) {
       console.error(
-        JSON.stringify({ level: 'error', msg: 'invite failed', requestId: req.requestId, error: String(err) }),
+        JSON.stringify({ level: 'error', msg: 'invite failed', requestId: req.requestId, errorType: err instanceof Error ? err.name : 'UnknownError' }),
       );
       res.status(502).json({ error: 'The invitation email could not be sent. Please try again.' });
       return;
@@ -144,6 +144,40 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
     res.status(201).json({ membershipId, email, role, status: 'invited' });
   });
 
+  r.post('/admin/members/:id/access', 'users.manage', async (req, res) => {
+    const params = idParam.safeParse(req.params);
+    const parsed = z.object({ role: z.enum(ROLES), reinstate: z.boolean().default(false) }).strict().safeParse(req.body);
+    if (!params.success || !parsed.success) return res.status(400).json({ error: 'Choose a valid member and role.' });
+    const actor = req.auth!;
+    const { role, reinstate } = parsed.data;
+    const outcome = await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM restaurants WHERE id=$1 FOR UPDATE', [actor.restaurantId]);
+      const admins = await tx.query<{ user_id: string }>(
+        `SELECT user_id FROM memberships WHERE restaurant_id=$1 AND status='active' AND role='admin'`, [actor.restaurantId]);
+      if (!admins.some((row) => row.user_id === actor.userId)) return 'forbidden';
+      const [target] = await tx.query<{ role: string; status: string }>(
+        'SELECT role, status FROM memberships WHERE id=$1 AND restaurant_id=$2 FOR UPDATE', [params.data.id, actor.restaurantId]);
+      if (!target) return 'missing';
+      if ((target.status === 'revoked') !== reinstate) return 'status';
+      if (target.role === 'admin' && target.status === 'active' && role !== 'admin' && admins.length === 1) return 'last';
+      if (target.role === role && !reinstate) return 'saved';
+      const status = reinstate ? 'invited' : target.status;
+      await tx.query(`UPDATE memberships SET role=$1, status=$2,
+        revoked_at=NULL, revoked_by=NULL, revoke_reason=NULL WHERE id=$3`, [role, status, params.data.id]);
+      const event = reinstate ? 'reinstated' : 'role_changed';
+      await tx.query(`INSERT INTO permission_events (restaurant_id,membership_id,actor_user_id,event,old_role,new_role)
+        VALUES ($1,$2,$3,$4,$5,$6)`, [actor.restaurantId, params.data.id, actor.userId, event, target.role, role]);
+      await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, action: 'member.' + event,
+        targetType: 'membership', targetId: params.data.id, details: { fromRole: target.role, role }, requestId: req.requestId });
+      return 'saved';
+    });
+    if (outcome === 'forbidden') return res.status(403).json({ error: 'Administrator access changed. Sign in again.' });
+    if (outcome === 'missing') return res.status(404).json({ error: 'Member unavailable.' });
+    if (outcome === 'last') return res.status(409).json({ error: 'Keep at least one active administrator.' });
+    if (outcome === 'status') return res.status(409).json({ error: 'Access status changed. Reload Staff Management.' });
+    return res.json({ status: reinstate ? 'invited' : 'updated' });
+  });
+
   r.post('/admin/members/:id/revoke', 'users.manage', async (req, res) => {
     const params = idParam.safeParse(req.params);
     if (!params.success) return badRequest(res, params.error);
@@ -153,11 +187,13 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
     const targetId = params.data.id;
 
     const outcome = await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM restaurants WHERE id=$1 FOR UPDATE', [actor.restaurantId]);
       // Lock the restaurant's admins so two concurrent revocations cannot remove the last one.
-      const admins = await tx.query<{ id: string }>(
-        `SELECT id FROM memberships WHERE restaurant_id = $1 AND role = 'admin' AND status = 'active' FOR UPDATE`,
+      const admins = await tx.query<{ id: string; user_id: string }>(
+        `SELECT id, user_id FROM memberships WHERE restaurant_id = $1 AND role = 'admin' AND status = 'active' FOR UPDATE`,
         [actor.restaurantId],
       );
+      if (!admins.some((admin) => admin.user_id === actor.userId)) return 'forbidden' as const;
       const [target] = await tx.query<{ id: string; role: string; status: string }>(
         `SELECT id, role, status FROM memberships WHERE id = $1 AND restaurant_id = $2`,
         [targetId, actor.restaurantId],
@@ -195,6 +231,9 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
       case 'already_revoked':
         res.status(409).json({ error: 'That member has already been removed.' });
         return;
+      case 'forbidden':
+        res.status(403).json({ error: 'Administrator access changed. Sign in again.' });
+        break;
       case 'last_admin':
         res.status(409).json({ error: 'You cannot remove the last administrator.' });
         return;

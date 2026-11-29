@@ -54,13 +54,17 @@ export function createSupabaseAuthenticator(verifier: TokenVerifier, db: Db): Au
       const row = rows[0];
       if (!row || !isRole(row.role)) return NO_ACCESS;
 
-      // A valid token for an invited user proves they accepted the invitation (Supabase only
-      // issues tokens after the invite link is used), so activate the membership.
+      let role = row.role;
+      // Activation and audit share a transaction. A concurrently revoked invitation cannot grant access.
       if (row.status === 'invited') {
-        await db.transaction(async (tx) => {
-          await tx.query(`UPDATE memberships SET status = 'active' WHERE id = $1 AND status = 'invited'`, [
-            row.membership_id,
-          ]);
+        const current = await db.transaction(async (tx) => {
+          const [activated] = await tx.query<{ role: string }>(
+            `UPDATE memberships SET status='active' WHERE id=$1 AND status='invited' RETURNING role`, [row.membership_id]);
+          if (!activated) {
+            const [active] = await tx.query<{ role: string }>(
+              "SELECT role FROM memberships WHERE id=$1 AND status='active'", [row.membership_id]);
+            return active;
+          }
           await recordAudit(tx, {
             restaurantId: row.restaurant_id,
             actorUserId: verified.userId,
@@ -69,7 +73,10 @@ export function createSupabaseAuthenticator(verifier: TokenVerifier, db: Db): Au
             targetId: row.membership_id,
             requestId,
           });
+          return activated;
         });
+        if (!current || !isRole(current.role)) return NO_ACCESS;
+        role = current.role;
       }
 
       return {
@@ -80,8 +87,8 @@ export function createSupabaseAuthenticator(verifier: TokenVerifier, db: Db): Au
           name: row.name,
           restaurantId: row.restaurant_id,
           membershipId: row.membership_id,
-          role: row.role,
-          capabilities: capabilitiesFor(row.role),
+          role,
+          capabilities: capabilitiesFor(role),
         },
       };
     },

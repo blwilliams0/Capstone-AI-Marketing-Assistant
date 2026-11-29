@@ -60,6 +60,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       'Refusing to start: AUTH_MODE=mock is only allowed when NODE_ENV is "development" or "test".',
     );
   }
+  if (e.AUTH_MODE === 'mock' && (e.SUPABASE_URL || e.SUPABASE_SECRET_KEY
+    || (e.DATABASE_URL && e.DATABASE_URL !== 'postgresql://pocket_preview@127.0.0.1:55437/postgres'))) {
+    throw new Error('Mock authentication may only use the dedicated loopback practice database without Supabase configuration.');
+  }
+  if (e.AUTH_MODE === 'supabase' && (env.INSTAGRAM_PRACTICE_KEY || env.POCKET_PREVIEW_MEDIA_DIR || env.POCKET_PREVIEW_PROXY)) {
+    throw new Error('Practice configuration is unavailable with real authentication.');
+  }
   if (e.AUTH_MODE === 'supabase') {
     const missing = (['SUPABASE_URL', 'DATABASE_URL'] as const).filter((k) => !e[k]);
     if (missing.length > 0) {
