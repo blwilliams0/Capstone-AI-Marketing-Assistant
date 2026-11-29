@@ -24,6 +24,7 @@ import { addFeedReviewRoute } from './media/feed-review.js';
 import { addEditAdviceRoute } from './media/edit-advice.js';
 import { addVisualStandardRoutes } from './media/standards.js';
 import { addMemoryRoutes } from './ai/memory.js';
+import { addPerformanceRoutes } from './performance/routes.js';
 
 export interface RouteDeps {
   db: Db;
@@ -215,6 +216,7 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
   addKnowledgeRoutes(r, db);
   addContentRoutes(r, db, deps.media);
   addCalendarRoutes(r, db);
+  addPerformanceRoutes(r, db);
   addMediaRoutes(r, db, deps.media);
   addCollectionRoutes(r, db);
   addInstagramRoutes(r, db, deps.instagram);

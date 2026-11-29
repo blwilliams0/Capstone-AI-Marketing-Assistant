@@ -88,7 +88,7 @@ export function createSupabaseAuthenticator(verifier: TokenVerifier, db: Db): Au
   };
 }
 
-const MOCK_RESTAURANT_ID = '00000000-0000-0000-0000-00000000d3a0';
+export const MOCK_RESTAURANT_ID = '00000000-0000-0000-0000-00000000d3a0';
 
 /**
  * LOCAL DEVELOPMENT ONLY. Accepts "Bearer mock:<role>". loadConfig() refuses to start with

@@ -9,3 +9,5 @@ export * from './visual.js';
 export * from './memory.js';
 
 export * from "./instagram.js";
+
+export * from './performance.js';

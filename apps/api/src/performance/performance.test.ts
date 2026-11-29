@@ -1,0 +1,71 @@
+import request from 'supertest';
+import { expect, it } from 'vitest';
+import { createHarness } from '../testing/harness.js';
+
+it('reports complete Pacific-day activity and preserves private revisioned zero and unknown measurements', async () => {
+  const h = await createHarness();
+  try {
+    const admin = await h.addUser('admin');
+    const contributor = await h.addUser('contributor');
+    const viewer = await h.addUser('viewer');
+    const outside = await h.addUser('admin', { restaurantId: await h.addRestaurant('Other test restaurant') });
+    const api = request(h.app);
+    const post = (token: string, path: string, body: object) => api.post('/api' + path).auth(token, { type: 'bearer' }).send(body);
+    const get = (token: string, path: string) => api.get('/api' + path).auth(token, { type: 'bearer' });
+    const report = '/performance?from=2026-03-08&through=2026-03-08';
+    await h.db.query(`INSERT INTO content_items (restaurant_id,title,created_by,created_at)
+      SELECT restaurant_id, 'Fictional item ' || n, user_id, '2026-03-08T08:00Z'
+      FROM memberships CROSS JOIN generate_series(1,350) n WHERE user_id=$1`, [contributor.userId]);
+    await h.db.query(`INSERT INTO content_items (restaurant_id,title,created_by,created_at)
+      SELECT restaurant_id, seed.title, user_id, seed.at::timestamptz FROM memberships CROSS JOIN
+      (VALUES ('DEMO historic','2026-03-08T10:00Z'),('Next Pacific day','2026-03-09T07:00Z')) seed(title,at) WHERE user_id=$1`, [contributor.userId]);
+    expect((await get(admin.token, report).expect(200)).body.activity).toMatchObject({ created: 350, published: 0, averageDecisionHours: null });
+    const input = { metric: 'event_inquiries', kind: 'actual', value: 0, from: '2026-03-08', through: '2026-03-08',
+      collectedOn: '2026-03-09', source: 'event_summary', evidenceOwner: 'events', coverage: 'complete', channel: 'all', audience: 'all' };
+    const saved = await post(contributor.token, '/performance/measurements', input).expect(201);
+    const path = '/performance/measurements/' + saved.body.id;
+    await post(contributor.token, '/performance/measurements', input).expect(409);
+    await post(viewer.token, '/performance/measurements', input).expect(403);
+    await post(contributor.token, '/performance/measurements', { ...input, metric: 'event_revenue' }).expect(403);
+    await post(admin.token, '/performance/measurements', { ...input, metric: 'event_revenue', value: 400 }).expect(201);
+    await post(outside.token, path + '/decision', { revision: 1, decision: 'verified' }).expect(404);
+    expect((await get(viewer.token, report)).body.outcomes).toEqual([]);
+    await post(admin.token, path + '/decision', { revision: 1, decision: 'verified' }).expect(200);
+    expect((await get(viewer.token, report)).body.outcomes).toMatchObject([{ value: 0, verification: 'verified' }]);
+    await post(contributor.token, path + '/correct', { revision: 1, value: null, collectedOn: '2026-03-09',
+      source: 'event_summary', evidenceOwner: 'events', coverage: 'partial' }).expect(201);
+    expect((await get(viewer.token, report)).body.outcomes).toEqual([]);
+    const history = await get(admin.token, path).expect(200);
+    expect(history.body.versions).toMatchObject([{ value: null, verification: 'pending' }, { value: 0, verification: 'verified' }]);
+    await post(admin.token, path + '/decision', { revision: 2, decision: 'verified' }).expect(200);
+    expect((await get(viewer.token, report)).body.outcomes).toMatchObject([{ value: null, coverage: 'partial' }]);
+    expect((await get(outside.token, report)).body).toMatchObject({ activity: { created: 0 }, outcomes: [] });
+  } finally { await h.db.close(); }
+});
+
+it('counts resubmission and revisions separately from distinct content and formal publications', async () => {
+  const h = await createHarness();
+  try {
+    const writer = await h.addUser('contributor');
+    const reviewer = await h.addUser('approver');
+    const post = (token: string, path: string, body = {}) =>
+      request(h.app).post('/api' + path).auth(token, { type: 'bearer' }).send(body);
+    const created = await post(writer.token, '/posts', {
+      channel: 'instagram', audience: 'locals', angle: 'Fictional event', caption: 'Fictional original', origin: 'human',
+    }).expect(201);
+    const path = '/posts/' + created.body.itemId;
+    const first = await post(writer.token, path + '/submit').expect(201);
+    await post(reviewer.token, '/approvals/' + first.body.approvalId + '/reject', { note: 'Revise the copy' }).expect(200);
+    await post(writer.token, path + '/versions', { caption: 'Revised fictional copy' }).expect(201);
+    const second = await post(writer.token, path + '/submit').expect(201);
+    await post(reviewer.token, '/approvals/' + second.body.approvalId + '/approve').expect(200);
+    await post(writer.token, '/approvals/' + second.body.approvalId + '/posted', { digest: second.body.digest }).expect(200);
+    const from = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const through = new Date().toISOString().slice(0, 10);
+    const out = await request(h.app).get('/api/performance').query({ from, through }).auth(writer.token, { type: 'bearer' }).expect(200);
+    expect(out.body.activity).toMatchObject({ created: 1, revisions: 1, submitted: 1, requests: 2,
+      rejected: 1, approved: 1, pending: 0, decidedRequests: 2, published: 1,
+      distribution: [{ channel: 'instagram', audience: 'locals', count: 1 }] });
+    expect(out.body.activity.averageDecisionHours).toBeGreaterThanOrEqual(0);
+  } finally { await h.db.close(); }
+});
