@@ -72,10 +72,12 @@ export function InstagramCallback() {
   </Card>;
 }
 
+type ConnectionAction = 'authorize' | 'sync' | 'disconnect';
+
 export function InstagramConnection() {
   const { apiFetch, me } = useAuth();
   const [value, setValue] = useState<Connection>();
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<ConnectionAction>();
   const [error, setError] = useState('');
   const [scenario, setScenario] = useState('normal');
   const canManage = me?.capabilities.includes('channel.connect');
@@ -91,9 +93,9 @@ export function InstagramConnection() {
     return () => window.clearInterval(timer);
   }, [load, value?.state]);
 
-  async function act(action: 'authorize' | 'sync' | 'disconnect') {
+  async function act(action: ConnectionAction) {
     if (action === 'disconnect' && !window.confirm('Disconnect Instagram and remove the saved connection and synchronized previews from The Pocket?')) return;
-    setPending(true);
+    setPending(action);
     setError('');
     try {
       let body = {};
@@ -111,7 +113,7 @@ export function InstagramConnection() {
       }
       setValue(await response.json() as Connection);
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Instagram request failed.'); }
-    finally { setPending(false); }
+    finally { setPending(undefined); }
   }
 
   const state = value?.state;
@@ -120,14 +122,14 @@ export function InstagramConnection() {
   const reconnect = state === 'expired' || state === 'reauthorize' || state === 'failed';
   return <Card title={practice ? 'Fictional Instagram connection' : 'Instagram connection'}>
     <div className="space-y-3">
-      <p role="status">{pending && connected ? 'Synchronizing' : state ? labels[state] : 'Checking connection…'}{value?.username && ` · @${value.username}`}</p>
+      <p role="status">{pending === 'sync' ? 'Synchronizing' : state ? labels[state] : 'Checking connection…'}{value?.username && ` · @${value.username}`}</p>
       {state === 'not_configured' && <p className="text-sm text-studio-muted">An administrator must configure the server integration before connecting Instagram.</p>}
       {value?.lastSyncedAt && <p className="text-sm">Last successful refresh {new Date(value.lastSyncedAt).toLocaleString()}</p>}
       {value?.lastError === 'rate_limited' && <Alert kind="info">Instagram rate limited this refresh. Previously synchronized media remains available within its retention window.</Alert>}
       {value?.lastError === 'unavailable' && <Alert kind="info">Instagram was temporarily unavailable. Try another refresh later.</Alert>}
       {error && <Alert kind="error">{error}</Alert>}
       {canManage && state && state !== 'not_configured' && <div className="flex flex-wrap items-end gap-2">
-        {(state === 'disconnected' || reconnect) && <button className={buttonClass} type="button" disabled={pending}
+        {(state === 'disconnected' || reconnect) && <button className={buttonClass} type="button" disabled={Boolean(pending)}
           onClick={() => void act('authorize')}>{reconnect ? 'Reconnect' : practice ? 'Connect fictional Instagram' : 'Connect Instagram'}</button>}
         {connected && <>
           {practice && <label className="grid text-sm">Practice scenario
@@ -135,9 +137,9 @@ export function InstagramConnection() {
               <option value="normal">Normal refresh</option><option value="changed">Changed media</option>
               <option value="expired">Expired authorization</option><option value="rate_limited">Rate limited</option><option value="unavailable">Unavailable</option>
             </select></label>}
-          <button className={buttonClass} type="button" disabled={pending || state === 'syncing'} onClick={() => void act('sync')}>Refresh feed</button>
+          <button className={buttonClass} type="button" disabled={Boolean(pending) || state === 'syncing'} onClick={() => void act('sync')}>Refresh feed</button>
         </>}
-        {state !== 'disconnected' && <button className={secondaryButtonClass} type="button" disabled={pending}
+        {state !== 'disconnected' && <button className={secondaryButtonClass} type="button" disabled={Boolean(pending)}
           onClick={() => void act('disconnect')}>Disconnect</button>}
       </div>}
       {Boolean(value?.media.length) && <>
