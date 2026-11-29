@@ -145,3 +145,48 @@ it('persists structured brand findings with validated document locations and rec
     expect(revoked.body.messages[1].content).not.toContain('Quince tart');
   } finally { await h.db.close(); }
 });
+
+it('sends complete fictional menu evidence and confirmation status across all supported formats', async () => {
+  const calls: AnswerRequest[] = [];
+  const mock = createMockAiProvider();
+  const h = await createHarness({ ai: { ...mock, async answer(input) {
+    calls.push(input);
+    return { ...await mock.answer(input), text: 'A provisional fictional caption.', truncated: calls.length === 1 };
+  } } });
+  try {
+    const employee = await h.addUser('contributor');
+    const ask = (body: object) => request(h.app).post('/api/assistant/ask').auth(employee.token, { type: 'bearer' }).send(body);
+    for (const format of ['txt', 'pdf', 'docx', 'csv', 'xlsx']) {
+      const name = 'seasonal-menu.' + format;
+      const upload = await request(h.app).post('/api/assistant/documents').auth(employee.token, { type: 'bearer' })
+        .type('application/octet-stream').set('x-document-name', name)
+        .send(await readFile(new URL('./fixtures/' + name, import.meta.url)));
+      expect(upload.status, JSON.stringify(upload.body)).toBe(201);
+      const sent = await ask({ question: 'For this fictional exercise, write three concise Instagram captions.',
+        documentIds: [upload.body.id], documentPrivacyConfirmed: true });
+      expect(sent.status).toBe(200);
+      expect(sent.body.answer.includes('reached its length limit')).toBe(format === 'txt');
+      const context = calls.at(-1)!.question;
+      expect(context).toContain(name);
+      expect(context).toContain('"omittedBlocks":0');
+      const confirmed = context.toLowerCase().indexOf('confirmed', context.indexOf('"excerpts"'));
+      const squash = context.indexOf('Roasted Delicata Squash');
+      const risotto = context.indexOf('Mushroom Risotto');
+      const tart = context.indexOf('Pear and Almond Tart');
+      const unconfirmed = context.toLowerCase().indexOf('unconfirmed', tart);
+      const duck = context.indexOf('Seared Duck Breast');
+      expect(confirmed, format).toBeGreaterThan(-1);
+      expect([squash, risotto, tart, unconfirmed, duck].every((position, i, all) => position > (all[i - 1] ?? confirmed)), format + ': ' + context).toBe(true);
+      for (const description of ['whipped ricotta, toasted hazelnuts, brown butter', 'wild mushrooms, Parmesan, thyme', 'poached pear, almond cream, vanilla ice cream']) {
+        expect(context.replace(/\\n/g, ' ').replace(/\s+/g, ' ')).toContain(description);
+      }
+      if (format === 'txt') {
+        expect(context).toMatch(/Roasted Delicata Squash[^}]+Line 9/);
+        expect(context).toMatch(/Seared Duck Breast[^}]+Line 14/);
+        const follow = await ask({ question: 'Shorten the second caption.', conversationId: sent.body.conversationId });
+        expect(follow.status).toBe(200);
+        expect(calls.at(-1)!.question).toContain('Mushroom Risotto');
+      }
+    }
+  } finally { await h.db.close(); }
+}, 60_000);

@@ -234,3 +234,7 @@ Track approved post counts, approval turnaround, edit and rejection counts, manu
 ### M6 hardening and handoff
 
 Coordinate ownership and migration numbers before starting overlapping implementation. The new collection sharing rules, historical recipes, image processing, exact-version approval, retention and preferred context require security and end-to-end review. Production integration verification, deployment, staff documentation, administrator documentation, and operational and client handoff remain milestone work.
+
+### Live evaluation refinement
+
+Advisor supplies complete indexed small attachments and retrieves bounded neighboring sections from larger uploads. Source locations, status headings, table headers and coverage stay with the working evidence. Both Advisor composers support mixed file drops and pasted images alongside the existing picker. [Evaluation plan](AI_EVALUATION.md)

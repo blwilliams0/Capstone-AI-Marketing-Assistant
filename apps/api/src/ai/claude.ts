@@ -108,7 +108,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false)
           }
         }
       }
-      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false };
+      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false, truncated: response.stop_reason === 'max_tokens' };
     },
 
     async structured<T>(req: StructuredRequest<T>) {

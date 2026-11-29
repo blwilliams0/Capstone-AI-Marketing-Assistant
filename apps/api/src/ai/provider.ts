@@ -40,6 +40,7 @@ export interface AnswerResult {
   usage: AiUsage;
   model: string;
   refused: boolean;
+  truncated?: boolean;
 }
 
 export interface StructuredRequest<T> {

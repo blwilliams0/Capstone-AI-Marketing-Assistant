@@ -571,3 +571,11 @@ Final acceptance passed `npm test` (265 tests: 186 API, 63 database, 9 worker, 7
 - The bundle check verifies manifest names, standalone launch and scope, PNG dimensions and icon links, network-only fallback behavior and exclusion of private API traffic. Native installation on macOS, iOS, Android and Windows remains unverified. Hosted email-provider delivery and live AI remain outside this acceptance run. No production service or live AI provider was contacted.
 
 Final checks passed at the Phase 4F.3 implementation checkpoint: build, typecheck, lint, bundle verification, and 274 automated tests, including 14 fresh migration and security checks. The dependency lockfile is unchanged.
+
+## Document retrieval and composer refinement
+
+The Test 02 regression uses the same fictional seasonal menu in TXT, PDF, DOCX, CSV, and XLSX. Provider spies verify all four dishes, the pending duck status, descriptions, source locations, working-evidence guidance, follow-up continuity, and the explicit notice for a truncated answer. Bounded selection tests verify neighboring content, retained status headings and table headers, and named omissions. Existing tests cover mixed photo/document provider input, authorized source attribution and revocation.
+
+In isolated Chromium, a native mixed drop on At a Glance uploaded the test menu and photo, displayed progress, and rejected the unsupported file. Removing the document left the typed prompt intact. Pasting a PNG into Advisor attached it and kept the typed prompt and the consent gate. The browser checks used fictional files and did not submit the prompt. Real-provider Test 02 has yet to be repeated.
+
+Final verification passed build, typecheck, lint, bundle checks and 278 automated tests. Vite reported the 500.95 kB main-chunk size warning. No paid provider calls were made.

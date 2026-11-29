@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
+import { imageAccept, pastedImages, prepareAttachments } from './attachment-files';
 import { secondaryButtonClass } from '../ui';
 
 export const iconPaths = {
@@ -30,8 +31,6 @@ export function ThinkingBowl({ label = 'AI Advisor is preparing a response' }: {
     </svg>
   </span>;
 }
-
-const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
 export function usePhotoAdviceAvailable() {
   const { apiFetch, me } = useAuth();
@@ -67,6 +66,10 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [attachedPhotos, setAttachedPhotos] = useState<VisualAsset[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const uploading = useRef(false);
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -94,53 +97,64 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     textarea.current?.focus();
   }
 
-  async function upload(file?: File) {
-    if (!file || loading || attachedPhotos.length >= 3) return;
-    setError('');
-    if (!imageTypes.includes(file.type) || file.size > 10 * 1024 * 1024) {
-      setError('Choose a JPEG, PNG or WebP up to 10 MB.');
-      return;
-    }
-    setLoading(true);
-    try {
-      const label = [...file.name.replace(/\.[^.]+$/, '')].slice(0, 95).join('') || 'Photo';
-      const res = await apiFetch('/api/visual/assets', { method: 'POST', body: file,
-        headers: { 'X-Photo-Id': crypto.randomUUID(), 'X-Photo-Label': encodeURIComponent(label) } });
-      if (!res.ok) throw new Error(await readError(res));
-      attach(await res.json() as VisualAsset);
-    } catch (failure) { setError((failure as Error).message); }
-    finally { setLoading(false); }
-  }
-
-  async function readDocuments(files: File[]) {
-    if (!files.length || loading) return;
-    if (documents.length + files.length > 3) {
-      setError('Attach up to three documents per message.');
-      return;
-    }
-    setError('');
-    setLoading(true);
-    try {
-      for (const file of files) {
-        if (!file.size || file.size > 5 * 1024 * 1024 || !/\.(pdf|docx|xlsx|txt|csv)$/i.test(file.name)) {
-          setError(`${file.name}: choose a supported nonempty document up to 5 MB.`);
-          continue;
-        }
-        const response = await apiFetch('/api/assistant/documents', { method: 'POST',
-          headers: { 'X-Document-Name': encodeURIComponent(file.name) },
-          body: file.slice(0, file.size, 'application/octet-stream') });
-        if (!response.ok) {
-          setError(`${file.name}: ${await readError(response)}`);
-          continue;
-        }
-        const attachment = await response.json() as DocumentAttachment;
-        setDocuments((existing) => [...existing, attachment]);
+  useEffect(() => {
+    function preventFileNavigation(event: DragEvent) {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+      if (event.type === 'drop') {
+        dragDepth.current = 0;
+        setDragging(false);
       }
-      setDocumentConsent(false);
-      setPicker(undefined);
-      textarea.current?.focus();
-    } catch (failure) { setError((failure as Error).message); }
-    finally { setLoading(false); }
+    }
+    window.addEventListener('dragover', preventFileNavigation);
+    window.addEventListener('drop', preventFileNavigation);
+    return () => {
+      window.removeEventListener('dragover', preventFileNavigation);
+      window.removeEventListener('drop', preventFileNavigation);
+    };
+  }, []);
+
+  async function receive(files: File[]) {
+    if (!files.length) return;
+    if (disabled || pending || loading || uploading.current) {
+      setError('Wait for the current request or attachment to finish before adding files.');
+      return;
+    }
+    const { accepted, errors } = prepareAttachments(files,
+      { photo: attachedPhotos.length, document: documents.length }, Boolean(attachmentTools));
+    setError(errors.join(' '));
+    if (!accepted.length) return;
+    uploading.current = true;
+    setLoading(true);
+    setPicker(undefined);
+    try {
+      for (const [index, { file, kind }] of accepted.entries()) {
+        const name = file.name || 'Pasted photo';
+        setProgress(`Uploading and processing ${name} (${index + 1} of ${accepted.length})…`);
+        try {
+          if (kind === 'photo') {
+            const label = [...name.replace(/\.[^.]+$/, '')].slice(0, 95).join('') || 'Photo';
+            const response = await apiFetch('/api/visual/assets', { method: 'POST', body: file,
+              headers: { 'X-Photo-Id': crypto.randomUUID(), 'X-Photo-Label': encodeURIComponent(label) } });
+            if (!response.ok) throw new Error(await readError(response));
+            attach(await response.json() as VisualAsset);
+          } else {
+            const response = await apiFetch('/api/assistant/documents', { method: 'POST',
+              headers: { 'X-Document-Name': encodeURIComponent(name) }, body: file.slice(0, file.size, 'application/octet-stream') });
+            if (!response.ok) throw new Error(await readError(response));
+            const attachment = await response.json() as DocumentAttachment;
+            setDocuments((existing) => [...existing, attachment]);
+            setDocumentConsent(false);
+          }
+        } catch (failure) {
+          errors.push(`${name}: ${failure instanceof Error ? failure.message : 'Could not attach this file.'}`);
+          setError(errors.join(' '));
+        }
+      }
+    } finally {
+      uploading.current = false;
+      setLoading(false);
+      setProgress('');
+    }
   }
 
   async function discard(file: DocumentAttachment) {
@@ -172,24 +186,40 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   }, [value, pending]);
 
   const tool = 'grid size-9 place-items-center rounded-full text-studio-muted hover:bg-studio-linen disabled:opacity-50';
-  return <form className="relative rounded-[20px] border border-studio-ivory bg-studio-pearl p-3 sm:p-4"
+  return <form className={`relative rounded-[20px] border border-studio-ivory bg-studio-pearl p-3 sm:p-4 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
+    onDragEnter={(event) => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      dragDepth.current++;
+      setDragging(true);
+    }}
+    onDragOver={(event) => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = disabled || pending || loading ? 'none' : 'copy';
+    }}
+    onDragLeave={() => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDragging(false);
+    }}
+    onDrop={(event) => {
+      if (!event.dataTransfer.types.includes('Files') && !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      void receive(Array.from(event.dataTransfer.files));
+    }}
+    onPaste={(event) => {
+      const images = pastedImages(event.clipboardData);
+      if (!images.length) return;
+      event.preventDefault();
+      void receive(images);
+    }}
     onSubmit={(event) => { event.preventDefault(); send(); }}
     onKeyDown={(event) => {
       if (event.key === 'Escape' && picker) { setPicker(undefined); launchButton.current?.focus(); }
     }}>
-    <div className="relative">
-      {home && !value && <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 text-studio-muted">What are we <em>cookin’</em> up today?</span>}
-      <textarea ref={textarea} aria-label="Ask AI Advisor" placeholder={home ? undefined : 'Ask a marketing question…'}
-        rows={3} maxLength={2000} value={value} onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            send();
-          }
-        }} className="block w-full resize-y bg-transparent px-1 py-1 text-base" />
-    </div>
-    {documentAction && <button type="button" className="mb-2 text-sm underline underline-offset-4"
-      disabled={disabled || pending || loading || documents.length >= 3} onClick={() => documentInput.current?.click()}>Upload documents</button>}
+    {dragging && <div role="status" className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[20px] bg-studio-ivory/90 font-semibold text-studio-slate">Drop files here.</div>}
     {attachedPhotos.length > 0 && <div className="my-2 space-y-2 text-sm">
       <ol className="flex flex-wrap gap-3">{attachedPhotos.map((photo, index) =>
         <PhotoAttachment key={photo.id} photo={photo} index={index} remove={() => {
@@ -205,15 +235,28 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       </li>)}</ul>
       <label className="flex items-start gap-2"><input type="checkbox" checked={documentConsent} onChange={(event) => setDocumentConsent(event.target.checked)} /> I may use these files and they contain no private guest or employee information.</label>
     </div>}
+    <div className="relative">
+      {home && !value && <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 text-studio-muted">What are we <em>cookin’</em> up today?</span>}
+      <textarea ref={textarea} aria-label="Ask AI Advisor" placeholder={home ? undefined : 'Ask a marketing question…'}
+        rows={3} maxLength={2000} value={value} onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            send();
+          }
+        }} className="block w-full resize-y bg-transparent px-1 py-1 text-base" />
+    </div>
+    {documentAction && <button type="button" className="mb-2 text-sm underline underline-offset-4"
+      disabled={disabled || pending || loading || documents.length >= 3} onClick={() => documentInput.current?.click()}>Upload documents</button>}
     {error && <p role="alert" className="my-2 text-sm text-studio-ink">{error}</p>}
-    {loading && <p role="status" className="text-sm text-studio-muted">Preparing attachments</p>}
+    {loading && <p role="status" className="text-sm text-studio-muted">{progress || 'Preparing attachments'}</p>}
     <div className="relative mt-2 flex items-center gap-1">
       <input ref={documentInput} type="file" hidden multiple accept=".pdf,.docx,.xlsx,.txt,.csv"
-        onChange={(event) => { void readDocuments(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+        onChange={(event) => { void receive(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
       <button type="button" className={tool} aria-label="Add to prompt" title="Add to prompt" aria-expanded={picker === 'actions'} disabled={pending || loading}
         onClick={(event) => { launchButton.current = event.currentTarget; setPicker(picker === 'actions' ? undefined : 'actions'); }}><StudioIcon name="plus" /></button>
       {attachmentTools && <>
-        <input ref={fileInput} type="file" hidden accept={imageTypes.join(',')} onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ''; }} />
+        <input ref={fileInput} type="file" hidden multiple accept={imageAccept} onChange={(event) => { void receive(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
         <button type="button" className={tool} aria-label="Attach photos" title="Attach up to three photos" aria-expanded={picker === 'photos'} disabled={pending || loading || attachedPhotos.length >= 3}
           onClick={(event) => { launchButton.current = event.currentTarget; if (picker === 'photos') setPicker(undefined); else void choosePhotos(); }}><StudioIcon name="photo" /></button>
       </>}
