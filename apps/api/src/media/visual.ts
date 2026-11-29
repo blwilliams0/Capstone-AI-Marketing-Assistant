@@ -146,6 +146,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
     if (!req.auth!.capabilities.includes('content.draft')) return res.status(403).json({ error: 'Photo access denied.' });
     const actor = req.auth!;
     const { ids, startConversation, request = 'Compare the selected photographs and explain their suitability.', conversationId, mode } = parsed.data;
+    const saveInConversation = startConversation || mode === 'brand_consistency';
     if (conversationId && !await ownsConversation(db, actor, conversationId)) return res.status(404).json({ error: 'Conversation unavailable.' });
     const assets = await db.query<{ id: string; label: string; bytes: string }>(
       `SELECT a.id, a.label, encode(a.image_bytes, 'base64') AS bytes FROM visual_assets a WHERE ${visibleAsset}
@@ -156,7 +157,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
     try {
       const provider = await guard(deps, actor, 'photo_review');
       const simulated = provider.name === 'mock';
-      const references = (simulated || liveReferences) && (conversationId || startConversation)
+      const references = (simulated || liveReferences) && (conversationId || saveInConversation)
         ? await approvedReferenceImages(db, actor, ids, request, !simulated) : [];
       const referenceVersions = references.map(({ versionId }) => versionId);
       const documents = mode === 'brand_consistency'
@@ -209,7 +210,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
           SELECT $1, $2, x.id, (x.ordinality-1)::int FROM unnest($3::uuid[]) WITH ORDINALITY AS x(id, ordinality)`,
           [review!.id, actor.restaurantId, parsed.data.ids]);
         let thread = conversationId;
-        if (!thread && startConversation) {
+        if (!thread && saveInConversation) {
           const [created] = await tx.query<{ id: string }>(`INSERT INTO conversations (restaurant_id,user_id,title)
             VALUES ($1,$2,$3) RETURNING id`, [actor.restaurantId, actor.userId, request.slice(0, 80)]);
           thread = created!.id;

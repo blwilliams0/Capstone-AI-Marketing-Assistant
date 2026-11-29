@@ -172,6 +172,18 @@ it('shares standalone learning text only with consent and retrieves it only afte
     expect(evidence.at(-1)).toContain(share.body);
     expect(evidence.at(-1)).toContain(share.evidence);
     expect(evidence.at(-1)).not.toContain('Private fixture detail.');
+    await post(admin.token, '/knowledge/' + proposal.body.itemId + '/retire').send({ reason: 'Practice revision' }).expect(200);
+    await ask().expect(200);
+    expect(evidence.at(-1)).not.toContain(share.body);
+    const additional = await post(author.token, '/assistant/feedback').send({
+      conversationId: first.body.conversationId, rating: 'correction', note: 'Another private note',
+    }).expect(201);
+    const declined = await post(author.token, '/assistant/feedback/' + additional.body.id + '/propose')
+      .send({ title: 'Lighting proposal to reject', body: 'Rejected fictional guidance about lighting.', shareConfirmed: true }).expect(201);
+    await post(admin.token, '/knowledge/versions/' + declined.body.versionId + '/reject').send({ note: 'Practice rejection' }).expect(200);
+    await ask().expect(200);
+    expect(evidence.at(-1)).not.toContain('Rejected fictional guidance');
+
   } finally { await h.db.close(); }
 });
 
