@@ -1,3 +1,4 @@
+import { addDocumentRoutes } from './documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import type { Db } from '@the-pocket/db';
@@ -221,6 +222,7 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
   addEditAdviceRoute(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveReferenceImages);
   addInterviewRoutes(r, aiDeps, deps.aiLimit);
   addAssistantRoutes(r, aiDeps, deps.aiLimit);
+  addDocumentRoutes(r, db, deps.aiLimit);
 
   return r;
 }

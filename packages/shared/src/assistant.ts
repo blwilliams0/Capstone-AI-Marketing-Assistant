@@ -11,9 +11,11 @@ export const askSchema = z.object({
   conversationId: z.string().uuid().optional(),
   feedEvaluationId: z.uuid().optional(),
   documents: z.array(advisorDocumentSchema).max(3).optional(),
+  documentIds: z.array(z.uuid()).max(3).refine((ids) => new Set(ids).size === ids.length).optional(),
   documentPrivacyConfirmed: z.literal(true).optional(),
   mode: z.enum(['brand_consistency', 'strategy']).optional(),
-}).refine((request) => !request.documents?.length || request.documentPrivacyConfirmed === true, {
+}).refine((request) => ((request.documents?.length ?? 0) + (request.documentIds?.length ?? 0) <= 3)
+  && ((!request.documents?.length && !request.documentIds?.length) || request.documentPrivacyConfirmed === true), {
   message: 'Confirm that you are allowed to use these documents and they contain no private guest or employee information.',
 });
 export type AskRequest = z.infer<typeof askSchema>;
@@ -87,4 +89,20 @@ export interface DraftResponse {
 export interface AssistantStatus {
   available: boolean;
   provider: 'anthropic' | 'mock' | 'disabled';
+}
+
+export const documentFormatSchema = z.enum(['pdf', 'docx', 'xlsx', 'txt', 'csv']);
+export type DocumentFormat = z.infer<typeof documentFormatSchema>;
+export interface DocumentBlock {
+  location: string;
+  text: string;
+}
+export interface DocumentAttachment {
+  id: string;
+  name: string | null;
+  format: DocumentFormat | null;
+  sizeBytes: number | null;
+  createdAt: string;
+  expiresAt: string;
+  state: 'active' | 'removed' | 'deleted' | 'expired';
 }

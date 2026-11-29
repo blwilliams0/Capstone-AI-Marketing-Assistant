@@ -35,7 +35,7 @@ try {
   const ai = createClaudeAiProvider(createClaudeClient(config.anthropicApiKey!));
   const started = Date.now();
   const res = await ask({ db, ai, budgetUsd: config.aiMonthlyBudgetUsd }, actor, { question });
-  if (res === 'not_found') throw new Error('conversation not found');
+  if (typeof res === 'string') throw new Error('Conversation or document unavailable.');
   const [u] = await db.query<Record<string, unknown>>(
     `SELECT model, outcome, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd
      FROM ai_usage_events WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 1`,

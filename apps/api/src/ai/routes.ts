@@ -1,3 +1,4 @@
+import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import { askSchema, draftRequestSchema, type AssistantStatus } from '@the-pocket/shared';
@@ -37,6 +38,8 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     try {
       const out = await ask(deps, req.auth!, b.data);
       if (out === 'not_found') res.status(404).json({ error: 'Conversation not found.' });
+      else if (out === 'document_unavailable') res.status(409).json({ error: 'An attachment is unavailable. Remove it and upload it again.' });
+      else if (out === 'document_private_data') res.status(422).json({ error: 'An attachment appears to contain private contact or identity information. Remove it and upload a redacted copy.' });
       else res.json(out);
     } catch (err) {
       if (!handleAiError(err, res)) throw err;
@@ -68,7 +71,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
       `SELECT id, role, content, sources, created_at FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq`,
       [conv.id],
     );
-    res.json({ conversation: conv, messages });
+    res.set('Cache-Control', 'no-store').json({ conversation: conv, messages, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
   });
 
   r.post('/drafts/generate', 'content.draft', aiLimit, async (req, res) => {

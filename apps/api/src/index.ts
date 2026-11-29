@@ -1,3 +1,4 @@
+import { cleanupAdvisorDocuments } from './documents/routes.js';
 import { createPgDb, type Db } from '@the-pocket/db';
 import { createApp } from './app.js';
 import { createSupabaseAuthAdmin } from './auth/auth-admin.js';
@@ -71,8 +72,14 @@ const server = app.listen(config.port, hostname, () => {
   }
 });
 
+const documentCleanup = setInterval(() => {
+  void cleanupAdvisorDocuments(db).catch(() => console.error('Document cleanup failed.'));
+}, 15 * 60 * 1000);
+documentCleanup.unref();
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    clearInterval(documentCleanup);
     server.close(() => {
       void db.close().finally(() => process.exit(0));
     });

@@ -1,3 +1,4 @@
+import { canReplayDocumentHistory } from '../documents/routes.js';
 import sharp from 'sharp';
 import { practicePhotoPresets, visualEditRequestSchema, visualEditResultSchema, type VisualEditResult } from '@the-pocket/shared';
 import type { RequestHandler } from 'express';
@@ -57,7 +58,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       const [owned] = await deps.db.query('SELECT id FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3',
         [conversationId, actor.restaurantId, actor.userId]);
       if (!owned) return res.status(404).json({ error: 'Conversation unavailable.' });
-      conversation = (await deps.db.query<{ role: string; content: string }>(`SELECT role, left(content, 600) AS content
+      if (await canReplayDocumentHistory(deps.db, actor.restaurantId, actor.userId, conversationId)) conversation = (await deps.db.query<{ role: string; content: string }>(`SELECT role, left(content, 600) AS content
         FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT 4`, [conversationId])).reverse();
     }
     const [asset] = await deps.db.query<{ bytes: string }>(
