@@ -142,6 +142,11 @@ export function Layout() {
           <div className="mt-6 border-t border-stone-400/50 px-3 pt-4 text-sm">
             <p className={mode === 'rail' ? 'font-medium lg:sr-only' : 'font-medium'}>{me.name}</p>
             <p className={`capitalize text-stone-300 ${mode === 'rail' ? 'lg:sr-only' : ''}`}>{me.role}</p>
+            {mode !== 'rail' && <details className="mt-3 text-xs">
+              <summary className="cursor-pointer underline underline-offset-4">Install the studio</summary>
+              <p className="mt-2">On iPhone, open in Safari, tap Share, then Add to Home Screen.</p>
+              <p className="mt-2">On compatible Android or desktop browsers, look for Install or Add to Home screen in the browser menu.</p>
+            </details>}
             <button onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="mt-3 flex items-center gap-2 underline underline-offset-4"><StudioIcon name="exit" /><span className={mode === 'rail' ? 'lg:sr-only' : ''}>Sign out</span></button>
           </div>
         </div>

@@ -15,7 +15,7 @@ export function StudioIdentity({ sidebar = false }: { sidebar?: boolean }) {
         ? <p className="font-serif text-3xl font-semibold leading-none">The Pocket</p>
         : <img src="/brand/the-pocket-logo.png" alt="The Pocket, Carmel-by-the-Sea"
             onError={() => setAssetMissing(true)}
-            className={sidebar ? 'max-h-16 max-w-28 object-contain brightness-0 invert' : 'max-h-24 w-auto object-contain'} />}
+            className={sidebar ? 'max-h-20 max-w-28 rounded bg-studio-pearl object-contain' : 'max-h-24 w-auto object-contain'} />}
       <p className={`mt-2 text-xs font-semibold tracking-widest uppercase ${sidebar ? 'text-studio-ivory' : 'text-studio-muted'}`}>Marketing Studio</p>
     </div>
   );
