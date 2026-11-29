@@ -1,3 +1,4 @@
+import { InstagramConnection } from '../visual/InstagramConnection';
 import { PracticeInstagram } from '../visual/PracticeInstagram';
 import { Link } from 'react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -228,7 +229,8 @@ function Planner({ storageKey }: { storageKey: string }) {
     {error && <Alert kind="error">{error}</Alert>}
     {storageError && <Alert kind="info">{storageError}</Alert>}
     {notice && <Alert kind="success">{notice}</Alert>}
-    {__MOCK_AUTH__ && <PracticeInstagram />}
+    <InstagramConnection />
+    {__MOCK_AUTH__ && <details><summary className="cursor-pointer text-sm">Original practice connector</summary><PracticeInstagram /></details>}
     <Card title="Saved layouts">
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm font-semibold">Open layout

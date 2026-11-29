@@ -1,3 +1,4 @@
+import { InstagramCallback } from './visual/InstagramConnection';
 import { Navigate, Route, Routes } from 'react-router';
 import { useAuth } from './auth';
 import { Layout } from './Layout';
@@ -53,6 +54,7 @@ export default function App() {
             <Route index element={<Home />} />
             <Route path="assistant" element={<Assistant />} />
             <Route path="visual" element={<VisualStudio />} />
+            <Route path="instagram/callback" element={<InstagramCallback />} />
             <Route path="feed-planner" element={<FeedPlanner />} />
             <Route path="create" element={<Draft />} />
             <Route path="posts" element={<Posts />} />

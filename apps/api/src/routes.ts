@@ -1,3 +1,4 @@
+import { addInstagramRoutes, type InstagramSettings } from './instagram/connection.js';
 import { addDocumentRoutes } from './documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
@@ -31,6 +32,7 @@ export interface RouteDeps {
   ai: AiProvider | null;
   aiBudgetUsd: number;
   practiceInstagram?: boolean;
+  instagram?: InstagramSettings;
   livePhotoAdvice?: boolean;
   liveReferenceImages?: boolean;
   evaluationMaxCalls?: number;
@@ -213,6 +215,7 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
   addCalendarRoutes(r, db);
   addMediaRoutes(r, db, deps.media);
   addCollectionRoutes(r, db);
+  addInstagramRoutes(r, db, deps.instagram);
   addPracticeInstagramRoutes(r, db, deps.practiceInstagram === true);
   addMemoryRoutes(r, db);
   addVisualStandardRoutes(r, db);

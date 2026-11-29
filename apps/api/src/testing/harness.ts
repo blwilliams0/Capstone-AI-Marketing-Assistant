@@ -39,7 +39,7 @@ export interface SignOverrides {
 }
 
 export async function createHarness(
-  opts: { practiceInstagram?: boolean; livePhotoAdvice?: boolean; liveReferenceImages?: boolean; evaluationMaxCalls?: number; withAuthAdmin?: boolean; ai?: AiProvider | null; aiBudgetUsd?: number; rateLimits?: AppDeps['rateLimits']; media?: MediaStore } = {},
+  opts: { instagram?: AppDeps['instagram']; practiceInstagram?: boolean; livePhotoAdvice?: boolean; liveReferenceImages?: boolean; evaluationMaxCalls?: number; withAuthAdmin?: boolean; ai?: AiProvider | null; aiBudgetUsd?: number; rateLimits?: AppDeps['rateLimits']; media?: MediaStore } = {},
 ): Promise<Harness> {
   const withAuthAdmin = opts.withAuthAdmin ?? true;
   const db = await createTestDb();
@@ -66,6 +66,7 @@ export async function createHarness(
     ai: opts.ai ?? null,
     aiBudgetUsd: opts.aiBudgetUsd,
     practiceInstagram: opts.practiceInstagram,
+    instagram: opts.instagram,
     livePhotoAdvice: opts.livePhotoAdvice,
     liveReferenceImages: opts.liveReferenceImages,
     evaluationMaxCalls: opts.evaluationMaxCalls,

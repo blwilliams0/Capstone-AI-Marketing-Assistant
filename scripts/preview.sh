@@ -61,6 +61,11 @@ export API_PORT="$api_port" WEB_ORIGIN="http://127.0.0.1:$web_port" VITE_API_URL
 export POCKET_PREVIEW_MEDIA_DIR="$preview_dir/media"
 export POCKET_PREVIEW_PROXY="http://127.0.0.1:$api_port"
 unset SUPABASE_URL SUPABASE_SECRET_KEY
+export INSTAGRAM_ENABLED=false
+if [[ ! -s "$preview_dir/instagram-practice-key" ]]; then
+  node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > "$preview_dir/instagram-practice-key"
+fi
+export INSTAGRAM_PRACTICE_KEY="$(cat "$preview_dir/instagram-practice-key")"
 
 echo "Building the API and its dependencies (unchanged artifacts are cached)…"
 npm run build -- --filter=@the-pocket/api --concurrency=2

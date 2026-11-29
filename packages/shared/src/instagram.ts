@@ -18,3 +18,13 @@ export interface PracticeInstagramConnection {
   lastError: 'expired' | 'rate_limited' | 'unavailable' | null;
   media: InstagramMedia[];
 }
+
+export interface InstagramConnection {
+  mode: 'disabled' | 'practice' | 'live';
+  state: 'not_configured' | 'disconnected' | 'connected' | 'syncing' | 'expired' | 'reauthorize' | 'failed';
+  username: string | null;
+  lastAttemptAt: string | null;
+  lastSyncedAt: string | null;
+  lastError: 'expired' | 'rate_limited' | 'unavailable' | 'reauthorize' | null;
+  media: (InstagramMedia & { hasPreview: boolean })[];
+}

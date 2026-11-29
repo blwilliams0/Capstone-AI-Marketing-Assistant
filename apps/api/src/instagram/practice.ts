@@ -15,15 +15,15 @@ export interface PublishedMediaReader {
   page(cursor?: string): Promise<unknown>;
 }
 
-const pageSchema = z.object({ items: z.array(instagramMediaSchema).max(30), next: z.string().min(1).max(1000).optional() });
-export async function fetchPublishedMedia(reader: PublishedMediaReader) {
-  const seen = new Map<string, InstagramMedia>();
+const pageSchema = z.object({ items: z.array(instagramMediaSchema.extend({ previewUrl: z.string().max(4096).optional() })).max(30), next: z.string().min(1).max(1000).optional() });
+export async function fetchPublishedMedia(reader: PublishedMediaReader, recentWindow = false) {
+  const seen = new Map<string, InstagramMedia & { previewUrl?: string }>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < 5; page++) {
     const { items, next } = pageSchema.parse(await reader.page(cursor));
     for (const entry of items) if (!seen.has(entry.id)) seen.set(entry.id, entry);
-    if (!next) return [...seen.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 30);
+    if (!next || (recentWindow && seen.size >= 30)) return [...seen.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 30);
     if (cursors.has(next)) throw new Error('Repeated Instagram cursor.');
     cursors.add(next);
     cursor = next;

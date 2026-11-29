@@ -1,5 +1,9 @@
 # Development Status
 
+## Marketing Studio Phase 4C.1
+
+Feed Preview has a management connection panel and a separate recent published media section. Migration 022 adds tenant-bound OAuth state, encrypted credentials and generation-checked sync snapshots. The official read-only adapter is disabled until configured. Cloud Chromium exercised fictional authorization, image and thumbnail loading, rate-limit preservation, expiry, reconnect, reload, role restriction and disconnect. External account eligibility, review and authorization remain future rollout work. The combined grid and whole-feed analysis are assigned to Phase 4C.2. [Setup](INSTAGRAM_SETUP.md) · [Verification](TEST_LOG.md)
+
 ## Marketing Studio Phase 4A
 
 The existing Advisor composer supports PDF, DOCX, XLSX, TXT and CSV. It stages private, bounded extracts, renders filename, type and size chips, and hands opaque attachment IDs from At a Glance into Advisor. Owners can reopen extracts, remove documents from active context or delete stored extracts. Prior conversation messages remain visible.

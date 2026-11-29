@@ -6,6 +6,10 @@ const metaPageSchema = z.object({
     id: z.string().regex(/^\d{1,40}$/),
     media_type: z.enum(['IMAGE', 'CAROUSEL_ALBUM', 'VIDEO']),
     timestamp: z.string().max(50),
+    media_url: z.string().max(4096).nullish(),
+    thumbnail_url: z.string().max(4096).nullish(),
+    children: z.object({ data: z.array(z.object({ media_type: z.enum(['IMAGE','VIDEO']),
+      media_url: z.string().max(4096).nullish(), thumbnail_url: z.string().max(4096).nullish() })).max(20) }).optional(),
   })).max(30),
   paging: z.object({
     next: z.string().optional(),
@@ -20,7 +24,7 @@ export class InstagramReadError extends Error {
   }
 }
 
-async function boundedJson(response: Response) {
+export async function boundedJson(response: Response, preserveAccountIds = false) {
   const reader = response.body?.getReader();
   if (!reader) throw new InstagramReadError('unavailable');
   const decoder = new TextDecoder();
@@ -29,7 +33,9 @@ async function boundedJson(response: Response) {
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) return JSON.parse(text + decoder.decode()) as unknown;
+      if (done) return JSON.parse(text + decoder.decode(),
+        (key, value, context?: { source?: string }) => preserveAccountIds && key === 'user_id' && typeof value === 'number'
+          ? context?.source ?? value : value) as unknown;
       size += value.length;
       if (size > 128 * 1024) throw new InstagramReadError('unavailable');
       text += decoder.decode(value, { stream: true });
@@ -39,7 +45,7 @@ async function boundedJson(response: Response) {
 
 /** Reads one bounded page for a server-supplied professional account and token. */
 export function createMetaMediaReader(input: {
-  accountId: string; apiVersion: string; token: string; fetcher?: typeof fetch;
+  accountId: string; apiVersion: string; token: string; previews?: boolean; fetcher?: typeof fetch;
 }): PublishedMediaReader {
   if (!/^\d{1,40}$/.test(input.accountId) || !/^v\d{1,3}\.\d{1,2}$/.test(input.apiVersion) || !input.token.trim()) {
     throw new Error('Invalid server-side Instagram reader configuration.');
@@ -48,7 +54,7 @@ export function createMetaMediaReader(input: {
   return {
     async page(cursor) {
       const url = new URL(`https://graph.instagram.com/${input.apiVersion}/${input.accountId}/media`);
-      url.searchParams.set('fields', 'id,media_type,timestamp');
+      url.searchParams.set('fields', input.previews ? 'id,media_type,timestamp,media_url,thumbnail_url,children.limit(1){media_type,media_url,thumbnail_url}' : 'id,media_type,timestamp');
       url.searchParams.set('limit', '24');
       if (cursor) url.searchParams.set('after', cursor);
       try {
@@ -68,10 +74,17 @@ export function createMetaMediaReader(input: {
         const data = metaPageSchema.parse(await boundedJson(response));
         if (data.paging?.next && !data.paging.cursors?.after) throw new InstagramReadError('unavailable');
         return {
-          items: data.data.map((item) => ({
-            id: item.id, kind: mediaKind[item.media_type], title: 'Instagram ' + mediaKind[item.media_type],
+          items: data.data.map((item) => {
+            const cover = item.children?.data[0];
+            return {
+            id: item.id, kind: mediaKind[item.media_type],
+            title: 'Instagram ' + mediaKind[item.media_type],
+            previewUrl: (item.media_type === 'VIDEO' ? item.thumbnail_url
+              : item.media_type === 'CAROUSEL_ALBUM' && cover
+                ? (cover.media_type === 'VIDEO' ? cover.thumbnail_url : cover.media_url) ?? item.media_url : item.media_url) ?? undefined,
             publishedAt: new Date(item.timestamp).toISOString(),
-          })),
+            };
+          }),
           next: data.paging?.next ? data.paging.cursors?.after : undefined,
         };
       } catch (error) {

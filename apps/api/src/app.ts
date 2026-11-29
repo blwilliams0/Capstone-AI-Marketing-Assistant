@@ -1,3 +1,4 @@
+import type { InstagramSettings } from './instagram/connection.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -32,6 +33,7 @@ export interface AppDeps {
   /** Monthly AI budget in US dollars (estimated cost). Defaults to 25. */
   aiBudgetUsd?: number;
   practiceInstagram?: boolean;
+  instagram?: InstagramSettings;
   livePhotoAdvice?: boolean;
   liveReferenceImages?: boolean;
   evaluationMaxCalls?: number;
@@ -63,6 +65,7 @@ export function createApp(deps: AppDeps): { app: express.Express; policies: Poli
     ai: deps.ai ?? null,
     aiBudgetUsd: deps.aiBudgetUsd ?? 25,
     practiceInstagram: deps.practiceInstagram,
+    instagram: deps.instagram,
     livePhotoAdvice: deps.livePhotoAdvice,
     liveReferenceImages: deps.liveReferenceImages,
     evaluationMaxCalls: deps.evaluationMaxCalls,

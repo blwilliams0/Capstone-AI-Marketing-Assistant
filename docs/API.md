@@ -171,3 +171,16 @@ All document operations require `assistant.use` and use the existing `advisor_do
 | `POST /api/assistant/documents/:id/manage` | Accepts `remove` to stop context retrieval or `delete` to scrub the stored name and extract. Records the action in the audit log. |
 
 Raw uploads are used for extraction in memory and discarded. Staged extracts expire after 24 hours. Conversation extracts expire after 30 days. Cleanup runs in capped batches on authenticated uploads and every 15 minutes while the API is running. A conversation retains its messages and unavailable-attachment metadata. To prevent indirect reuse after removal, deletion or expiry, prior turns from that thread are omitted from subsequent Advisor and linked photo-advice model requests.
+
+## Instagram connection
+
+| Method and path under `/api` | Capability | Result |
+| --- | --- | --- |
+| GET `/instagram/connection` | `content.draft` | Current connection and recent eligible published metadata |
+| POST `/instagram/authorize` | `channel.connect` | Starts authorization using a browser verifier and returns the authorization URL |
+| POST `/instagram/callback` | `channel.connect` | Consumes the matching state and completes the server-side exchange |
+| POST `/instagram/sync` | `channel.connect` | Attempts a leased refresh and returns the resulting connection state |
+| GET `/instagram/previews/:id` | `content.draft` | Private, short-retention JPEG for a current eligible media ID |
+| POST `/instagram/disconnect` | `channel.connect` | Withdraws local credentials, state, and previews |
+
+Use JSON bodies. Authorization start takes `browser` as a 64-character random hex value. Completion takes `browser`, `state`, the exact configured `callback` and either `code` or `denied: true`. Refresh accepts an empty object. The isolated practice connector also accepts a named `scenario`. The connection view returns mode, state, username, attempt and success timestamps, an enumerated error, and authorized media metadata with `hasPreview`. Server secrets, provider responses, and CDN URLs stay on the server. [Setup and retention details](INSTAGRAM_SETUP.md)
