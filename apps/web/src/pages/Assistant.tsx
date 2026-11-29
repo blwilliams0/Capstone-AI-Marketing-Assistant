@@ -21,6 +21,13 @@ interface ConversationSummary {
   created_at: string;
 }
 
+interface ConversationDetails {
+  attachments?: DocumentAttachment[];
+  creativeEvents?: CreativeEvent[];
+  feed?: { layoutId: string | null; outdated?: boolean };
+  messages: { role: string; content: string; sources: SourceRef[] }[];
+}
+
 const EXAMPLES = [
   'What should we promote this week for locals?',
   'How should we describe the patio to visitors?',
@@ -73,17 +80,19 @@ export function Assistant() {
     void loadHistory().catch(() => setError('Could not load conversation history.'));
   }, [apiFetch, loadHistory, mode]);
 
+  const setConversationDetails = useCallback((details: ConversationDetails) => {
+    setFeed(details.feed);
+    setAttachments(details.attachments ?? []);
+    setCreativeEvents(details.creativeEvents ?? []);
+  }, []);
+
   const loadAttachments = useCallback(async (id: string, signal?: AbortSignal) => {
     const response = await apiFetch(`/api/assistant/conversations/${id}`, { signal });
     if (response.ok && !signal?.aborted) {
-      const value = await response.json() as { attachments?: DocumentAttachment[]; creativeEvents?: CreativeEvent[]; feed?: { layoutId: string | null; outdated?: boolean } };
-      if (!signal?.aborted) {
-        setFeed(value.feed);
-        setAttachments(value.attachments ?? []);
-        setCreativeEvents(value.creativeEvents ?? []);
-      }
+      const details = (await response.json()) as ConversationDetails;
+      if (!signal?.aborted) setConversationDetails(details);
     }
-  }, [apiFetch]);
+  }, [apiFetch, setConversationDetails]);
 
   useEffect(() => {
     if (!conversationId) return;
@@ -103,19 +112,6 @@ export function Assistant() {
     } finally { setDocumentBusy(false); }
   }
 
-  async function manageAttachment(file: DocumentAttachment, action: 'remove' | 'delete') {
-    if (!conversationId || busy || opening || documentBusy) return;
-    if (action === 'delete' && !window.confirm('Delete the stored attachment extract? Earlier messages will remain in this conversation.')) return;
-    setDocumentBusy(true);
-    setError(null);
-    try {
-      const response = await apiFetch(`/api/assistant/documents/${file.id}/manage`, { method: 'POST', body: { action } });
-      if (!response.ok) setError(await readError(response));
-      else { setAttachmentPreview(undefined); await loadAttachments(conversationId); }
-    } catch { setError('Could not update the attachment.'); }
-    finally { setDocumentBusy(false); }
-  }
-
   const openConversation = useCallback(async (id: string) => {
     if (request.current) return;
     setOpening(true);
@@ -123,20 +119,34 @@ export function Assistant() {
     try {
       const res = await apiFetch(`/api/assistant/conversations/${id}`);
       if (!res.ok) return setError(await readError(res));
-      const { messages, creativeEvents } = (await res.json()) as { creativeEvents: CreativeEvent[]; messages: { role: string; content: string; sources: SourceRef[] }[] };
+      const details = (await res.json()) as ConversationDetails;
+      const { messages } = details;
       const restored: Turn[] = [];
       for (let i = 0; i + 1 < messages.length; i += 2) {
         restored.push({ question: messages[i]!.content, answer: messages[i + 1]!.content, sources: messages[i + 1]!.sources ?? [] });
       }
       setTurns(restored);
-      setCreativeEvents(creativeEvents);
+      setConversationDetails(details);
       setConversationId(id);
     } catch {
       setError('Could not open that conversation. Try again.');
     } finally {
       setOpening(false);
     }
-  }, [apiFetch]);
+  }, [apiFetch, setConversationDetails]);
+
+  async function manageAttachment(file: DocumentAttachment, action: 'remove' | 'delete') {
+    if (!conversationId || busy || opening || documentBusy) return;
+    if (action === 'delete' && !window.confirm('Delete the stored attachment extract? Findings that relied on it may be withheld.')) return;
+    setDocumentBusy(true);
+    setError(null);
+    try {
+      const response = await apiFetch(`/api/assistant/documents/${file.id}/manage`, { method: 'POST', body: { action } });
+      if (!response.ok) setError(await readError(response));
+      else { setAttachmentPreview(undefined); await openConversation(conversationId); }
+    } catch { setError('Could not update the attachment.'); }
+    finally { setDocumentBusy(false); }
+  }
 
   const requestedConversation = params.get('conversation');
   useEffect(() => {
