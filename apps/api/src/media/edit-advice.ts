@@ -1,4 +1,4 @@
-import { canReplayDocumentHistory } from '../documents/routes.js';
+import { creativeContext, ownsConversation, recordCreativeEvent, relevantTurns } from '../ai/creative.js';
 import sharp from 'sharp';
 import { practicePhotoPresets, visualEditRequestSchema, visualEditResultSchema, type VisualEditResult } from '@the-pocket/shared';
 import type { RequestHandler } from 'express';
@@ -53,14 +53,11 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
     const actor = req.auth!;
     if (!actor.capabilities.includes('content.draft')) return res.status(403).json({ error: 'Photo access denied.' });
     const { conversationId } = parsed.data;
-    let conversation: { role: string; content: string }[] = [];
-    if (conversationId) {
-      const [owned] = await deps.db.query('SELECT id FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3',
-        [conversationId, actor.restaurantId, actor.userId]);
-      if (!owned) return res.status(404).json({ error: 'Conversation unavailable.' });
-      if (await canReplayDocumentHistory(deps.db, actor.restaurantId, actor.userId, conversationId)) conversation = (await deps.db.query<{ role: string; content: string }>(`SELECT role, left(content, 600) AS content
-        FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT 4`, [conversationId])).reverse();
+    if (conversationId && !await ownsConversation(deps.db, actor, conversationId)) {
+      return res.status(404).json({ error: 'Conversation unavailable.' });
     }
+    const creative = conversationId ? await creativeContext(deps.db, actor, conversationId) : undefined;
+    const conversation = conversationId && creative?.replay ? await relevantTurns(deps.db, conversationId, parsed.data.request) : [];
     const [asset] = await deps.db.query<{ bytes: string }>(
       `SELECT encode(a.image_bytes, 'base64') AS bytes FROM visual_assets a WHERE ${visibleAsset} AND a.id = $4`,
       [actor.restaurantId, actor.userId, actor.role === 'admin', parsed.data.assetId],
@@ -72,17 +69,19 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
         .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer();
       const bytes = await normalize(asset.bytes);
       const documents = await buildContext(deps.db, actor.restaurantId, parsed.data.request);
-      const visualStandards = await approvedVisualContext(deps.db, actor);
       // Approved brand use and permission to transmit a reference externally are separate.
       const references = provider.name === 'mock' || liveReferences
         ? await approvedReferenceImages(deps.db, actor, parsed.data.assetId, parsed.data.request, provider.name !== 'mock') : [];
+      const visualStandards = (await approvedVisualContext(deps.db, actor))
+        .filter((item) => item.kind === 'preset' || references.some(({ versionId }) => item.versionId === versionId));
       const preference = await readAdvisorPreference(deps.db, actor);
       const referenceImages = await Promise.all(references.map(async ({ bytes }) => ({
         mediaType: 'image/jpeg' as const, bytes: await normalize(bytes),
       })));
       const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
         system: SYSTEM, documents, images: [{ mediaType: 'image/jpeg', bytes }, ...referenceImages],
-        prompt: JSON.stringify({ request: parsed.data.request, currentRecipe: parsed.data.currentRecipe, previousRequests: parsed.data.previousRequests ?? [], conversation, preferences: preference.enabled ? preference : undefined, approvedVisualStandards: visualStandards, referenceImageOrder: references.map((item) => item.versionId) }),
+        prompt: JSON.stringify({ request: parsed.data.request, currentRecipe: parsed.data.currentRecipe, previousRequests: !conversationId || creative?.replay ? parsed.data.previousRequests ?? [] : [], conversation,
+          creativeHistory: creative?.replay ? creative.events.slice(0, 3).map((event) => JSON.stringify(event).slice(0, 1000)) : [], preferences: preference.enabled ? preference : undefined, approvedVisualStandards: visualStandards, referenceImageOrder: references.map((item) => item.versionId) }),
         schema: visualEditResultSchema, effort: 'low', maxTokens: 2000, mock: () => mockEditAdvice(parsed.data, visualStandards),
       }));
       const checked = visualEditResultSchema.safeParse(result.data);
@@ -93,7 +92,11 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
         task: 'photo_review', provider: provider.name, model: result.model, usage: result.usage,
         outcome: result.refused ? 'refused' : checked.success && validPreset ? 'ok' : 'error' });
       if (result.refused || !checked.success || !validPreset) return res.status(422).json({ error: 'No valid editing recipe was returned.' });
-      return res.json({ ...checked.data, simulated: provider.name === 'mock' });
+      const simulated = provider.name === 'mock';
+      const eventId = conversationId ? await recordCreativeEvent(deps.db, actor, conversationId, 'recommendation', [parsed.data.assetId],
+        { ...checked.data, previousRecipe: parsed.data.currentRecipe, request: parsed.data.request, simulated },
+        references.map(({ versionId }) => versionId), !simulated) : undefined;
+      return res.json({ ...checked.data, simulated, eventId });
     } catch (error) {
       if (!(error instanceof AiUnavailableError)) throw error;
       return res.status(503).json({ error: 'Photo editing advice is unavailable or its budget limit was reached.' });

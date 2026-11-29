@@ -25,7 +25,9 @@ export interface AnswerRequest {
   system: string;
   documents: AiDocument[];
   question: string;
-  /** Recent turns, oldest first, as plain text. */
+  /** Original staff question for practice display. */
+  displayQuestion?: string;
+  /** Selected earlier and recent turns, oldest first, as plain text. */
   history: { question: string; answer: string }[];
   effort: Effort;
 }
@@ -80,7 +82,7 @@ export function createMockAiProvider(): AiProvider {
     async answer(req) {
       const first = req.documents[0];
       return {
-        text: `[MOCK ANSWER - no AI was called] You asked: "${req.question.slice(0, 200)}". ${
+        text: `[MOCK ANSWER - no AI was called] You asked: "${(req.displayQuestion ?? req.question).slice(0, 200)}". ${
           first ? `The most relevant approved source is "${first.title}".` : 'No approved knowledge matched this question yet.'
         }`,
         citations: first ? [{ documentKey: first.key, citedText: first.text.slice(0, 160) }] : [],

@@ -217,11 +217,11 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
   addMemoryRoutes(r, db);
   addVisualStandardRoutes(r, db);
   const aiDeps: AiDeps = { db, ai: deps.ai, budgetUsd: deps.aiBudgetUsd, evaluationMaxCalls: deps.evaluationMaxCalls };
-  addVisualRoutes(r, aiDeps, deps.aiLimit);
+  addVisualRoutes(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveReferenceImages);
   addFeedReviewRoute(r, aiDeps, deps.aiLimit);
   addEditAdviceRoute(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveReferenceImages);
   addInterviewRoutes(r, aiDeps, deps.aiLimit);
-  addAssistantRoutes(r, aiDeps, deps.aiLimit);
+  addAssistantRoutes(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice);
   addDocumentRoutes(r, db, deps.aiLimit);
 
   return r;

@@ -89,3 +89,9 @@ Do not put the credential in the repository, app interface or chat. These instru
 ## Phase 4A document preview
 
 After updating the feature branch, run `npm ci` once from the repository root. The lockfile changed. Start the usual preview. Migration 019 upgrades the existing local database without clearing conversation history. In At a Glance, choose **+ → Upload documents**, select up to three fictional PDF, DOCX, XLSX, TXT or CSV files, confirm privacy and send a question. Reopen the conversation and use **Conversation documents** to preview, remove or delete an extract. The separate photo picker remains available.
+
+### Phase 4B practice workflow
+
+Start a thread from At a Glance. In Advisor, attach up to three photos one at a time from the picker and confirm privacy. Send a comparison, then choose **Preview recommended edit in Visual Studio**. In the editor, confirm image privacy, ask for “a little less warm,” and preview the suggested adjustments. Save an edited copy explicitly, then use **Return to conversation** and **Reopen edited copy**. Reload the thread or editor to check restoration. The mock provider selects the first photo solely to exercise the handoff.
+
+For an authorized live run, `AI_LIVE_PHOTO_ADVICE=true` enables subject review from the Advisor composer and photo editing. `AI_LIVE_REFERENCE_IMAGES=true` additionally permits eligible approved reference bytes with exact-version owner consent and current team sharing. Use the isolated launcher with a finite call allowance, an approved budget, preconfigured local credentials, and fictional data. Estimated per-tenant dollars are not a provider billing cap. A click to cancel stops waiting in the browser. A provider request already in progress can still finish and count toward usage.

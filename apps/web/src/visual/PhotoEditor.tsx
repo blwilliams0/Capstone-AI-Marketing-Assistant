@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VisualRecipe, VisualEditResult, VisualStandard } from '@the-pocket/shared';
-import { ThinkingBowl } from '../advisor/Composer';
+import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 import { exportPhoto, neutralRecipe, presets, renderPhoto } from './render';
@@ -20,7 +20,8 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
   conversationId?: string;
   save?: (image: Blob, edits: VisualRecipe, assetId: string) => Promise<void>;
 }) {
-  const { apiFetch, me } = useAuth();
+  const { apiFetch } = useAuth();
+  const photoAdvice = usePhotoAdviceAvailable();
   const [recipe, setRecipe] = useState(initialRecipe ?? neutralRecipe);
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [previousRequests, setPreviousRequests] = useState<string[]>([]);
@@ -109,7 +110,7 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
       setPreviousRequests((prior) => [...prior, prompt.trim().slice(0, 600)].slice(-3));
       setPrompt('');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not get practice editing advice.');
+      setError(failure instanceof Error ? failure.message : 'Could not get editing advice.');
     } finally { setAsking(false); }
   }, [apiFetch, assetId, adviceAssetId, prompt, recipe, privacy, previousRequests, conversationId]);
 
@@ -138,7 +139,7 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
           {prepared?.recipe === recipe && prepared.format === format && <a className={secondaryButtonClass} href={prepared.url} download={format === 'image/png' ? 'pocket-photo.png' : 'pocket-photo.jpg'}>Download image</a>}
           {save && <button className={buttonClass} disabled={!image || busy} onClick={() => void finish('save')}>Save edited copy</button>}
         </div>
-        {__MOCK_AUTH__ && me?.capabilities.includes('assistant.use') && <form className="space-y-2 rounded-md border border-studio-linen p-3" onSubmit={(event) => { event.preventDefault(); void askForEdit(); }}>
+        {photoAdvice && <form className="space-y-2 rounded-md border border-studio-linen p-3" onSubmit={(event) => { event.preventDefault(); void askForEdit(); }}>
           <label className="block font-semibold">Ask for an edit
             <textarea className={inputClass} value={prompt} maxLength={2000} placeholder="Make this a little warmer…" onChange={(event) => setPrompt(event.target.value)} />
           </label>

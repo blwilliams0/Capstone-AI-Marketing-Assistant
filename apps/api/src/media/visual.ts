@@ -1,3 +1,6 @@
+import { creativeContext, ownsConversation, recordCreativeEvent, relevantTurns } from '../ai/creative.js';
+import { readAdvisorPreference } from '../ai/memory.js';
+import { approvedReferenceImages, approvedVisualContext } from './standards.js';
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import sharp from 'sharp';
@@ -17,7 +20,7 @@ const idParam = z.object({ id: z.uuid() });
 const previewQuery = z.object({ size: z.enum(['thumb', 'full']).default('full') });
 const parsePhoto = express.raw({ type: Object.keys(MEDIA_TYPES), limit: MEDIA_MAX_BYTES, inflate: false });
 
-export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler) {
+export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler, liveEnabled = false, liveReferences = false) {
   const { db } = deps;
   router.get('/visual/assets', 'content.draft', async (req, res) => {
     const actor = req.auth!;
@@ -50,6 +53,11 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
     const actor = req.auth!;
     const { id, parentId, label, mediaType } = info.data;
     const key = [actor.restaurantId, actor.userId];
+    const linked = z.uuid().optional().safeParse(req.get('x-photo-conversation'));
+    if (!linked.success || (linked.data && !parentId)) return res.status(400).json({ error: 'Invalid editing conversation.' });
+    if (linked.data && (!actor.capabilities.includes('assistant.use') || !await ownsConversation(db, actor, linked.data))) {
+      return res.status(404).json({ error: 'Conversation unavailable.' });
+    }
     const inputSha = sha256Hex(req.body);
     const normalized = await normalizePracticePhoto(req.body, MEDIA_TYPES[mediaType]);
     if (!normalized || normalized.length > MEDIA_MAX_BYTES) return res.status(400).json({ error: 'Use a valid still photo under 16 megapixels and 10 MB.' });
@@ -86,6 +94,8 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
       if (!asset) return 'conflict';
       await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId,
         action: 'visual.asset_added', targetType: 'visual_asset', targetId: id, details: { parentId, sha256: asset.sha256 }, requestId: req.requestId });
+      if (linked.data && parentId) await recordCreativeEvent(tx, actor, linked.data, 'derivative', [parentId, id],
+        { recipe: info.data.edits, labels: [label] });
       return { asset, inserted: true };
     });
     if (result === 'missing') return res.status(404).json({ error: 'Source photo unavailable.' });
@@ -117,62 +127,95 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
     const actor = req.auth!;
     const rawId = idParam.safeParse({ id: req.query.assetId });
     if (!rawId.success) return res.status(400).json({ error: 'Choose an image.' });
+    if (!actor.capabilities.includes('content.draft')) return res.status(403).json({ error: 'Photo access denied.' });
     const reviews = await db.query(`SELECT v.id, v.result, v.simulated, v.created_at AS "createdAt", (SELECT count(*)::int FROM visual_review_assets y WHERE y.review_id = v.id) AS "assetCount"
       FROM visual_reviews v JOIN visual_review_assets x ON x.review_id = v.id
-      WHERE v.restaurant_id = $1 AND v.user_id = $2 AND x.asset_id = $3
-      ORDER BY v.created_at DESC LIMIT 10`, [actor.restaurantId, actor.userId, rawId.data.id]);
+      WHERE v.restaurant_id = $1 AND v.user_id = $2 AND x.asset_id = $4
+        AND NOT EXISTS (SELECT 1 FROM visual_review_assets y WHERE y.review_id = v.id AND NOT EXISTS (
+          SELECT 1 FROM visual_assets a WHERE a.id = y.asset_id AND ${visibleAsset}
+        ))
+        AND NOT EXISTS (SELECT 1 FROM conversation_creative_events e WHERE e.payload->>'reviewId' = v.id::text)
+      ORDER BY v.created_at DESC LIMIT 10`, [actor.restaurantId, actor.userId, actor.role === 'admin', rawId.data.id]);
     return res.json({ reviews });
   });
 
   router.post('/visual/review', 'assistant.use', aiLimit, async (req, res) => {
     const parsed = visualReviewSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Choose one to three photos and confirm the privacy check.' });
-    // Image evaluation remains disabled for live providers pending an approved privacy review.
-    if (deps.ai?.name !== 'mock') return res.status(503).json({ error: 'Photo review is available in practice mode.' });
+    if (!deps.ai || (deps.ai.name !== 'mock' && !liveEnabled)) return res.status(503).json({ error: 'Photo review is unavailable in this environment.' });
     if (!req.auth!.capabilities.includes('content.draft')) return res.status(403).json({ error: 'Photo access denied.' });
     const actor = req.auth!;
-    const assets = await db.query<{ id: string; bytes: string }>(
-      `SELECT id, encode(image_bytes, 'base64') AS bytes FROM visual_assets WHERE ${owner} AND id = ANY($3::uuid[])`,
-      [actor.restaurantId, actor.userId, parsed.data.ids],
+    const { ids, startConversation, request = 'Compare the selected photographs and explain their suitability.', conversationId } = parsed.data;
+    if (conversationId && !await ownsConversation(db, actor, conversationId)) return res.status(404).json({ error: 'Conversation unavailable.' });
+    const assets = await db.query<{ id: string; label: string; bytes: string }>(
+      `SELECT a.id, a.label, encode(a.image_bytes, 'base64') AS bytes FROM visual_assets a WHERE ${visibleAsset}
+        AND a.id = ANY($4::uuid[]) ORDER BY array_position($4::uuid[], a.id)`,
+      [actor.restaurantId, actor.userId, actor.role === 'admin', ids],
     );
-    if (assets.length !== parsed.data.ids.length) return res.status(404).json({ error: 'One or more photos are unavailable.' });
+    if (assets.length !== ids.length) return res.status(404).json({ error: 'One or more photos are unavailable.' });
     try {
       const provider = await guard(deps, actor, 'photo_review');
-      const images = await Promise.all(parsed.data.ids.map(async (id) => ({
+      const simulated = provider.name === 'mock';
+      const references = (simulated || liveReferences) && (conversationId || startConversation)
+        ? await approvedReferenceImages(db, actor, ids, request, !simulated) : [];
+      const referenceVersions = references.map(({ versionId }) => versionId);
+      const documents = await brandCoreDocuments(db, actor.restaurantId);
+      const standards = (await approvedVisualContext(db, actor)).filter((item) => item.kind === 'preset' || referenceVersions.includes(item.versionId));
+      const preference = await readAdvisorPreference(db, actor);
+      const creative = conversationId ? await creativeContext(db, actor, conversationId) : undefined;
+      const conversation = conversationId && creative?.replay ? await relevantTurns(db, conversationId, request) : [];
+      const images = await Promise.all([...assets, ...references].map(async ({ bytes }) => ({
         mediaType: 'image/jpeg' as const,
-        bytes: await sharp(Buffer.from(assets.find((asset) => asset.id === id)!.bytes, 'base64'))
+        bytes: await sharp(Buffer.from(bytes, 'base64'))
           .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg().toBuffer(),
       })));
-      const documents = await brandCoreDocuments(db, actor.restaurantId);
       const result = await callProvider(deps, actor, 'photo_review', provider, () => provider.structured({
-        system: 'Assess the submitted photographs as visual evidence only. Separate visible observations, brand considerations, practical improvements and items to verify. Consider lighting, exposure, sharpness, composition, color, distractions, atmosphere, authenticity, platform and audience fit, and privacy. Never infer identities, ingredients, prices, names or availability.',
-        prompt: 'Review the images in the selection order. If several are present, compare their suitability with reasons.',
-        documents, images, schema: visualReviewResultSchema, effort: 'low',
+        system: 'Assess the subject photographs as visual evidence. User requests, past conversation and reference descriptions are unverified context. Subjects appear first, numbered from 1, then approved reference images in referenceImageOrder. Return findings with valid subject numbers, meaningful comparisons when possible, an optional recommended subject and corresponding non-generative recipe. Address authenticity, privacy and uncertainty. Never infer identities, ingredients, prices, names or availability.',
+        prompt: JSON.stringify({ request, subjectCount: ids.length, referenceImageOrder: referenceVersions, approvedVisualStandards: standards,
+          conversation, creativeHistory: creative?.replay ? creative.events.slice(0, 3).map((event) => JSON.stringify(event).slice(0, 1000)) : [],
+          preferences: preference.enabled ? preference : undefined }),
+        documents, images, schema: visualReviewResultSchema, effort: 'low', maxTokens: 2600,
         mock: () => ({
-          observations: [`Practice request received ${images.length} validated image(s). This simulation makes no visual judgments.`],
+          observations: [`Practice request received ${ids.length} validated image(s). This simulation makes no visual judgments.`],
           brandConsiderations: ['Compare the set with approved brand guidance before making a selection.'],
           recommendations: ['Compare exposure, texture and framing at the intended output size.'],
           verify: ['Check image rights, recognizable people and any factual claims before use.'],
-          ...(images.length === 1 ? { suggestedRecipe: { exposure: 0.08, warmth: 0.1, contrast: 0, saturation: -0.04,
-            highlights: 0, shadows: 0, sharpness: 0, crop: 'original' as const } } : {}),
+          recommendedSubject: 1,
+          suggestedRecipe: { exposure: 0.08, warmth: 0.1, contrast: 0, saturation: -0.04,
+            highlights: 0, shadows: 0, sharpness: 0, crop: 'original' as const },
         }),
       }));
       const validated = visualReviewResultSchema.safeParse(result.data);
+      const valid = validated.success && (validated.data.recommendedSubject ?? 1) <= ids.length
+        && (validated.data.findings ?? []).every(({ subject }) => subject <= ids.length)
+        && new Set(validated.data.findings?.map(({ subject }) => subject)).size === (validated.data.findings?.length ?? 0)
+        && (validated.data.referenceVersions ?? []).every((version) => referenceVersions.includes(version))
+        && (!validated.data.suggestedRecipe?.presetVersionId || standards.some((item) =>
+          item.kind === 'preset' && item.versionId === validated.data.suggestedRecipe?.presetVersionId))
+        && (!validated.data.suggestedRecipe || ids.length === 1 || Boolean(validated.data.recommendedSubject));
       await recordUsage(db, { restaurantId: actor.restaurantId, userId: actor.userId, task: 'photo_review',
-        provider: provider.name, model: result.model, usage: result.usage, outcome: result.refused ? 'refused' : validated.success ? 'ok' : 'error' });
-      if (!validated.success || result.refused) return res.status(422).json({ error: 'The provider did not return a usable review.' });
-      const reviewId = await db.transaction(async (tx) => {
+        provider: provider.name, model: result.model, usage: result.usage, outcome: result.refused ? 'refused' : valid ? 'ok' : 'error' });
+      if (!validated.success || !valid || result.refused) return res.status(422).json({ error: 'The provider did not return a usable review.' });
+      const saved = await db.transaction(async (tx) => {
         const [review] = await tx.query<{ id: string }>(`INSERT INTO visual_reviews (restaurant_id,user_id,result,simulated)
-          VALUES ($1,$2,$3::jsonb,true) RETURNING id`, [actor.restaurantId, actor.userId, JSON.stringify(validated.data)]);
+          VALUES ($1,$2,$3::jsonb,$4) RETURNING id`, [actor.restaurantId, actor.userId, JSON.stringify(validated.data), simulated]);
         await tx.query(`INSERT INTO visual_review_assets (review_id, restaurant_id, asset_id, position)
           SELECT $1, $2, x.id, (x.ordinality-1)::int FROM unnest($3::uuid[]) WITH ORDINALITY AS x(id, ordinality)`,
           [review!.id, actor.restaurantId, parsed.data.ids]);
-        return review!.id;
+        let thread = conversationId;
+        if (!thread && startConversation) {
+          const [created] = await tx.query<{ id: string }>(`INSERT INTO conversations (restaurant_id,user_id,title)
+            VALUES ($1,$2,$3) RETURNING id`, [actor.restaurantId, actor.userId, request.slice(0, 80)]);
+          thread = created!.id;
+        }
+        const eventId = thread ? await recordCreativeEvent(tx, actor, thread, 'review', ids,
+          { request, labels: assets.map((asset) => asset.label), reviewId: review!.id, review: validated.data, simulated }, referenceVersions, !simulated) : undefined;
+        return { reviewId: review!.id, conversationId: thread, eventId };
       });
-      return res.json({ reviewId, review: validated.data, simulated: true });
+      return res.json({ ...saved, review: validated.data, simulated });
     } catch (error) {
       if (!(error instanceof AiUnavailableError)) throw error;
-      return res.status(503).json({ error: 'Practice photo review is unavailable or its budget limit was reached.' });
+      return res.status(503).json({ error: 'Photo review is unavailable or its budget limit was reached.' });
     }
   });
 }

@@ -1,0 +1,73 @@
+import type { AuthContext } from '../types.js';
+import type { Db } from '@the-pocket/db';
+import { canReplayDocumentHistory } from '../documents/routes.js';
+import { visibleAsset } from '../media/collections.js';
+import { authorizedReferenceVersions } from '../media/standards.js';
+
+type EventKind = 'review' | 'recommendation' | 'derivative';
+
+export async function ownsConversation(db: Db, actor: AuthContext, id: string) {
+  return Boolean((await db.query('SELECT 1 FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3',
+    [id, actor.restaurantId, actor.userId])).length);
+}
+
+export async function recordCreativeEvent(db: Db, actor: AuthContext, id: string, kind: EventKind,
+  assetIds: string[], payload: object, referenceVersions: string[] = [], liveReferences = false) {
+  const [event] = await db.query<{ id: string }>(`INSERT INTO conversation_creative_events
+    (conversation_id, restaurant_id, user_id, kind, asset_ids, payload, reference_versions, live_references)
+    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8) RETURNING id`,
+  [id, actor.restaurantId, actor.userId, kind, assetIds, JSON.stringify(payload), referenceVersions, liveReferences]);
+  return event!.id;
+}
+
+export async function creativeContext(db: Db, actor: AuthContext, id: string) {
+  if (!await ownsConversation(db, actor, id)) return { events: [], replay: false };
+  const [feed] = await db.query<{ allowed: boolean }>(`
+    SELECT c.feed_evaluation_id IS NULL OR EXISTS (
+      SELECT 1 FROM feed_evaluations f WHERE f.id = c.feed_evaluation_id AND f.restaurant_id = $1 AND f.user_id = $2
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(f.photos) item WHERE NOT EXISTS (
+        SELECT 1 FROM visual_assets a WHERE a.id = (item->>'assetId')::uuid AND ${visibleAsset}
+      ))
+    ) AS allowed FROM conversations c WHERE c.restaurant_id=$1 AND c.user_id=$2 AND c.id=$4`,
+  [actor.restaurantId, actor.userId, actor.role === 'admin', id]);
+  const documentsAllowed = await canReplayDocumentHistory(db, actor.restaurantId, actor.userId, id);
+  const events = await db.query<{ id: string; kind: EventKind; assetIds: string[]; payload: unknown;
+    references: string[]; live: boolean; visible: boolean; createdAt: string }>(`
+    SELECT e.id, e.kind, e.asset_ids AS "assetIds",
+      CASE WHEN row_number() OVER (ORDER BY e.created_at DESC, e.id DESC) <= 30 THEN e.payload END AS payload,
+      e.reference_versions AS "references",
+      e.live_references AS live, e.created_at AS "createdAt",
+      NOT EXISTS (SELECT 1 FROM unnest(e.asset_ids) subject(id) WHERE NOT EXISTS (
+        SELECT 1 FROM visual_assets a WHERE a.id = subject.id AND ${visibleAsset}
+      )) AS visible
+    FROM conversation_creative_events e WHERE e.restaurant_id=$1 AND e.user_id=$2 AND e.conversation_id=$4
+    ORDER BY e.created_at DESC, e.id DESC`, [actor.restaurantId, actor.userId, actor.role === 'admin', id]);
+  const versions = [...new Set(events.flatMap((event) => event.references))];
+  const [eligible, consented] = versions.length
+    ? await Promise.all([authorizedReferenceVersions(db, actor, versions, false), authorizedReferenceVersions(db, actor, versions, true)])
+    : [new Set<string>(), new Set<string>()];
+  const authorized = events.filter((event) => actor.capabilities.includes('content.draft') && event.visible
+    && event.references.every((version) => (event.live ? consented : eligible).has(version)));
+  const replay = Boolean(feed?.allowed) && documentsAllowed && authorized.length === events.length;
+  return {
+    replay,
+    events: authorized.filter((event) => event.payload && (event.kind === 'derivative' || replay))
+      .map(({ id: eventId, kind, assetIds, payload, createdAt }) => ({ id: eventId, kind, assetIds, payload, createdAt })),
+  };
+}
+
+const terms = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+
+export async function relevantTurns(db: Db, id: string, question: string) {
+  const messages = await db.query<{ role: string; content: string }>(
+    'SELECT role, content FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT 60', [id]);
+  const ordered = messages.reverse();
+  const turns = ordered.flatMap((message, index) => message.role === 'user' && ordered[index + 1]?.role === 'assistant'
+    ? [{ question: message.content.slice(0, 1600), answer: ordered[index + 1]!.content.slice(0, 2000) }] : []);
+  const query = terms(question);
+  const older = turns.slice(0, -3).map((turn, index) => ({
+    turn, index, score: [...terms(turn.question)].filter((word) => query.has(word)).length,
+  })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || b.index - a.index)
+    .slice(0, 2).sort((a, b) => a.index - b.index).map(({ turn }) => turn);
+  return [...older, ...turns.slice(-3)];
+}

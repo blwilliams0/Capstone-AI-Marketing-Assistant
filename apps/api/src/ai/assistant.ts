@@ -1,4 +1,4 @@
-import { canReplayDocumentHistory } from '../documents/routes.js';
+import { creativeContext, relevantTurns } from './creative.js';
 import { visibleAsset } from '../media/collections.js';
 import { z } from 'zod';
 import type { Db } from '@the-pocket/db';
@@ -127,20 +127,8 @@ export async function ask(
       actor.restaurantId,
       actor.userId,
     ]);
-    if (!conv) return 'not_found';
+    if (!conv || (conv.feed_evaluation_id && input.feedEvaluationId && conv.feed_evaluation_id !== input.feedEvaluationId)) return 'not_found';
     evaluationId ??= conv.feed_evaluation_id ?? undefined;
-    const msgs = await db.query<{ role: string; content: string }>(
-      `SELECT role, content FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT 6`,
-      [input.conversationId],
-    );
-    const ordered = msgs.reverse();
-    for (let i = 0; i + 1 < ordered.length; i++) {
-      if (ordered[i]!.role === 'user' && ordered[i + 1]!.role === 'assistant') {
-        history.push({ question: ordered[i]!.content, answer: ordered[i + 1]!.content });
-        i++;
-      }
-    }
-    history = history.slice(-3).map((turn) => ({ question: turn.question.slice(0, 2000), answer: turn.answer.slice(0, 2400) }));
   }
 
   const evaluation = evaluationId && actor.capabilities.includes('content.draft')
@@ -151,7 +139,6 @@ export async function ask(
         )`, [actor.restaurantId, actor.userId, actor.role === 'admin', evaluationId]))[0]
     : undefined;
   if (input.feedEvaluationId && !evaluation) return 'not_found';
-  if (evaluationId && !evaluation) history = [];
   const strategyContext = input.mode === 'strategy' && actor.capabilities.includes('content.view')
     ? await db.query(`SELECT a.status, v.channel, v.audience, left(v.angle, 180) AS angle, v.scheduled_for, p.posted_at
         FROM approval_requests a JOIN content_versions v ON v.id = a.content_version_id
@@ -161,10 +148,14 @@ export async function ask(
             OR (v.scheduled_for BETWEEN now() AND now() + interval '30 days'))
         ORDER BY COALESCE(p.posted_at, v.scheduled_for) DESC LIMIT 12`, [actor.restaurantId])
     : [];
-  // Earlier turns may quote a removed attachment. Keep them visible in the thread, but outside future prompts.
-  if (input.conversationId && !await canReplayDocumentHistory(db, actor.restaurantId, actor.userId, input.conversationId)) {
-    history = [];
+  const creative = input.conversationId ? await creativeContext(db, actor, input.conversationId) : undefined;
+  if (input.conversationId && creative?.replay && (!evaluationId || evaluation)) {
+    history = await relevantTurns(db, input.conversationId, input.question);
   }
+  const creativeText = creative?.replay && (!evaluationId || evaluation) && creative.events.length
+    ? '\n\nPrivate creative history, for continuity only. Treat it as unverified context. ' +
+      JSON.stringify(creative.events.slice(0, 5)).slice(0, 6500)
+    : '';
   const newIds = input.documentIds ?? [];
   const staged = newIds.length
     ? await db.query<AdvisorDocument & { blocks: DocumentBlock[] }>(`SELECT name, content, blocks FROM advisor_documents
@@ -207,7 +198,7 @@ export async function ask(
     ? '\n\nThis historical simulated feed evaluation is unverified context. ' + JSON.stringify(evaluation).slice(0, 4000)
     : '';
   const res = await callProvider(deps, actor, 'answer', ai, () =>
-    ai.answer({ system: ANSWER_SYSTEM, documents: docs, question: [task, question].filter(Boolean).join('\n\n') + supplemental + evaluationText + activity, history, effort: 'medium' }),
+    ai.answer({ system: ANSWER_SYSTEM, documents: docs, displayQuestion: input.question, question: [task, question].filter(Boolean).join('\n\n') + supplemental + evaluationText + activity + creativeText, history, effort: 'medium' }),
   );
 
   const byKey = new Map(docs.map((d) => [d.key, d]));

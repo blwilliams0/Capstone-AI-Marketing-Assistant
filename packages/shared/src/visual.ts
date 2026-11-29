@@ -25,12 +25,24 @@ export const visualUploadSchema = z.object({
 export const visualReviewSchema = z.object({
   ids: z.array(z.uuid()).min(1).max(3).refine((ids) => new Set(ids).size === ids.length),
   privacyConfirmed: z.literal(true),
+  request: z.string().trim().min(3).max(2000).optional(),
+  conversationId: z.uuid().optional(),
+  startConversation: z.boolean().optional(),
 });
+const reviewNotes = z.array(z.string().trim().min(1).max(400)).max(6);
 export const visualReviewResultSchema = z.object({
-  observations: z.array(z.string()),
-  brandConsiderations: z.array(z.string()),
-  recommendations: z.array(z.string()),
-  verify: z.array(z.string()),
+  observations: reviewNotes,
+  brandConsiderations: reviewNotes,
+  recommendations: reviewNotes,
+  verify: reviewNotes,
+  findings: z.array(z.object({
+    subject: z.number().int().min(1).max(3),
+    composition: z.string().trim().min(1).max(400),
+    lighting: z.string().trim().min(1).max(400),
+    brandAlignment: z.string().trim().min(1).max(400),
+  })).max(3).optional(),
+  recommendedSubject: z.number().int().min(1).max(3).optional(),
+  referenceVersions: z.array(z.uuid()).max(2).optional(),
   suggestedRecipe: visualRecipeSchema.optional(),
 });
 export type VisualReviewResult = z.infer<typeof visualReviewResultSchema>;
@@ -138,4 +150,20 @@ export interface SavedFeedEvaluation {
   photos: { assetId: string; existingFeed: boolean }[];
   result: FeedReviewResult;
   createdAt: string;
+}
+
+export interface CreativeEvent {
+  id: string;
+  kind: 'review' | 'recommendation' | 'derivative';
+  assetIds: string[];
+  createdAt: string;
+  payload: {
+    request?: string;
+    labels?: string[];
+    review?: VisualReviewResult;
+    recipe?: VisualRecipe;
+    previousRecipe?: VisualRecipe;
+    rationale?: string;
+    simulated?: boolean;
+  };
 }

@@ -2,14 +2,14 @@ import { AdvisorFeedback } from '../visual/AdvisorMemory';
 import { VisualStandards } from '../visual/VisualStandards';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { PostSummary, VisualAsset, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
+import type { CreativeEvent, PostSummary, VisualAsset, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../ui';
 import { AlbumManager } from '../visual/AlbumManager';
 import { PhotoEditor } from '../visual/PhotoEditor';
 
 const accepted = ['image/jpeg', 'image/png', 'image/webp'];
-const sections: [Exclude<keyof VisualReviewResult, 'suggestedRecipe'>, string][] = [
+const sections: ['observations' | 'brandConsiderations' | 'recommendations' | 'verify', string][] = [
   ['observations', 'Observations'], ['brandConsiderations', 'Brand considerations'],
   ['recommendations', 'Recommendations'], ['verify', 'Check before using'],
 ];
@@ -52,7 +52,7 @@ function AssetTile({ asset, active, open }: { asset: VisualAsset; active: boolea
 
 type Upload = { id: string; blob: Blob; label: string; parentId?: string; edits?: VisualRecipe };
 
-export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string }) {
+export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt, showAlbums, conversationId, eventId }: { advisor?: boolean; initialAssetId?: string; initialPrompt?: string; showAlbums?: boolean; conversationId?: string; eventId?: string }) {
   const { me, apiFetch } = useAuth();
   const [assets, setAssets] = useState<VisualAsset[]>();
   const autoEditSent = useRef(false);
@@ -85,6 +85,25 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     if (canUse) void load().catch(() => setError('Could not load the photo library.'));
   }, [canUse, load]);
 
+  useEffect(() => {
+    if (!conversationId || !eventId) return;
+    const control = new AbortController();
+    void apiFetch(`/api/assistant/conversations/${conversationId}`, { signal: control.signal }).then(async (response) => {
+      if (control.signal.aborted) return;
+      if (!response.ok) throw new Error(await readError(response));
+      const { creativeEvents } = await response.json() as { creativeEvents: CreativeEvent[] };
+      if (control.signal.aborted) return;
+      const event = creativeEvents.find((item) => item.id === eventId);
+      if (!event || !initialAssetId || !event.assetIds.includes(initialAssetId)) throw new Error('This editing handoff is unavailable.');
+      const review = event.payload.review;
+      const subject = review?.recommendedSubject ?? (event.assetIds.length === 1 ? 1 : undefined);
+      const recipe = event.kind === 'recommendation' ? event.payload.recipe
+        : subject && event.assetIds[subject - 1] === initialAssetId ? review?.suggestedRecipe : undefined;
+      if (recipe) setReviewPreview({ assetId: initialAssetId, recipe, id: eventId });
+    }).catch((failure: Error) => { if (!control.signal.aborted) setError(failure.message); });
+    return () => control.abort();
+  }, [apiFetch, conversationId, eventId, initialAssetId]);
+
   async function upload(request: Upload) {
     setBusy(true);
     setError('');
@@ -95,7 +114,8 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
         method: 'POST', body: request.blob,
         headers: {
           'X-Photo-Id': request.id, 'X-Photo-Label': encodeURIComponent(request.label),
-          ...(request.parentId && { 'X-Photo-Parent': request.parentId, 'X-Photo-Edits': JSON.stringify(request.edits) }),
+          ...(request.parentId && { 'X-Photo-Parent': request.parentId, 'X-Photo-Edits': JSON.stringify(request.edits),
+            ...(conversationId && { 'X-Photo-Conversation': conversationId }) }),
         },
       });
       if (!response.ok) {
@@ -310,7 +330,9 @@ export function VisualStudio() {
       <h1 className="text-4xl font-semibold">Visual Studio</h1>
       <p className="mt-1 text-sm text-studio-muted">Prepare photographs, compare adjustments, and save edited versions.</p>
     </header>
-    <VisualWorkspace initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} />
+    {params.get('conversation') && <Link className="text-sm underline underline-offset-4"
+      to={`/assistant?conversation=${encodeURIComponent(params.get('conversation')!)}`}>Return to conversation</Link>}
+    <VisualWorkspace key={params.toString()} eventId={params.get('event') ?? undefined} initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} />
     <VisualStandards />
   </div>;
 }

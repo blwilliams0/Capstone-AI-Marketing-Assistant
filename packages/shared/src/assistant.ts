@@ -88,6 +88,7 @@ export interface DraftResponse {
 
 export interface AssistantStatus {
   available: boolean;
+  photoAdviceAvailable?: boolean;
   provider: 'anthropic' | 'mock' | 'disabled';
 }
 

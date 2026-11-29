@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
+import { type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { secondaryButtonClass } from '../ui';
 
@@ -33,8 +33,25 @@ export function ThinkingBowl({ label = 'AI Advisor is preparing a response' }: {
 
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
+export function usePhotoAdviceAvailable() {
+  const { apiFetch, me } = useAuth();
+  const [available, setAvailable] = useState(__MOCK_AUTH__);
+  const canAsk = me?.capabilities.includes('assistant.use');
+  useEffect(() => {
+    if (!canAsk || __MOCK_AUTH__) return;
+    const control = new AbortController();
+    void apiFetch('/api/assistant/status', { signal: control.signal }).then(async (response) => {
+      if (!response.ok) return;
+      const status = await response.json() as AssistantStatus;
+      if (!control.signal.aborted) setAvailable(Boolean(status.photoAdviceAvailable));
+    }).catch(() => {});
+    return () => control.abort();
+  }, [apiFetch, canAsk]);
+  return Boolean(canAsk && available);
+}
+
 export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, children }: {
-  value: string; onChange: (value: string) => void; onSend: (value: string, photo?: VisualAsset, documents?: DocumentAttachment[]) => void;
+  value: string; onChange: (value: string) => void; onSend: (value: string, photoIds?: string[], documents?: DocumentAttachment[]) => void;
   home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
@@ -45,10 +62,10 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
   const [documentConsent, setDocumentConsent] = useState(false);
   const sentDocuments = useRef(false);
+  const sentPhotos = useRef(false);
   const documentInput = useRef<HTMLInputElement>(null);
-  const [photo, setPhoto] = useState<VisualAsset>();
+  const [attachedPhotos, setAttachedPhotos] = useState<VisualAsset[]>([]);
   const [confirmed, setConfirmed] = useState(false);
-  const [preview, setPreview] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -56,18 +73,6 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const launchButton = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => { if (autoFocus) textarea.current?.focus(); }, [autoFocus]);
-  useEffect(() => {
-    if (!photo) return;
-    let active = true;
-    let url: string | undefined;
-    void apiFetch(`/api/visual/assets/${photo.id}/image?size=thumb`).then(async (res) => {
-      if (!res.ok) return;
-      const blob = await res.blob();
-      if (active) { url = URL.createObjectURL(blob); setPreview(url); }
-    }).catch(() => {});
-    return () => { active = false; if (url) URL.revokeObjectURL(url); };
-  }, [apiFetch, photo]);
-
   async function choosePhotos() {
     setPicker('photos');
     setLoading(true);
@@ -81,16 +86,16 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     finally { setLoading(false); }
   }
 
-  function attach(asset?: VisualAsset) {
-    setPhoto(asset);
-    setPreview('');
+  function attach(asset: VisualAsset) {
+    setAttachedPhotos((selected) => selected.length < 3 && !selected.some(({ id }) => id === asset.id)
+      ? [...selected, asset] : selected);
     setConfirmed(false);
     setPicker(undefined);
     textarea.current?.focus();
   }
 
   async function upload(file?: File) {
-    if (!file || loading) return;
+    if (!file || loading || attachedPhotos.length >= 3) return;
     setError('');
     if (!imageTypes.includes(file.type) || file.size > 10 * 1024 * 1024) {
       setError('Choose a JPEG, PNG or WebP up to 10 MB.');
@@ -145,15 +150,20 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     else setError(await readError(response));
   }
 
-  const blocked = disabled || pending || loading || value.trim().length < 3 || Boolean(photo && !confirmed) || (documents.length > 0 && (!documentConsent || Boolean(photo)));
+  const blocked = disabled || pending || loading || value.trim().length < 3 || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && (!documentConsent || attachedPhotos.length > 0));
   const activeAlbum = albums.find((entry) => entry.id === album);
   const send = () => {
     if (blocked) return;
     sentDocuments.current = documents.length > 0;
-    onSend(value.trim(), photo, documents.length ? documents : undefined);
-    if (photo) attach();
+    sentPhotos.current = attachedPhotos.length > 0;
+    onSend(value.trim(), attachedPhotos.length ? attachedPhotos.map(({ id }) => id) : undefined, documents.length ? documents : undefined);
   };
   useEffect(() => {
+    if (!value && !pending && sentPhotos.current) {
+      sentPhotos.current = false;
+      setAttachedPhotos([]);
+      setConfirmed(false);
+    }
     if (!value && !pending && sentDocuments.current) {
       sentDocuments.current = false;
       setDocuments([]);
@@ -178,11 +188,13 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
           }
         }} className="block w-full resize-y bg-transparent px-1 py-1 text-base" />
     </div>
-    {photo && <div className="my-2 flex flex-wrap items-center gap-2 text-sm">
-      {preview && <img src={preview} alt="" className="size-12 rounded object-cover" />}
-      <span className="break-all">{photo.label}</span>
-      <button type="button" className="underline" onClick={() => attach()}>Remove photo</button>
-      <label className="flex w-full items-start gap-2"><input className="mt-0.5 size-4 shrink-0" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I have permission to use this photo and it contains no identifiable private information.</label>
+    {attachedPhotos.length > 0 && <div className="my-2 space-y-2 text-sm">
+      <ol className="flex flex-wrap gap-3">{attachedPhotos.map((photo, index) =>
+        <PhotoAttachment key={photo.id} photo={photo} index={index} remove={() => {
+          setAttachedPhotos((selected) => selected.filter(({ id }) => id !== photo.id));
+          setConfirmed(false);
+        }} />)}</ol>
+      <label className="flex items-start gap-2"><input className="mt-0.5 size-4 shrink-0" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I have permission to use these photos and they contain no identifiable private information.</label>
     </div>}
     {documents.length > 0 && <div className="my-2 space-y-2 text-sm">
       <ul className="flex flex-wrap gap-2">{documents.map((file) => <li key={file.id} className="flex items-center gap-2 rounded-full border border-studio-ivory px-3 py-1">
@@ -190,7 +202,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
         <button type="button" className="underline" aria-label={`Remove ${file.name}`} disabled={loading || pending} onClick={() => void discard(file)}>Remove</button>
       </li>)}</ul>
       <label className="flex items-start gap-2"><input type="checkbox" checked={documentConsent} onChange={(event) => setDocumentConsent(event.target.checked)} /> I may use these files and they contain no private guest or employee information.</label>
-      {photo && <p>Send documents and photo edits in separate messages.</p>}
+      {attachedPhotos.length > 0 && <p>Send documents and photo edits in separate messages.</p>}
     </div>}
     {error && <p role="alert" className="my-2 text-sm text-studio-ink">{error}</p>}
     {loading && <p role="status" className="text-sm text-studio-muted">Preparing attachments</p>}
@@ -201,7 +213,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
         onClick={(event) => { launchButton.current = event.currentTarget; setPicker(picker === 'actions' ? undefined : 'actions'); }}><StudioIcon name="plus" /></button>
       {attachmentTools && <>
         <input ref={fileInput} type="file" hidden accept={imageTypes.join(',')} onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ''; }} />
-        <button type="button" className={tool} aria-label="Attach a photo" title="Attach a photo" aria-expanded={picker === 'photos'} disabled={pending || loading}
+        <button type="button" className={tool} aria-label="Attach photos" title="Attach up to three photos" aria-expanded={picker === 'photos'} disabled={pending || loading || attachedPhotos.length >= 3}
           onClick={(event) => { launchButton.current = event.currentTarget; if (picker === 'photos') setPicker(undefined); else void choosePhotos(); }}><StudioIcon name="photo" /></button>
       </>}
       {children}
@@ -212,7 +224,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     {picker && <div className="mt-2 space-y-2 rounded-xl border border-studio-ivory p-3 text-sm">
       {picker === 'actions' && <button type="button" className={secondaryButtonClass} disabled={loading}
         onClick={() => documentInput.current?.click()}>Upload documents</button>}
-      {attachmentTools && <button type="button" className={secondaryButtonClass} disabled={loading} onClick={() => fileInput.current?.click()}>Upload photo</button>}
+      {attachmentTools && <button type="button" className={secondaryButtonClass} disabled={loading || attachedPhotos.length >= 3} onClick={() => fileInput.current?.click()}>Upload photo</button>}
       {picker === 'actions' ? attachmentTools && <button type="button" className={`${secondaryButtonClass} ml-2`} disabled={loading} onClick={() => void choosePhotos()}>Choose from Media Library</button> :
         <>
           <label className="block">Album <select className="ml-2 max-w-full rounded border border-studio-ivory p-1" value={album} onChange={(event) => setAlbum(event.target.value)}>
@@ -221,9 +233,30 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
           </select></label>
           {!loading && <ul className="max-h-44 overflow-auto">
             {photos.filter((entry) => !activeAlbum || activeAlbum.items.some((item) => item.assetId === entry.id)).map((entry) =>
-              <li key={entry.id}><button type="button" className="w-full rounded p-2 text-left hover:bg-studio-linen" onClick={() => attach(entry)}>{entry.label}</button></li>)}
+              <li key={entry.id}><button type="button" className="w-full rounded p-2 text-left hover:bg-studio-linen" disabled={attachedPhotos.length >= 3 || attachedPhotos.some(({ id }) => id === entry.id)} onClick={() => attach(entry)}>{entry.label}</button></li>)}
           </ul>}
         </>}
     </div>}
   </form>;
+}
+
+export function PhotoAttachment({ photo, index, remove }: { photo: { id: string; label: string }; index: number; remove?: () => void }) {
+  const { apiFetch } = useAuth();
+  const [preview, setPreview] = useState('');
+  useEffect(() => {
+    let active = true;
+    let url: string | undefined;
+    void apiFetch(`/api/visual/assets/${photo.id}/image?size=thumb`).then(async (res) => {
+      if (!res.ok) return;
+      const blob = await res.blob();
+      if (active) { url = URL.createObjectURL(blob); setPreview(url); }
+    }).catch(() => {});
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [apiFetch, photo.id]);
+
+  return <li className="flex items-center gap-2 rounded-lg border border-studio-ivory p-1.5">
+    {preview && <img src={preview} alt="" className="size-12 rounded object-cover" />}
+    <span className="break-all">{index + 1}. {photo.label}</span>
+    {remove && <button type="button" className="underline" aria-label={`Remove ${photo.label}`} onClick={remove}>Remove</button>}
+  </li>;
 }

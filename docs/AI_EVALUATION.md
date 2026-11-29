@@ -35,3 +35,17 @@ The local fixture checks verify private document persistence, old attachment exc
 ## Phase 4A document fixtures
 
 The mock and spy tests check extraction and actual request payloads. The cases cover page-located PDF text, Word headings and tables, multi-sheet Excel with blank versus zero and cached versus missing formulas, and quoted multiline CSV. An authorized future reasoning evaluation should score attribution, uncertainty around omitted pages or cells, comparison accuracy and separation of uploaded claims from approved facts. Test removal and expiry before repeating a question. Use fictional or fully redacted files.
+
+## Phase 4B conversation and photography
+
+Use one private conversation with two fictional photos with visibly different lighting and one approved on-brand reference with owner consent. Track ordered subject slots, selected reference versions, current recipe, rendered pixels, provider usage and reviewer scores in separate fields.
+
+| Case | Reproducible procedure and expectation |
+| --- | --- |
+| Conversation | Send “How are you today?”, “I feel like our Instagram is getting repetitive” and “What makes restaurant branding sophisticated without feeling pretentious?” Score natural tone, specificity, and when the model asks for clarification. |
+| Retrieval | State an early creative objective, send four unrelated questions, then name the objective again. Reload, reopen the thread and follow up. Record whether the assistant grounds the answer in the earlier decision and flags uncertainty. |
+| Comparison | Attach photos in one order, then reverse them. Compare the visible lighting, composition and brand fit. Every finding must cite a valid subject slot. Repeat with reference transmission disabled and enabled. |
+| Edit | Ask “Keep the candlelight but make the dish more visible,” then “A little less warm.” Inspect the earlier recipe, changed parameters, reopened derivative and rendered export. Check that unrelated adjustments and the source are preserved. |
+| Access | Repeat after revoking an exact reference version's consent, archiving its album and removing or expiring a bound document. Repeat as a different user and tenant. Prior dependent information must be withheld from future model requests. |
+
+The transcript remains private to its author. Retrieval considers the latest 30 complete exchanges, includes three recent exchanges and up to two earlier matches, and passes a small amount of verified creative metadata as unverified model context. The app does not reconstruct per-turn document dependencies. It withholds previous messages and AI-derived creative events after an attachment becomes unavailable or a linked media dependency is revoked. Explicitly saved derivatives retain their own recipe and photo relationship when their media remains accessible. Existing authorized feed evaluations can still be referenced in Advisor.

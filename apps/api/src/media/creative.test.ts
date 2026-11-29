@@ -81,6 +81,18 @@ it('uses only eligible visual standards and preserves the current recipe in simu
     expect((await post(employee.token, permissionEndpoint).send({ allowed: true })).status).toBe(200);
     expect((await post(employee.token, '/visual/edit-advice').send(input)).body.simulated).toBe(false);
     expect(requests.at(-1)!.images).toHaveLength(2);
+    const review = await post(employee.token, '/visual/review').send({
+      ids: [subject], privacyConfirmed: true, request: 'Compare side light with the reference.', startConversation: true,
+    });
+    expect(review.status).toBe(200);
+    expect(review.body.simulated).toBe(false);
+    expect(JSON.parse(requests.at(-1)!.prompt).referenceImageOrder).toEqual([proposed.body.versionId]);
+    expect(await sharp(requests.at(-1)!.images![1]!.bytes).metadata()).toMatchObject({ format: 'jpeg', width: 34 });
+    const readThread = () => request(h.app).get('/api/assistant/conversations/' + review.body.conversationId)
+      .auth(employee.token, { type: 'bearer' });
+    expect((await readThread()).body.creativeEvents).toHaveLength(1);
+    expect((await post(employee.token, permissionEndpoint).send({ allowed: false })).status).toBe(200);
+    expect((await readThread()).body.creativeEvents).toEqual([]);
     await h.db.query("UPDATE visual_collections SET archived_at = now() WHERE name = 'Samples'");
     expect((await post(employee.token, '/visual/edit-advice').send(input)).status).toBe(200);
     expect(requests.at(-1)!.images).toHaveLength(1);

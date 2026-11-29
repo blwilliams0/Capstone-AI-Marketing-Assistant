@@ -2,7 +2,7 @@ import { stageDocuments } from '../advisor/document-handoff';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { APPROVAL_EVENT_LABELS, POST_STATUS_LABELS, type ActivityEntry, type CalendarResponse, type NotificationsResponse, type PostSummary } from '@the-pocket/shared';
-import { Composer, StudioIcon } from '../advisor/Composer';
+import { Composer, StudioIcon, usePhotoAdviceAvailable } from '../advisor/Composer';
 import { useAuth } from '../auth';
 import { Alert, Card, secondaryButtonClass } from '../ui';
 
@@ -50,6 +50,7 @@ export function Home() {
   const { me, apiFetch } = useAuth();
   const navigate = useNavigate();
   const sent = useRef(false);
+  const photoAdvice = usePhotoAdviceAvailable();
   const [question, setQuestion] = useState('');
   const [state, setState] = useState<{ data?: OverviewData; error?: boolean }>({});
   const [attempt, setAttempt] = useState(0);
@@ -100,11 +101,11 @@ export function Home() {
       <header className="space-y-4">
         <h1 className="text-4xl font-semibold text-studio-ink sm:text-5xl">Hi, {me.name?.trim().split(/\s+/)[0] || 'there'}!</h1>
         {can('assistant.use') && <Composer home value={question} onChange={setQuestion}
-          attachmentTools={__MOCK_AUTH__ && can('content.draft')}
-          onSend={(text, photo, documents) => {
+          attachmentTools={photoAdvice && can('content.draft')}
+          onSend={(text, photoIds, documents) => {
             if (sent.current) return;
             sent.current = true;
-            navigate('/assistant', { state: { question: text, assetId: photo?.id, documentKey: stageDocuments(documents) } });
+            navigate('/assistant', { state: { question: text, photoIds, documentKey: stageDocuments(documents) } });
           }} />}
         <div className="flex flex-wrap gap-2">
           {([

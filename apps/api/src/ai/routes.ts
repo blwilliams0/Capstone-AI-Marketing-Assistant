@@ -1,3 +1,4 @@
+import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
@@ -24,11 +25,12 @@ function handleAiError(err: unknown, res: Response): boolean {
   return false;
 }
 
-export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler) {
+export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler, livePhotos = false) {
   const { db } = deps;
 
   r.get('/assistant/status', 'member', (_req, res) => {
-    const status: AssistantStatus = { available: deps.ai !== null, provider: deps.ai?.name ?? 'disabled' };
+    const status: AssistantStatus = { available: deps.ai !== null, provider: deps.ai?.name ?? 'disabled',
+      ...(deps.ai && (deps.ai.name === 'mock' || livePhotos) && { photoAdviceAvailable: true }) };
     res.json(status);
   });
 
@@ -71,7 +73,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
       `SELECT id, role, content, sources, created_at FROM conversation_messages WHERE conversation_id = $1 ORDER BY seq`,
       [conv.id],
     );
-    res.set('Cache-Control', 'no-store').json({ conversation: conv, messages, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
+    res.set('Cache-Control', 'no-store').json({ conversation: conv, messages, creativeEvents: (await creativeContext(db, a, conv.id)).events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
   });
 
   r.post('/drafts/generate', 'content.draft', aiLimit, async (req, res) => {

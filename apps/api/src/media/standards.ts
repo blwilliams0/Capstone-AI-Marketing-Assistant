@@ -98,18 +98,26 @@ export async function approvedVisualContext(db: Db, actor: AuthContext) {
   [actor.restaurantId, actor.userId, false]);
 }
 
+const eligibleReference = `s.restaurant_id = $1 AND i.retired_at IS NULL AND v.status = 'approved'
+  AND s.kind = 'reference' AND s.classification = 'on_brand'
+  AND (v.expires_at IS NULL OR v.expires_at > now()) AND ${visibleAsset} AND ${albumGrant}`;
+const referenceTables = `visual_standards s JOIN knowledge_versions v ON v.id = s.version_id
+  JOIN knowledge_items i ON i.id = v.item_id JOIN visual_assets a ON a.id = s.asset_id`;
+const liveConsent = 'EXISTS (SELECT 1 FROM reference_image_permissions p WHERE p.version_id = v.id AND p.allowed)';
+
+export async function authorizedReferenceVersions(db: Db, actor: AuthContext, versions: string[], requireConsent: boolean) {
+  const rows = await db.query<{ id: string }>(`SELECT v.id FROM ${referenceTables}
+    WHERE ${eligibleReference} AND v.id = ANY($4::uuid[]) AND (NOT $5::boolean OR ${liveConsent})`,
+  [actor.restaurantId, actor.userId, false, versions, requireConsent]);
+  return new Set(rows.map(({ id }) => id));
+}
+
 /** Images are restricted to current, on-brand standards still shared with the team. */
-export async function approvedReferenceImages(db: Db, actor: AuthContext, assetId: string, request: string, requireConsent = false) {
+export async function approvedReferenceImages(db: Db, actor: AuthContext, subjects: string | string[], request: string, requireConsent = false) {
   return db.query<{ versionId: string; bytes: string }>(`SELECT v.id AS "versionId", encode(a.image_bytes, 'base64') AS bytes
-    FROM visual_standards s JOIN knowledge_versions v ON v.id = s.version_id
-    JOIN knowledge_items i ON i.id = v.item_id JOIN visual_assets a ON a.id = s.asset_id
-    WHERE s.restaurant_id = $1 AND i.retired_at IS NULL AND v.status = 'approved'
-      AND (NOT $6::boolean OR EXISTS (
-        SELECT 1 FROM reference_image_permissions p WHERE p.version_id = v.id AND p.allowed
-      ))
-      AND s.kind = 'reference' AND s.classification = 'on_brand' AND a.id <> $4
-      AND (v.expires_at IS NULL OR v.expires_at > now()) AND ${visibleAsset} AND ${albumGrant}
+    FROM ${referenceTables} WHERE ${eligibleReference}
+      AND (NOT $6::boolean OR ${liveConsent}) AND NOT (a.id = ANY($4::uuid[]))
     ORDER BY ts_rank(to_tsvector('english', i.title || ' ' || s.category || ' ' || v.body), plainto_tsquery('english', $5)) DESC,
       v.decided_at DESC, v.id LIMIT 2`,
-  [actor.restaurantId, actor.userId, false, assetId, request, requireConsent]);
+  [actor.restaurantId, actor.userId, false, Array.isArray(subjects) ? subjects : [subjects], request, requireConsent]);
 }
