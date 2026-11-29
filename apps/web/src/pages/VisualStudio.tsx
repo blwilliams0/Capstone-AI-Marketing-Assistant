@@ -15,34 +15,47 @@ const sections: ['observations' | 'brandConsiderations' | 'recommendations' | 'v
   ['recommendations', 'Recommendations'], ['verify', 'Check before using'],
 ];
 
-function usePrivateImage(id: string, thumbnail = false) {
+function usePrivateImage(id: string, thumbnail = false, enabled = true) {
   const { apiFetch } = useAuth();
-  const [result, setResult] = useState<{ id: string; url?: string }>();
+  const [result, setResult] = useState<{ id: string; blob?: Blob; url?: string }>();
   useEffect(() => {
-    let canceled = false;
+    if (!enabled) return;
+    const controller = new AbortController();
     let url: string | undefined;
     void (async () => {
-      const response = await apiFetch(`/api/visual/assets/${id}/image?size=${thumbnail ? 'thumb' : 'full'}`);
-      if (canceled) return;
+      const response = await apiFetch(`/api/visual/assets/${id}/image?size=${thumbnail ? 'thumb' : 'full'}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       if (response.ok) {
         const blob = await response.blob();
-        if (canceled) return;
-        url = URL.createObjectURL(blob);
+        if (controller.signal.aborted) return;
+        if (thumbnail) url = URL.createObjectURL(blob);
+        setResult({ id, url, blob: thumbnail ? undefined : blob });
+      } else {
+        setResult({ id });
       }
-      setResult({ id, url });
-    })().catch(() => { if (!canceled) setResult({ id }); });
-    return () => { canceled = true; if (url) URL.revokeObjectURL(url); };
-  }, [id, thumbnail, apiFetch]);
-  return result?.id === id ? result.url ?? null : undefined;
+    })().catch(() => { if (!controller.signal.aborted) setResult({ id }); });
+    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
+  }, [id, thumbnail, apiFetch, enabled]);
+  return result?.id === id ? result : undefined;
 }
 
 function AssetTile({ asset, active, open }: { asset: VisualAsset; active: boolean; open: () => void }) {
-  const url = usePrivateImage(asset.id, true);
+  const tile = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (!tile.current || visible) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) setVisible(true);
+    }, { rootMargin: '200px' });
+    observer.observe(tile.current);
+    return () => observer.disconnect();
+  }, [visible]);
+  const image = usePrivateImage(asset.id, true, visible);
   return (
-    <button type="button" onClick={open} aria-pressed={active}
+    <button ref={tile} type="button" onClick={open} aria-pressed={active}
       className={`overflow-hidden rounded-md border bg-studio-pearl text-left text-studio-ink ${active ? 'border-studio-slate ring-2 ring-studio-slate' : 'border-studio-linen hover:border-studio-taupe'}`}>
-      {url ? <img src={url} alt="" className="aspect-[4/3] w-full object-cover" />
-        : <div className="grid aspect-[4/3] place-items-center bg-studio-linen p-2 text-xs">{url === null ? 'Preview unavailable' : 'Loading preview…'}</div>}
+      {image?.url ? <img src={image.url} alt="" className="aspect-[4/3] w-full object-cover" />
+        : <div className="grid aspect-[4/3] place-items-center bg-studio-linen p-2 text-xs">{image ? 'Preview unavailable' : 'Loading preview…'}</div>}
       <span className="block truncate px-3 pt-2 text-sm font-semibold">{asset.label}</span>
       <span className="block px-3 pb-2 text-xs text-studio-muted">
         {asset.parentId ? 'Edited copy' : 'Source photo'} · {visibilityLabel[asset.sharing ?? 'private']}
@@ -62,7 +75,6 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [batchBusy, setBatchBusy] = useState(false);
   const saveAlbum = useSavePhotoAlbum();
   const [assets, setAssets] = useState<VisualAsset[]>();
-  const autoEditSent = useRef(false);
   const [active, setActive] = useState<string | undefined>(initialAssetId);
   const [albumIds, setAlbumIds] = useState<string[] | null>(null);
   const [reviewIds, setReviewIds] = useState<string[]>([]);
@@ -255,9 +267,8 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       </div>
       {selected && <Card title={selected.label}>
         <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto}
-          suggested={reviewPreview?.assetId === selected.id ? reviewPreview.recipe : undefined} initialPrompt={!autoEditSent.current && selected.id === initialAssetId ? initialPrompt : undefined}
+          suggested={reviewPreview?.assetId === selected.id ? reviewPreview.recipe : undefined} initialPrompt={selected.id === initialAssetId ? initialPrompt : undefined}
           conversationId={conversationId}
-          onAutoEdit={() => { autoEditSent.current = true; }}
           save={async (blob, edits, parentId) => { await upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits }); }} />
         {!advisor && selected.owned !== false && <PhotoSharing key={selected.id} id={selected.id} albums={albums} onChange={refreshSharing} />}
       </Card>}
@@ -321,21 +332,23 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   );
 }
 
-function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, onAutoEdit, suggested, conversationId }: {
-  suggested?: VisualRecipe; initialPrompt?: string; onAutoEdit: () => void; conversationId?: string; asset: VisualAsset; assets: VisualAsset[]; onSource: (id: string) => void;
+function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested, conversationId }: {
+  suggested?: VisualRecipe; initialPrompt?: string; conversationId?: string; asset: VisualAsset; assets: VisualAsset[]; onSource: (id: string) => void;
   save: (blob: Blob, edits: VisualRecipe, parentId: string) => Promise<void>;
 }) {
   // Older derivatives may describe an edit of an already-rendered derivative.
   // Replay that recipe on its immediate input, preserving earlier edits.
-  const replaySource = !suggested && asset.edits ? assets.find((item) => item.id === asset.parentId) : undefined;
-  const url = usePrivateImage(replaySource ? replaySource.id : asset.id);
+  const [replay, setReplay] = useState(false);
+  const source = assets.find((item) => item.id === asset.parentId);
+  const replaySource = replay && !suggested && asset.edits ? source : undefined;
+  const input = replaySource ?? asset;
+  const image = usePrivateImage(input.id);
   const { apiFetch } = useAuth();
   const [posts, setPosts] = useState<PostSummary[]>();
   const [postId, setPostId] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const source = assets.find((item) => item.id === asset.parentId);
 
   async function loadPosts() {
     const response = await apiFetch('/api/posts');
@@ -344,13 +357,16 @@ function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, onAutoEdi
   }
 
   async function attach() {
-    if (!postId || !url || !window.confirm('Attaching this photo creates a new content version and invalidates any existing approval. Continue?')) return;
+    if (!postId || !image?.blob || !window.confirm('Attaching this photo creates a new content version and invalidates any existing approval. Continue?')) return;
     setBusy(true);
     setError('');
     try {
-      const original = await apiFetch(`/api/visual/assets/${asset.id}/image`);
-      if (!original.ok) return setError(await readError(original));
-      const blob = await original.blob();
+      let blob = image.blob;
+      if (input.id !== asset.id) {
+        const original = await apiFetch(`/api/visual/assets/${asset.id}/image`);
+        if (!original.ok) return setError(await readError(original));
+        blob = await original.blob();
+      }
       const response = await apiFetch(`/api/posts/${postId}/media/practice`, { method: 'POST', body: blob });
       if (!response.ok) return setError(await readError(response));
       setMessage(postId);
@@ -359,9 +375,14 @@ function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, onAutoEdi
   }
 
   return <div id="photo-editor" className="space-y-4">
-    {source && <button className="text-sm font-semibold underline underline-offset-4" type="button" onClick={() => onSource(source.id)}>Open source: {source.label}</button>}
-    {url ? <PhotoEditor url={url} save={(replaySource ?? asset).owned === false ? undefined : save} assetId={replaySource ? replaySource.id : asset.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} onAutoEdit={onAutoEdit} conversationId={conversationId} /> : <p role="status">{url === null ? 'Photo unavailable.' : 'Loading image…'}</p>}
-    {__MOCK_AUTH__ && url && <div className="flex flex-wrap items-end gap-2 border-t border-studio-linen pt-3">
+    {source && <div className="flex flex-wrap gap-3">
+      <button className="text-sm font-semibold underline underline-offset-4" type="button" onClick={() => onSource(source.id)}>Open source: {source.label}</button>
+      {asset.edits && !suggested && <button className="text-sm underline underline-offset-4" type="button" onClick={() => setReplay(!replay)}>
+        {replay ? 'Show stored edited copy' : 'Edit recorded recipe from source'}
+      </button>}
+    </div>}
+    {image?.blob ? <PhotoEditor key={input.id} source={image.blob} save={input.owned === false ? undefined : save} assetId={input.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} conversationId={conversationId} /> : <p role="status">{image ? 'Photo unavailable.' : 'Loading image…'}</p>}
+    {__MOCK_AUTH__ && image?.blob && <div className="flex flex-wrap items-end gap-2 border-t border-studio-linen pt-3">
       {!posts ? <button type="button" className={secondaryButtonClass} onClick={() => void loadPosts()}>Choose a draft to attach this version</button>
         : posts.length ? <>
           <label className="text-sm font-semibold">Content draft

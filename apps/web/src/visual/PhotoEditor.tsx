@@ -3,19 +3,19 @@ import type { VisualRecipe, VisualEditResult, VisualStandard } from '@the-pocket
 import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
-import { exportPhoto, neutralRecipe, presets, renderPhoto } from './render';
+import { neutralRecipe, presets } from './render';
+import { closePhotoFrame, photoRenderer, type PhotoFormat } from './photo-renderer';
 
 const controls = [
   ['exposure', 'Exposure'], ['warmth', 'Warmth'], ['contrast', 'Contrast'], ['saturation', 'Saturation'],
   ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['sharpness', 'Sharpness'],
 ] as const;
 
-export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, onAutoEdit, conversationId }: {
-  url: string;
+export function PhotoEditor({ source, save, assetId, initialRecipe, initialPrompt, conversationId }: {
+  source: Blob;
   assetId: string;
   initialRecipe?: VisualRecipe;
   initialPrompt?: string;
-  onAutoEdit?: () => void;
   conversationId?: string;
   save?: (image: Blob, edits: VisualRecipe, assetId: string) => Promise<void>;
 }) {
@@ -24,38 +24,58 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
   const [recipe, setRecipe] = useState(initialRecipe ?? neutralRecipe);
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [previousRequests, setPreviousRequests] = useState<string[]>([]);
-  const [privacy, setPrivacy] = useState(Boolean(initialPrompt));
+  const [privacy, setPrivacy] = useState(false);
   const [advice, setAdvice] = useState<VisualEditResult>();
   const [asking, setAsking] = useState(false);
   const [section, setSection] = useState<'Adjust' | 'Filters' | 'Crop'>('Adjust');
-  const [format, setFormat] = useState<'image/png' | 'image/jpeg'>('image/png');
+  const [format, setFormat] = useState<PhotoFormat>('image/png');
   const [approved, setApproved] = useState<VisualStandard[]>([]);
   const [preset, setPreset] = useState('');
   const [intensity, setIntensity] = useState(100);
   const [before, setBefore] = useState(false);
-  const [image, setImage] = useState<HTMLImageElement>();
-  const [busy, setBusy] = useState(false);
+  const [renderer, setRenderer] = useState<ReturnType<typeof photoRenderer>>();
+  const [ready, setReady] = useState(false);
+  const [previewing, setPreviewing] = useState(true);
+  const [busy, setBusy] = useState<'preparing' | 'saving'>();
   const [error, setError] = useState('');
   const [prepared, setPrepared] = useState<{ url: string; recipe: VisualRecipe; format: string }>();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const finishing = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const photo = new Image();
-    photo.onload = () => setImage(photo);
-    photo.onerror = () => setError('Could not decode the preview.');
-    photo.src = url;
-    return () => { photo.onload = null; photo.onerror = null; };
-  }, [url]);
+    const service = photoRenderer(source);
+    setRenderer(service);
+    return () => {
+      finishing.current?.abort();
+      service.dispose();
+    };
+  }, [source]);
 
   useEffect(() => {
-    if (!image || !canvas.current) return;
-    const frame = requestAnimationFrame(() => {
-      if (canvas.current) renderPhoto(canvas.current, image, before ? neutralRecipe : recipe, 900);
+    if (!renderer) return;
+    const controller = new AbortController();
+    setPreviewing(true);
+    void renderer.frame(before ? neutralRecipe : recipe, 900, controller.signal).then((frame) => {
+      try {
+        const target = canvas.current;
+        if (!target || controller.signal.aborted) return;
+        target.width = frame.width;
+        target.height = frame.height;
+        target.getContext('2d')?.drawImage(frame, 0, 0);
+        setReady(true);
+      } finally { closePhotoFrame(frame); }
+    }).catch((failure: Error) => {
+      if (!controller.signal.aborted) setError(failure.message);
+    }).finally(() => {
+      if (!controller.signal.aborted) setPreviewing(false);
     });
-    return () => cancelAnimationFrame(frame);
-  }, [image, recipe, before]);
+    return () => controller.abort();
+  }, [renderer, recipe, before]);
 
   useEffect(() => () => { if (prepared) URL.revokeObjectURL(prepared.url); }, [prepared]);
+  useEffect(() => {
+    if (prepared && (prepared.recipe !== recipe || prepared.format !== format)) setPrepared(undefined);
+  }, [prepared, recipe, format]);
 
   useEffect(() => {
     let active = true;
@@ -81,22 +101,32 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
   }
 
   async function finish(mode: 'download' | 'save') {
-    if (!image) return;
-    setBusy(true);
+    if (!renderer || !ready || finishing.current) return;
+    const controller = new AbortController();
+    finishing.current = controller;
+    setBusy('preparing');
     setError('');
     try {
-      const blob = await exportPhoto(image, recipe, format);
-      if (mode === 'save') await save?.(blob, recipe, assetId);
+      const blob = await renderer.render(recipe, 4096, format, controller.signal);
+      if (controller.signal.aborted) return;
+      if (mode === 'save') {
+        if (blob.size > 10 * 1024 * 1024) throw new Error('This file exceeds the 10 MB library limit. Choose JPEG to save a smaller copy.');
+        setBusy('saving');
+        await save?.(blob, recipe, assetId);
+      }
       else setPrepared({ url: URL.createObjectURL(blob), recipe, format });
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not finish the image.');
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not finish the image.');
     } finally {
-      setBusy(false);
+      if (finishing.current === controller) {
+        finishing.current = null;
+        setBusy(undefined);
+      }
     }
   }
 
-  const autoAsked = useRef(false);
   const askForEdit = useCallback(async () => {
+    if (!privacy || prompt.trim().length < 3) return;
     setAsking(true);
     setError('');
     setAdvice(undefined);
@@ -113,18 +143,10 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
     } finally { setAsking(false); }
   }, [apiFetch, assetId, prompt, recipe, privacy, previousRequests, conversationId]);
 
-  useEffect(() => {
-    if (initialPrompt && !autoAsked.current) {
-      autoAsked.current = true;
-      onAutoEdit?.();
-      void askForEdit();
-    }
-  }, [initialPrompt, askForEdit, onAutoEdit]);
-
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="space-y-3">
-        <div className="grid min-h-56 place-items-center rounded-md bg-studio-slate p-4">
+        <div className="grid min-h-56 place-items-center rounded-md bg-studio-slate p-4" aria-busy={previewing}>
           <canvas ref={canvas} aria-label={before ? 'Before adjustments' : 'After adjustments'} role="img" className="max-h-[60vh] max-w-full object-contain" />
         </div>
         <div className="flex flex-wrap gap-2">
@@ -134,10 +156,17 @@ export function PhotoEditor({ url, save, assetId, initialRecipe, initialPrompt, 
               <option value="image/png">PNG</option><option value="image/jpeg">JPEG</option>
             </select>
           </label>
-          <button className={secondaryButtonClass} disabled={!image || busy} onClick={() => void finish('download')}>Prepare {format === 'image/png' ? 'PNG' : 'JPEG'}</button>
+          <button className={secondaryButtonClass} disabled={!ready || !!busy} onClick={() => void finish('download')}>Prepare {format === 'image/png' ? 'PNG' : 'JPEG'}</button>
           {prepared?.recipe === recipe && prepared.format === format && <a className={secondaryButtonClass} href={prepared.url} download={format === 'image/png' ? 'pocket-photo.png' : 'pocket-photo.jpg'}>Download image</a>}
-          {save && <button className={buttonClass} disabled={!image || busy} onClick={() => void finish('save')}>Save edited copy</button>}
+          {save && <button className={buttonClass} disabled={!ready || !!busy} onClick={() => void finish('save')}>Save edited copy</button>}
+          {busy === 'preparing' && <button className={secondaryButtonClass} onClick={() => {
+            finishing.current?.abort();
+            finishing.current = null;
+            setBusy(undefined);
+          }}>Cancel preparation</button>}
         </div>
+        {(busy || previewing && !ready) && <p role="status" className="text-sm">{busy === 'saving' ? 'Saving edited copy…' : busy ? 'Preparing full-size photo…' : 'Preparing preview…'}</p>}
+        {renderer?.boundedFallback && <p className="text-xs text-studio-muted">This browser uses a bounded 1,280-pixel export.</p>}
         {photoAdvice && <form className="space-y-2 rounded-md border border-studio-linen p-3" onSubmit={(event) => { event.preventDefault(); void askForEdit(); }}>
           <label className="block font-semibold">Ask for an edit
             <textarea className={inputClass} value={prompt} maxLength={2000} placeholder="Make this a little warmer…" onChange={(event) => setPrompt(event.target.value)} />

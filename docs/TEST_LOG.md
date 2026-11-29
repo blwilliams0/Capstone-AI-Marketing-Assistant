@@ -611,3 +611,9 @@ Fake Claude requests verified the $10 configuration, the persistent 50-call cap,
 A disposable PostgreSQL upgrade applied migration 035 to a populated migration-034 fixture. The two reservation rows, nine call records, usage record, conversation, message, and asset checksum matched before and after. A repeat applied no migrations. Row-level security and public-role access restrictions passed. No paid AI requests were made.
 
 Final verification passed build, typecheck, lint, the 23-file bundle scan and all 282 automated tests.
+
+## Creative Studio checkpoint A — photo responsiveness
+
+The reported live freeze had no browser trace. On baseline `1a8f181`, a 4,500 × 3,300 synthetic photo with tone and sharpening blocked the Chromium main thread for 2,326 ms while starting its PNG export. The longest interval gap was 2,326 ms and export completed in 2,585 ms. On the worker path, startup took 0.4 ms, the longest observed gap was 52 ms, and the resource-bounded 4,096 × 3,004 export completed in 4,261 ms. These are single local measurements with differing output dimensions. They establish a reproducible main-thread stall and improved responsiveness, with higher total export time in this run. The cause of the original live incident remains unverified.
+
+Chromium at 390 CSS pixels saved two successive edits of a fictional 4,200 × 3,400 image. A double activation created one first derivative, reopening retrieved its rendered bytes once and avoided fetching the parent, explicit replay restored the recorded recipe, and the original checksum stayed stable. The worker uses a coalesced preview queue and bounded full-size preparation. A bounded canvas fallback handles browsers without the worker facilities. Web typecheck, web build, lint, web tests and the bundle scan passed. The cloud API used mock AI.
