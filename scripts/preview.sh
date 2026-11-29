@@ -38,6 +38,7 @@ api_pid=''
 web_pid=''
 started_pg=''
 cleanup() {
+  if [[ -n "${worker_pid:-}" ]]; then kill "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true; fi
   if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; fi
   if [[ -n "$api_pid" ]]; then kill "$api_pid" 2>/dev/null || true; fi
   if [[ -n "$started_pg" ]]; then "$pg_bin/pg_ctl" -D "$pg_data" stop -m fast >/dev/null; fi
@@ -52,6 +53,7 @@ echo "Starting local PostgreSQL…"
 started_pg=yes
 
 export DATABASE_URL="postgresql://pocket_preview@127.0.0.1:$pg_port/postgres"
+export REMINDER_EMAIL_MODE=mock REMINDER_APP_ORIGIN="http://127.0.0.1:$web_port"
 export NODE_ENV=development AUTH_MODE=mock SUPABASE_PUBLISHABLE_KEY=''
 export AI_ISOLATED_EVALUATION="$evaluation"
 if [[ "$evaluation" != true ]]; then
@@ -60,7 +62,7 @@ fi
 export API_PORT="$api_port" WEB_ORIGIN="http://127.0.0.1:$web_port" VITE_API_URL=''
 export POCKET_PREVIEW_MEDIA_DIR="$preview_dir/media"
 export POCKET_PREVIEW_PROXY="http://127.0.0.1:$api_port"
-unset SUPABASE_URL SUPABASE_SECRET_KEY
+unset SUPABASE_URL SUPABASE_SECRET_KEY RESEND_API_KEY REMINDER_EMAIL_FROM
 export INSTAGRAM_ENABLED=false
 if [[ ! -s "$preview_dir/instagram-practice-key" ]]; then
   node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > "$preview_dir/instagram-practice-key"
@@ -68,11 +70,13 @@ fi
 export INSTAGRAM_PRACTICE_KEY="$(cat "$preview_dir/instagram-practice-key")"
 
 echo "Building the API and its dependencies (unchanged artifacts are cached)…"
-npm run build -- --filter=@the-pocket/api --concurrency=2
+npm run build -- --filter=@the-pocket/api --filter=@the-pocket/worker --concurrency=2
 echo "Applying practice database migrations…"
 node scripts/preview-db.mjs
 node apps/api/dist/index.js &
 api_pid=$!
+node apps/worker/dist/index.js &
+worker_pid=$!
 wait_for_http() {
   local url="$1" process="$2" name="$3"
   for ((attempt = 0; attempt < 60; attempt++)); do

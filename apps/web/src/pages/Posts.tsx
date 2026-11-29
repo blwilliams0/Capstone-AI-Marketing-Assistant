@@ -6,6 +6,8 @@ import {
   CHANNELS,
   CHANNEL_LABELS,
   POST_STATUS_LABELS,
+  pacificInstant,
+  planningDay,
   type CreatePostRequest,
   type PostStatus,
   type PostSummary,
@@ -35,21 +37,23 @@ const FILTERS: { key: string; label: string; match: (s: PostStatus) => boolean }
   { key: 'posted', label: 'Posted', match: (s) => s === 'posted' },
 ];
 
-function WriteYourOwn() {
+function WriteYourOwn({ day }: { day?: string }) {
   const { apiFetch } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState<CreatePostRequest>({ channel: 'instagram', audience: 'both', caption: '', angle: '' });
-  const [when, setWhen] = useState('');
+  const [when, setWhen] = useState(day ? `${day}T09:00` : '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const scheduled = when ? pacificInstant(when.slice(0, 10), when.slice(11, 16)) : undefined;
+    if (when && !scheduled) return setError('Choose a valid Pacific date and time.');
     setBusy(true);
     setError(null);
     const res = await apiFetch('/api/posts', {
       method: 'POST',
-      body: { ...form, origin: 'human', scheduledFor: when ? new Date(when).toISOString() : undefined },
+      body: { ...form, origin: 'human', scheduledFor: scheduled?.toISOString() },
     });
     setBusy(false);
     if (res.ok) navigate(`/posts/${((await res.json()) as { itemId: string }).itemId}`);
@@ -89,7 +93,7 @@ function WriteYourOwn() {
         <textarea className={`${inputClass} min-h-32`} required maxLength={10000} value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} />
       </label>
       <label className="block text-sm font-medium">
-        When should it go out? (optional; your local time)
+        When should it go out? (optional, Pacific time)
         <input type="datetime-local" className={inputClass} value={when} onChange={(e) => setWhen(e.target.value)} />
       </label>
       {error && <Alert kind="error">{error}</Alert>}
@@ -107,7 +111,8 @@ export function Posts() {
   const [params, setParams] = useSearchParams();
   const requestedFilter = params.get('filter');
   const filter = FILTERS.find((item) => item.key === requestedFilter)?.key ?? 'all';
-  const [writing, setWriting] = useState(false);
+  const day = planningDay.safeParse(params.get('day')).data;
+  const [writing, setWriting] = useState(Boolean(day));
 
   const load = useCallback(async () => {
     const res = await apiFetch('/api/posts');
@@ -143,9 +148,9 @@ export function Posts() {
         )}
       </div>
 
-      {writing && (
+      {canDraft && writing && (
         <Card title="Write a post yourself">
-          <WriteYourOwn />
+          <WriteYourOwn key={day} day={day} />
         </Card>
       )}
 

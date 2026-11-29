@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { APPROVAL_EVENT_LABELS, AUDIENCE_LABELS, CHANNEL_LABELS, type PostDetail as Detail, type PostVersionView } from '@the-pocket/shared';
+import { APPROVAL_EVENT_LABELS, AUDIENCE_LABELS, CHANNEL_LABELS, PACIFIC, pacificClock, pacificDay, pacificInstant, type PostDetail as Detail, type PostVersionView } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 import { PostPhoto } from './PostPhoto';
@@ -9,11 +9,10 @@ import { StatusChip } from './Posts';
 const fmt = (iso: string) => new Date(iso).toLocaleString();
 export const shortPrint = (digest: string) => digest.slice(0, 12);
 
-/** ISO time to the value a datetime-local input expects, in the browser's time zone. */
+/** Convert an instant to the restaurant-local datetime input. */
 export function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  const date = new Date(iso);
+  return `${pacificDay(date)}T${pacificClock(date)}`;
 }
 
 export function VersionBody({ v }: { v: PostVersionView }) {
@@ -22,7 +21,7 @@ export function VersionBody({ v }: { v: PostVersionView }) {
       <p className="text-xs text-stone-500">
         {CHANNEL_LABELS[v.channel]} · {AUDIENCE_LABELS[v.audience]}
         {v.angle && <> · {v.angle}</>}
-        {v.scheduledFor && <> · scheduled for {new Date(v.scheduledFor).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</>}
+        {v.scheduledFor && <> · scheduled for {new Date(v.scheduledFor).toLocaleString(undefined, { timeZone: PACIFIC, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</>}
       </p>
       <p className="whitespace-pre-wrap rounded bg-stone-50 p-3 text-sm">{v.caption}</p>
       {v.photoPlan && (
@@ -140,7 +139,7 @@ export function PostDetail() {
               <textarea className={`${inputClass} min-h-20`} value={photoPlan} onChange={(e) => setPhotoPlan(e.target.value)} maxLength={4000} />
             </label>
             <label className="block text-sm font-medium">
-              When should it go out? (optional; your local time)
+              When should it go out? (optional, Pacific time)
               <input type="datetime-local" className={inputClass} value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} />
             </label>
             {open &&<Alert kind="info">Saving creates a new version. The current {open.status === 'approved' ? 'approval' : 'approval request'} will no longer apply.</Alert>}
@@ -149,7 +148,9 @@ export function PostDetail() {
                 className={buttonClass}
                 disabled={busy || !caption.trim()}
                 onClick={async () => {
-                  const body = { caption, photoPlan, scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : null };
+                  const scheduled = scheduledFor ? pacificInstant(scheduledFor.slice(0, 10), scheduledFor.slice(11, 16)) : undefined;
+                  if (scheduledFor && !scheduled) { setError('Choose a valid Pacific date and time.'); return; }
+                  const body = { caption, photoPlan, scheduledFor: scheduledFor ? scheduled?.toISOString() : null };
                   if (await act(`/api/posts/${post.id}/versions`, body, 'Saved as a new version.')) setEditing(false);
                 }}
               >

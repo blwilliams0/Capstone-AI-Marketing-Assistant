@@ -1,137 +1,180 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
-import { CHANNEL_LABELS, POST_STATUS_LABELS, type CalendarResponse } from '@the-pocket/shared';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { pacificDay, POST_STATUS_LABELS, type CalendarResponse, type PlanningInput } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
-import { Alert, Card, secondaryButtonClass } from '../ui';
+import { formatDay, formatTime, PlanningDetail, PlanningForm, planningStatus, todayPacific, usePlanningDetail } from '../Planning';
+import { Alert, buttonClass, Card, secondaryButtonClass } from '../ui';
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const categories = { posts: 'Post', events: 'Event', reminders: 'Reminder', facts: 'Fact expires' } as const;
+const accents = { posts: 'border-studio-slate', events: 'border-studio-taupe', reminders: 'border-studio-muted', facts: 'border-stone-500' };
+type Category = keyof typeof categories;
+type CalendarItem = { id: string; type: Category; status: string; label?: string; title: string; time?: string; link: string };
+const asDay = (date: Date) => date.toISOString().slice(0, 10);
+const monthAt = (day: string, offset = 0) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1 + offset, 1));
+const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const STATUS_DOT: Record<string, string> = {
-  draft: 'bg-stone-400',
-  in_review: 'bg-amber-500',
-  changes_requested: 'bg-orange-500',
-  rejected: 'bg-red-600',
-  approved: 'bg-green-600',
-  posted: 'bg-sky-600',
-};
+function useRange(from: string, to: string, revision: number) {
+  const { apiFetch } = useAuth();
+  const key = `${from}/${to}`;
+  const [result, setResult] = useState<{ key: string; data?: CalendarResponse; error?: string }>();
+  useEffect(() => {
+    const control = new AbortController();
+    void apiFetch(`/api/calendar?from=${from}&to=${to}`, { signal: control.signal }).then(async (response) => {
+      if (!response.ok) throw new Error(await readError(response));
+      const data = await response.json() as CalendarResponse;
+      if (!control.signal.aborted) setResult({ key, data });
+    }).catch((failure: Error) => {
+      if (!control.signal.aborted) setResult({ key, error: failure.message });
+    });
+    return () => control.abort();
+  }, [apiFetch, key, from, to, revision]);
+  return result?.key === key ? result : undefined;
+}
+
+function calendarItems(day: string, data?: CalendarResponse): CalendarItem[] {
+  if (!data) return [];
+  const matches = (instant: string) => pacificDay(new Date(instant)) === day;
+  return [
+    ...data.posts.filter((item) => matches(item.scheduledFor)).map((item) => ({
+      id: item.itemId, title: item.title, type: 'posts' as const, status: POST_STATUS_LABELS[item.status],
+      link: `/posts/${item.itemId}`, time: item.scheduledFor,
+    })),
+    ...data.facts.filter((item) => matches(item.expiresAt)).map((item) => ({
+      id: item.itemId, title: item.title, type: 'facts' as const, status: 'Expires', link: '/knowledge', time: item.expiresAt,
+    })),
+    ...data.automatic.filter((item) => matches(item.createdAt)).map((item) => ({
+      id: item.id, title: item.title, type: 'reminders' as const, label: 'Automatic reminder', status: item.read ? 'Read' : 'Unread',
+      link: item.link, time: item.createdAt,
+    })),
+    ...data.entries.filter((item) => item.day <= day && (item.endDay ?? item.day) >= day).map((item) => ({
+      id: item.id, title: item.title, type: item.kind === 'event' ? 'events' as const : 'reminders' as const,
+      status: item.kind === 'event' ? item.category : planningStatus(item),
+      label: item.day < day && item.time ? 'Continuing event' : undefined,
+      link: item.kind === 'event' ? `/calendar?entry=${item.id}` : `/reminders?entry=${item.id}`,
+      time: item.day === day && item.time ? item.dueAt : undefined,
+    })),
+  ].sort((first, second) => (first.time ?? '').localeCompare(second.time ?? '') || first.title.localeCompare(second.title));
+}
+
+function ItemList({ items, compact = false }: { items: CalendarItem[]; compact?: boolean }) {
+  if (!items.length) return compact ? null : <p className="text-sm text-studio-muted">Nothing planned for this date.</p>;
+  return <ul className="space-y-1">{items.map((item) => <li key={`${item.type}:${item.id}`}>
+    <Link to={item.link} className={`block min-w-0 border-l-2 px-1.5 py-1 text-xs hover:underline ${accents[item.type]}`}>
+      <span className="block text-studio-muted">{item.time ? formatTime(item.time) : item.label === 'Continuing event' ? 'Continues' : 'All day'} · {item.label ?? categories[item.type]}</span>
+      <span className={`block font-semibold ${compact ? 'truncate' : 'break-words'}`}>{item.title}</span>
+      {!compact && <span className="block text-studio-muted">{item.status}</span>}
+    </Link>
+  </li>)}</ul>;
+}
 
 export function Calendar() {
-  const { apiFetch } = useAuth();
-  const [month, setMonth] = useState(() => {
-    const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1);
-  });
-  const [data, setData] = useState<CalendarResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  // Whole weeks covering the month.
-  const days = useMemo(() => {
-    const start = new Date(month);
-    start.setDate(1 - start.getDay());
-    const end = new Date(month.getFullYear(), month.getMonth() + 1, 0);
-    end.setDate(end.getDate() + (6 - end.getDay()));
-    const out: Date[] = [];
-    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) out.push(new Date(d));
-    return out;
-  }, [month]);
-
-  const load = useCallback(async () => {
-    setError(null);
-    const res = await apiFetch(`/api/calendar?from=${ymd(days[0]!)}&to=${ymd(days.at(-1)!)}`);
-    if (res.ok) setData((await res.json()) as CalendarResponse);
-    else setError(await readError(res));
-  }, [apiFetch, days]);
+  const { me } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [today, setToday] = useState(todayPacific);
+  const [selected, setSelected] = useState(todayPacific);
+  const [month, setMonth] = useState(() => asDay(monthAt(todayPacific())));
+  const [revision, setRevision] = useState(0);
+  const [hidden, setHidden] = useState<Category[]>([]);
+  const [form, setForm] = useState<PlanningInput['kind']>();
+  const [editing, setEditing] = useState(false);
+  const detail = usePlanningDetail(params.get('entry'));
+  const canCreateEvent = me?.capabilities.includes('content.draft');
+  const start = monthAt(month);
+  start.setUTCDate(1 - start.getUTCDay());
+  const end = monthAt(month, 1);
+  end.setUTCDate(0);
+  end.setUTCDate(end.getUTCDate() + 6 - end.getUTCDay());
+  const days = [];
+  for (const date = new Date(start); date <= end; date.setUTCDate(date.getUTCDate() + 1)) days.push(asDay(date));
+  const current = useRange(asDay(start), asDay(end), revision);
+  const todays = useRange(today, today, revision);
+  const showDay = (day: string) => calendarItems(day, current?.data).filter((item) => !hidden.includes(item.type));
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const refresh = () => { setToday(todayPacific()); setRevision((value) => value + 1); };
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener('planning-changed', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('planning-changed', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
 
-  const byDay = (key: string) => ({
-    posts: (data?.posts ?? []).filter((p) => ymd(new Date(p.scheduledFor)) === key),
-    facts: (data?.facts ?? []).filter((f) => ymd(new Date(f.expiresAt)) === key),
-  });
-  const today = ymd(new Date());
+  function chooseDay(day: string) {
+    setSelected(day);
+    if (day.slice(0, 7) !== month.slice(0, 7)) setMonth(asDay(monthAt(day)));
+  }
+  function openForm(kind: PlanningInput['kind']) {
+    setParams({});
+    setEditing(false);
+    setForm(kind);
+  }
+  function close() { setParams({}); setForm(undefined); setEditing(false); }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Calendar</h1>
-          <p className="text-sm text-stone-600">Scheduled posts and the dates facts stop being used. Set a post&apos;s date when you write or edit it.</p>
+  return <div className="space-y-5">
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div><h1 className="text-4xl font-semibold">Calendar</h1><p className="text-sm text-studio-muted">Marketing plans in Pacific time.</p></div>
+      {canCreateEvent && <button className={buttonClass} onClick={() => openForm('event')}>+ Add event</button>}
+    </header>
+    {detail?.error && <Alert kind="error">{detail.error}</Alert>}
+    {detail?.entry && !editing && <PlanningDetail key={detail.entry.id} entry={detail.entry} onClose={close} onEdit={() => setEditing(true)} />}
+    {(form || (editing && detail?.entry)) && <PlanningForm key={editing ? detail?.entry?.id : `${form}:${selected}`}
+      kind={form ?? detail!.entry!.kind} day={selected} entry={editing ? detail?.entry : undefined} onClose={close} />}
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_14rem]">
+      <main className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button className={secondaryButtonClass} aria-label="Previous month" onClick={() => chooseDay(asDay(monthAt(month, -1)))}>←</button>
+          <h2 className="font-serif text-xl">{formatDay(month, { month: 'long', year: 'numeric' })}</h2>
+          <button className={secondaryButtonClass} aria-label="Next month" onClick={() => chooseDay(asDay(monthAt(month, 1)))}>→</button>
+          <button className={secondaryButtonClass} onClick={() => chooseDay(today)}>Today</button>
         </div>
-        <div className="flex items-center gap-2">
-          <button className={secondaryButtonClass} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Previous month">
-            ←
-          </button>
-          <span className="w-40 text-center font-medium">{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</span>
-          <button className={secondaryButtonClass} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Next month">
-            →
-          </button>
-        </div>
-      </div>
-      {error && <Alert kind="error">{error}</Alert>}
-
-      <div className="overflow-x-auto">
-        <div className="grid min-w-[640px] grid-cols-7 gap-px overflow-hidden rounded-lg bg-stone-200 ring-1 ring-stone-200">
-          {WEEKDAYS.map((w) => (
-            <div key={w} className="bg-stone-50 px-2 py-1 text-xs font-medium text-stone-600">
-              {w}
-            </div>
-          ))}
-          {days.map((d) => {
-            const key = ymd(d);
-            const { posts, facts } = byDay(key);
-            const inMonth = d.getMonth() === month.getMonth();
-            return (
-              <div key={key} className={`min-h-24 bg-white p-1.5 ${inMonth ? '' : 'bg-stone-50 text-stone-400'}`}>
-                <p className={`text-xs ${key === today ? 'inline-block rounded-full bg-stone-900 px-1.5 text-white' : ''}`}>{d.getDate()}</p>
-                <ul className="mt-1 space-y-1">
-                  {posts.map((p) => (
-                    <li key={p.itemId}>
-                      <Link to={`/posts/${p.itemId}`} className="flex items-start gap-1 text-xs hover:underline" title={`${POST_STATUS_LABELS[p.status]} · ${CHANNEL_LABELS[p.channel]}`}>
-                        <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[p.status] ?? 'bg-stone-400'}`} aria-hidden />
-                        <span>
-                          {time(p.scheduledFor)} {p.title}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                  {facts.map((f) => (
-                    <li key={f.itemId}>
-                      <Link to="/knowledge" className="block text-xs text-red-700 hover:underline">
-                        Fact ends: {f.title}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+        <fieldset className="flex flex-wrap gap-3 text-sm">
+          <legend className="sr-only">Calendar categories</legend>
+          {(Object.keys(categories) as Category[]).map((type) => <label key={type} className="flex items-center gap-1">
+            <input type="checkbox" checked={!hidden.includes(type)} onChange={() =>
+              setHidden((current) => current.includes(type) ? current.filter((item) => item !== type) : [...current, type])} />
+            {{ posts: 'Posts', events: 'Events', reminders: 'Reminders', facts: 'Fact expirations' }[type]}
+          </label>)}
+        </fieldset>
+        {current?.error && <Alert kind="error">{current.error}</Alert>}
+        <div className="grid grid-cols-7 gap-px overflow-hidden rounded-md border border-studio-linen bg-studio-linen">
+          {weekdayNames.map((name) => <span key={name} className="bg-studio-cream px-1 py-2 text-center text-xs font-semibold">{name}</span>)}
+          {days.map((day) => {
+            const items = showDay(day);
+            return <div key={day} className={`min-w-0 sm:min-h-24 ${day.slice(0, 7) === month.slice(0, 7) ? 'bg-studio-pearl' : 'bg-studio-cream'}`}>
+              <button className={`w-full px-1 py-2 text-xs sm:text-left ${day === selected ? 'bg-studio-slate font-bold text-white' : day === today ? 'font-bold underline' : ''}`}
+                aria-label={formatDay(day, { dateStyle: 'full' })} aria-pressed={day === selected} onClick={() => chooseDay(day)}>
+                {Number(day.slice(-2))}{items.length > 0 && <span className="ml-1 sm:hidden" aria-label={`${items.length} entries`}>·</span>}
+              </button>
+              <div className="hidden sm:block"><ItemList items={items.slice(0, 3)} compact />
+                {items.length > 3 && <button onClick={() => chooseDay(day)} className="px-1 text-xs underline">+{items.length - 3} more</button>}
               </div>
-            );
+            </div>;
           })}
         </div>
-      </div>
-
-      <p className="text-xs text-stone-500">
-        Dots: <span className="text-stone-500">grey draft</span> · <span className="text-amber-700">amber waiting for approval</span> · <span className="text-green-700">green approved</span> ·{' '}
-        <span className="text-sky-700">blue posted</span>
-      </p>
-
-      {data && data.unscheduled.length > 0 && (
-        <Card title="Posts without a date">
-          <ul className="space-y-1 text-sm">
-            {data.unscheduled.map((p) => (
-              <li key={p.itemId}>
-                <Link to={`/posts/${p.itemId}`} className="underline">
-                  {p.title}
-                </Link>{' '}
-                <span className="text-xs text-stone-500">({POST_STATUS_LABELS[p.status]})</span>
-              </li>
-            ))}
-          </ul>
+        <Card title={formatDay(selected, { dateStyle: 'full' })}>
+          <div className="space-y-3">
+            {current?.data ? <ItemList items={showDay(selected)} /> : !current?.error && <p role="status">Loading plans…</p>}
+            <div className="flex flex-wrap gap-2">
+              {canCreateEvent && <button className={secondaryButtonClass} onClick={() => openForm('event')}>+ Add event</button>}
+              <button className={secondaryButtonClass} onClick={() => openForm('reminder')}>+ Add reminder</button>
+              {canCreateEvent && <Link className={secondaryButtonClass} to={`/posts?day=${selected}`}>Draft a post</Link>}
+            </div>
+          </div>
         </Card>
-      )}
+      </main>
+      <aside className="xl:sticky xl:top-5"><Card title="Today">
+        <p className="mb-3 text-sm font-semibold">{formatDay(today, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        {todays?.error ? <Alert kind="error">{todays.error}</Alert>
+          : todays?.data ? <ItemList items={calendarItems(today, todays.data)} /> : <p role="status">Loading today’s plans…</p>}
+      </Card></aside>
     </div>
-  );
+    {!!current?.data?.unscheduled.length && <Card title="Posts without a date">
+      <ul className="space-y-1 text-sm">{current.data.unscheduled.map((item) => <li key={item.itemId}>
+        <Link to={`/posts/${item.itemId}`} className="underline">{item.title}</Link> · {POST_STATUS_LABELS[item.status]}
+      </li>)}</ul>
+    </Card>}
+  </div>;
 }

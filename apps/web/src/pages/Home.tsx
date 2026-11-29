@@ -71,7 +71,7 @@ export function Home() {
         const [reminders, posts, calendar, activity] = await Promise.all([
           get<NotificationsResponse>('/api/notifications'),
           canRead ? get<{ posts: PostSummary[] }>('/api/posts') : { posts: [] },
-          canRead ? get<CalendarResponse>(`/api/calendar?from=${from}&to=${to}`) : { posts: [], facts: [], unscheduled: [] },
+          canRead ? get<CalendarResponse>(`/api/calendar?from=${from}&to=${to}`) : { posts: [], facts: [], unscheduled: [], entries: [], automatic: [] },
           canRead ? get<{ activity: ActivityEntry[] }>('/api/activity?limit=5') : { activity: [] },
         ]);
         if (current) setState({ data: { reminders, posts: posts.posts, calendar, activity: activity.activity } });

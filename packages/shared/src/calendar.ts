@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { CHANNELS } from './assistant.js';
+import { planningDay, type PlanningEntry } from './planning.js';
 import type { PostStatus } from './content.js';
 
 export interface NotificationView {
   id: string;
-  kind: 'post_due' | 'post_overdue' | 'post_not_submitted' | 'approval_waiting' | 'fact_expiring' | 'fact_expired';
+  kind: 'post_due' | 'post_overdue' | 'post_not_submitted' | 'approval_waiting' | 'fact_expiring' | 'fact_expired' | 'planning_event' | 'manual_reminder';
   title: string;
   body: string;
   /** In-app path. */
@@ -18,9 +19,8 @@ export interface NotificationsResponse {
   unread: number;
 }
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 export const calendarQuerySchema = z
-  .object({ from: day, to: day })
+  .object({ from: planningDay, to: planningDay })
   .refine((q) => q.from <= q.to, 'from must be before to')
   .refine((q) => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 92, 'At most about three months at a time');
 
@@ -41,6 +41,8 @@ export interface CalendarFact {
 export interface CalendarResponse {
   posts: CalendarPost[];
   facts: CalendarFact[];
+  entries: PlanningEntry[];
+  automatic: Pick<NotificationView, "id" | "title" | "link" | "createdAt" | "read">[];
   /** Posts without a date, so nothing is forgotten. */
   unscheduled: { itemId: string; title: string; status: PostStatus }[];
 }

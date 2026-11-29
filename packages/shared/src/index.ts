@@ -11,3 +11,5 @@ export * from './memory.js';
 export * from "./instagram.js";
 
 export * from './performance.js';
+
+export * from "./planning.js";

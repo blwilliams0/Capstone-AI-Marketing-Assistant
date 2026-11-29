@@ -1,0 +1,57 @@
+import { useEffect, useState } from 'react';
+import type { NotificationPreferences } from '@the-pocket/shared';
+import { readError, useAuth } from './auth';
+import { Alert, Card, secondaryButtonClass } from './ui';
+
+const options = {
+  inApp: 'In-app notifications',
+  email: 'Email notifications',
+  events: 'Calendar event reminders',
+  reminders: 'Manual reminders',
+  automatic: 'Automatic post, approval and fact reminders',
+} satisfies Record<keyof NotificationPreferences, string>;
+
+export function NotificationSettings() {
+  const { apiFetch } = useAuth();
+  const [preferences, setPreferences] = useState<NotificationPreferences>();
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const control = new AbortController();
+    void apiFetch('/api/notification-preferences', { signal: control.signal }).then(async (response) => {
+      if (!response.ok) throw new Error(await readError(response));
+      const result = await response.json() as NotificationPreferences;
+      if (!control.signal.aborted) setPreferences(result);
+    }).catch((failure: Error) => { if (!control.signal.aborted) setError(failure.message); });
+    return () => control.abort();
+  }, [apiFetch]);
+
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await apiFetch('/api/notification-preferences', { method: 'POST', body: preferences });
+      if (!response.ok) throw new Error(await readError(response));
+      setSaved(true);
+      window.dispatchEvent(new Event('planning-changed'));
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save preferences.'); }
+    finally { setBusy(false); }
+  }
+  return <Card title="Notification preferences">
+    <p className="mb-3 text-sm text-studio-muted">Choose delivery channels and categories. Email requires a verified account address and a configured provider. Set timing on each event or manual reminder.</p>
+    {error && <Alert kind="error">{error}</Alert>}
+    {saved && <Alert kind="success">Preferences saved.</Alert>}
+    {preferences && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <fieldset disabled={busy} className="grid gap-2">
+        {(Object.keys(options) as (keyof NotificationPreferences)[]).map((key) => <label className="flex gap-2 text-sm" key={key}>
+          <input type="checkbox" checked={preferences[key]} onChange={(event) => {
+            setSaved(false);
+            setPreferences({ ...preferences, [key]: event.target.checked });
+          }} /> {options[key]}
+        </label>)}
+      </fieldset>
+      <button className={secondaryButtonClass} disabled={busy}>Save preferences</button>
+    </form>}
+  </Card>;
+}

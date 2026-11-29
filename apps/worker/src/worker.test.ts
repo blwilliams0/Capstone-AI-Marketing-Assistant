@@ -85,7 +85,7 @@ describe('reminder scans', () => {
 
   it('runs the scan job through the normal handler table, and still has no publishing handler', async () => {
     const handlers = buildHandlers(db);
-    expect(Object.keys(handlers).sort()).toEqual(['reminders.scan', 'system.noop']);
+    expect(Object.keys(handlers).sort()).toEqual(['reminders.email', 'reminders.scan', 'system.noop']);
     expect(await runOnce(db, 'w-scan', handlers)).toBe('succeeded');
   });
 });
