@@ -71,3 +71,7 @@ Use the isolated evaluation launcher and fictional materials after management au
 | Mixed evidence | Add fictional document and photo observations in successive turns. Continue in Strategy with a linked eligible feed review. Revoke one dependency and repeat. | Identify each source type, avoid inventing business results, and withhold dependent historical material after revocation. |
 
 Rate factual accuracy, relevance, brand consistency, context selection, actionability, uncertainty and privacy independently. Record latency and estimated cost per request. A privacy or invented-fact failure remains a failure even if the wording is useful. Mock and spy tests establish integration and isolation behavior. Live output quality requires separate review.
+
+### Phase 4E performance and spending evaluation cases
+
+Use fictional period-aligned fixtures. Compare an ordinary strategy prompt, a selected-window discussion with verified complete results, and one with explicit unknown, zero, pending corrections and partial coverage. Check correct source periods and units, separation of workflow counts from business outcomes, role restrictions, and the absence of unsupported attribution or generated totals. A measurement correction must withhold prior derived context. Use spy providers for concurrency, priced settlement, unknown fallback, blocked allowance and interrupted calls. Authorized live evaluation should separately confirm recommendation quality, measured inputs, observed usage and invoice reconciliation.

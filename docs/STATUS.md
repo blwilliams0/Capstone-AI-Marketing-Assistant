@@ -1,5 +1,17 @@
 # Development Status
 
+## Marketing Studio Phase 4E
+
+Performance Insights provides complete Pacific-day activity reports, manual versioned aggregate KPIs, management verification, and authorized brand reference, activity and CSV exports. Strategy can use verified bounded measurements with provenance and coverage. Reporting and exports retain explicit unknown values. Management can inspect AI usage and set an audited budget within the server allowance. Persistent reservations protect concurrent live requests and retain uncertain charges conservatively.
+
+Generic CSV import and vendor-specific integrations are outside this checkpoint. Management still needs to choose actual KPI sources, evidence owners and reporting cadence, set the live budget and provider cap, and authorize live quality evaluation. Production readiness, deployment and operations remain M6. [API](API.md) · [Handoff](DEVELOPER_HANDOFF.md) · [Preview](STUDIO_PREVIEW.md)
+
+### Phase 4F refinement backlog
+
+**Current menu awareness and proactive clarification.** For requests that substantially depend on today's menu, use context-aware reasoning to check for relevant, current, verified information and recognize when it is missing, expired, outdated, or insufficient. Ask for the latest menu or confirmation of the specific details needed, and offer the existing document attachment workflow. Interpret staff uploads as working context. Management approval still governs admission to organizational knowledge.
+
+Avoid inventing dishes, prices, ingredients, dietary accommodations, or availability. Continue with useful general guidance when exact menu details are unnecessary. Skip repeat requests when sufficient current information is already available. Acceptance should cover missing, stale, freshly uploaded, and verified menus and requests that need no menu details. Evaluate the decision to clarify from context across varied phrasings. Keyword matches alone are insufficient.
+
 ## Marketing Studio Phase 4D
 
 Advisor supports opt-in working preferences and private, bounded continuation across authorized conversation, documents and creative work. Management can analyze explicitly shared corrections on demand and edit suggestions through Brand Studio's existing proposal and approval workflow. Practice mode uses simulated output and does not synthesize groups.

@@ -111,3 +111,21 @@ Add planned photos, use drag-and-drop or the arrow buttons in a photo's disclosu
 In **Evaluate feed**, provide a question and confirm privacy. Review history is private. The panel identifies excluded grid positions and earlier arrangements. Use **Discuss this evaluation in Advisor** to start a thread or continue an eligible owned conversation. The optional fictional Instagram workflow lives under **Optional Instagram integration**.
 
 Live feed evaluation requires `AI_LIVE_FEED_REVIEW=true` with the existing isolated Claude evaluation setup. `AI_LIVE_REFERENCE_IMAGES=true` separately allows eligible approved reference bytes with owner consent. The default preview uses fictional providers.
+
+### Phase 4E practice walkthrough
+
+Migrations 027–029 apply when the isolated launcher starts. The existing lockfile works. The mock workspace adds a fictional publication, verified business examples and a management-only revenue example. These fixtures are skipped by the separate isolated live evaluation launcher.
+
+Open **Performance Insights** as Administrator. Compare Current and Previous month, enter one measured zero and one unavailable value, correct a result, verify its latest revision and open Revision history. Export the brand reference and activity report, then choose **Discuss performance with Advisor**. In the AI operating costs section, set the practice budget to zero, reload, and try an Advisor request. Manual tools remain available. Restore the previous budget before leaving the practice environment. Compare Contributor and Viewer permissions.
+
+#### Generic aggregate exchange format
+
+Use the CSV export headers as the exchange template. For example:
+
+```csv
+metric,kind,value,status,unit,from,through,channel,audience,source,owner,collected_on,coverage,revision
+event_inquiries,actual,0,measured,count,2026-10-01,2026-10-31,all,all,event_summary,events,2026-11-01,complete,1
+hotel_referrals,actual,,unknown,count,2026-10-01,2026-10-31,all,all,referral_log,hospitality,2026-11-01,partial,1
+```
+
+Use manual aggregate entry for intake. CSV import and vendor adapters remain outside this checkpoint. Keep source files at the restaurant and record only aggregate results.

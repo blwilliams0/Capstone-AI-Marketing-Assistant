@@ -532,3 +532,19 @@ Cloud Chromium used fictional local practice data. Verified signing in as a prac
 Migrations 024–026 applied to the isolated PostgreSQL practice database. A separate fresh run passed 14 PGlite migration and security tests, including idempotence, RLS, and table, function and sequence restrictions. No production, shared Supabase, live Instagram, paid Claude, macOS, Safari or mobile checks took place.
 
 The final npm test run passed all 254 tests (175 API, 63 database, 9 worker, 7 shared). Build completed with the existing Vite large-chunk warning. The browser workflow preceded the attachment-removal refresh follow-up `c80b162`. The API revocation assertions ran in the final suite.
+
+## Phase 4E Performance Intelligence
+
+Started from `854fbce` on `feat/marketing-studio`. The published branch check showed no separate M5 branch, and the owner confirmed they were taking responsibility for this work and knew of no overlapping unpublished M5 work. Checkpoints are A `39d401e`, B `ed01f0f`, and C `eea8862`.
+
+- **A.** Targeted tests passed for 350 qualifying items on the spring DST transition, a record exactly at the next Pacific midnight, legacy DEMO exclusion, tenant and role isolation, zero, unknown, duplicate detection, and immutable correction history. A second fixture exercised rejection, revision, resubmission, exact-version approval and formal manual publication through real API routes.
+- **B.** 25 targeted API tests passed at the checkpoint. The additional report fixture verified approved-text export, denied access to Contributor, general report omission of sensitive measures, CSV formula escaping, and provider receipt of verified zero, unknown and partial coverage. A corrected value invalidated historical replay and was absent from the next provider input.
+- **C.** Targeted spending tests passed using mock and spy providers. A held call blocked a concurrent user within the configured allowance. Known token/cache usage reconciled to its estimate. Simulated timeout usage stayed unknown and held allowance. The Pacific month fixture separated legacy records on either side of midnight and identified practice usage separately. Existing isolated evaluation limit tests passed.
+
+Cloud Chromium tested the local Administrator, Contributor and Viewer roles. It displayed fictional formal publication distribution and restricted revenue, switched reporting periods, entered measured zero and unknown, verified an entry, corrected a separate entry, showed its earlier revision, downloaded approved brand and activity reports, and continued in Strategy. An example zero budget persisted after reload, blocked an Advisor request and left Feed Planner available. The budget was restored. Contributor submitted an aggregate count without financial options. Viewer saw verified general outcomes without edit controls, pending measurements, financial data or AI costs. Tests checked provider input and export contents. Browser checks did not exercise live providers, every non-AI control, Safari, macOS or mobile.
+
+Isolated PostgreSQL applied migrations 027–029. A direct check confirmed RLS on all five new tables. No paid AI, production database or real account was used.
+
+A direct comparison in the practice database found two formal publications and one informal Feed Planner marker in the current period. The Viewer performance response reported two publications.
+
+Final verification from `c2eec06` passed lint, build, typecheck, the eight-file bundle scan, and all 260 automated tests (181 API, 63 database, 9 worker, 7 shared). The additional test checks the default 30-date Pacific reporting window near midnight after both daylight-saving transitions. The separate fresh run passed 14 migration and security tests. Build retained the existing Vite large-chunk warning. Browser evidence is from the earlier isolated workflow and does not cover the final date-window adjustment.

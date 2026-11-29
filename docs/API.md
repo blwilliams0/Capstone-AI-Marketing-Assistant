@@ -204,3 +204,24 @@ Migration 025 records all consulted approved knowledge versions for new Advisor 
 ### Phase 4D strategy and saved feed reviews
 
 `POST /api/assistant/ask` with `mode: 'strategy'` uses the standard response envelope. With content access, the provider receives at most 12 logged publications from the preceding 60 days and 12 upcoming approved, unposted items from the next 30 days. Channel and audience counts describe those samples only. No business-outcome metrics are supplied. Migration 026 records new Feed Planner evaluations' approved text knowledge dependencies and excludes evaluations from history and Advisor when a recorded dependency loses approval, expires or is retired.
+
+## Performance Insights (M5)
+
+Reporting windows use inclusive ISO dates with Pacific midnight boundaries. General reporting requires `analytics.view`. All routes below use the restaurant from the session.
+
+| Method and path | Capability | Contract |
+| --- | --- | --- |
+| GET `/api/performance?from=&through=` | `analytics.view` | Complete activity totals and formal publication distribution. Returns the latest 500 eligible overlapping measurement identities and signals truncation. |
+| POST `/api/performance/measurements` | `data.import` | Submit one aggregate actual or target. Use `value: null` for unavailable and a numeric zero for a measured zero. Shared schema fixes metric, unit, segment, date, source, ownership and coverage values. An exact duplicate returns 409. |
+| GET `/api/performance/measurements/:id` | `data.import` | Management or the original submitter can read up to 100 latest immutable revisions and their decisions. |
+| POST `/api/performance/measurements/:id/correct` | `data.import` | Management or the original submitter can add a revision with the current revision number and replacement evidence. A stale revision returns 409. Reverification is required before the new revision enters verified reports or Advisor. |
+| POST `/api/performance/measurements/:id/decision` | `analytics.view_sensitive` | Submit `{ revision, decision: "verified" or "rejected" }` once against the latest revision. |
+| GET `/api/performance/export/brand` | `data.export` | Download current approved text and eligible preset recipes with source, version and export date. Reference images and their asset identifiers are excluded. |
+| GET `/api/performance/export/report?from=&through=` | `data.export` | Download a plain-text report with definitions, formal activity, verified general measurements and missing-data disclosures. |
+| GET `/api/performance/export/csv?from=&through=` | `data.export` | Download formula-escaped verified general records with separate value and status columns. |
+| GET `/api/ai/usage` | `analytics.view_sensitive` | Returns current Pacific-month allowance, known estimates, held reservations, eligible usage grouped by feature/provider/model/outcome, token/cache totals, pricing provenance, historical estimates and unknown-cost counts. |
+| POST `/api/ai/budget` | `analytics.view_sensitive` | Set `{ budgetUsd }` to a decimal amount up to the configured server ceiling. Zero pauses AI execution. Writes an audit event. |
+
+Financial and staff-time measures require `analytics.view_sensitive` and are excluded from general-purpose downloads. Contributors can view their own pending submissions and eligible verified measurements. Viewers receive eligible verified general measures only. Notes are restricted to the original submitter and management and are always excluded from provider context.
+
+Strategy can accept `performanceWindow: { from, through }` in `POST /api/assistant/ask`. It receives bounded current verified aggregate evidence and full-window workflow counts. Stale or unauthorized measurement dependencies suppress historical replay. The default reporting window is the latest 30 Pacific dates. The application does not interpolate incomplete coverage or calculate attribution.
