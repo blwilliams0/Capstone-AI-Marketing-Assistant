@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 export const inputClass = 'mt-1 block w-full rounded-md border border-studio-taupe bg-studio-pearl px-3 py-2 text-studio-ink';
 export const buttonClass =
@@ -6,16 +6,10 @@ export const buttonClass =
 export const secondaryButtonClass =
   'rounded-md border border-studio-taupe bg-studio-pearl px-4 py-2 text-sm font-semibold text-studio-ink disabled:cursor-not-allowed hover:bg-stone-100 disabled:bg-studio-linen disabled:text-studio-muted';
 
-/** The supplied brand file can be added locally without a code change. */
 export function StudioIdentity({ sidebar = false }: { sidebar?: boolean }) {
-  const [assetMissing, setAssetMissing] = useState(false);
   return (
     <div>
-      {assetMissing
-        ? <p className="font-serif text-3xl font-semibold leading-none">The Pocket</p>
-        : <img src="/brand/the-pocket-logo.png" alt="The Pocket, Carmel-by-the-Sea"
-            onError={() => setAssetMissing(true)}
-            className={sidebar ? 'max-h-20 max-w-28 rounded bg-studio-pearl object-contain' : 'max-h-24 w-auto object-contain'} />}
+      <p className="font-serif text-3xl font-semibold leading-none">The Pocket</p>
       <p className={`mt-2 text-xs font-semibold tracking-widest uppercase ${sidebar ? 'text-studio-ivory' : 'text-studio-muted'}`}>Marketing Studio</p>
     </div>
   );
