@@ -1,5 +1,9 @@
 # Development Status
 
+## Marketing Studio Phase 4F.3
+
+This refinement adds private-first Visual Studio photo batches, album-based sharing controls, a Pacific marketing calendar with custom events and an independent Today panel, manual and recurring reminders, and optional background email. The supplied logo is used in the existing identity, and the separate installable studio icon uses the established palette. The practice worker simulates delivery. Live AI evaluation, authorized email provider acceptance, native device installation, staging and M6 remain open. [Employee guide](EMPLOYEE_GUIDE.md) · [Administrator guide](ADMINISTRATOR_GUIDE.md) · [Verification](TEST_LOG.md)
+
 ## Marketing Studio Phase 4F.1
 
 Advisor receives verified source dates and can combine independently consented document and photo inputs. Conversation responses use safe Markdown. Staff Management supports audited role changes and access restoration. Approval recording and Ready to Post check current approver authority. Practice, evaluation and client setup paths remain separate.

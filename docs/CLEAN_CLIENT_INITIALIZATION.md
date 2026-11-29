@@ -46,3 +46,5 @@ Project dashboard membership does not grant restaurant administrator rights. Pre
 
 - **Staff** · Sign-in and recovery, At a Glance, Advisor and private attachments, Brand Studio, photo and feed work, human approval, manual publication and privacy.
 - **Administrator** · Staff and permissions, Brand Studio approval, visual consent, performance verification and exports, AI allowance, data retention, backups, recovery and handoff.
+
+Phase 4F.3 adds `planning_entries`, `planning_notification_preferences` and `planning_email_receipts`. Verify each is empty before client onboarding. Verify there are no queued `reminders.email` jobs or fictional planning notifications. An optional worker can add system scan jobs after startup. Use default settings until each employee opts into email. Never copy practice or evaluation planning data, jobs or receipts.

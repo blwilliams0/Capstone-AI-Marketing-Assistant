@@ -233,3 +233,16 @@ Strategy can accept `performanceWindow: { from, through }` in `POST /api/assista
 - `GET /api/ai/usage` includes an evaluation call counter only when an isolated evaluation limit is configured.
 - `POST /api/admin/members/:id/access` accepts a valid `role` and optional `reinstate` boolean. It checks the actor and target in the same tenant, preserves the last active administrator, and audits role changes and reinstatements. Membership restoration reuses the original identity.
 - Ready to Post excludes approvals from actors without current authority. Recording rechecks authority under a membership lock and migration 031 independently enforces it at insert. A fresh version and reapproval are required when the original approver is no longer authorized.
+
+## Phase 4F.3 planning and notifications
+
+| Endpoint | Authorization and behavior |
+|---|---|
+| `GET /api/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | `content.view`. Inclusive Pacific dates up to 92 days apart. Returns scheduled posts, fact expirations, the caller’s automatic notices, visible open planning entries and undated posts. Query the single Pacific day independently for Today. |
+| `GET /api/planning?kind=event\|reminder`, `GET /api/planning/:id` | Active member. Owner, eligible assignee, team or authorized manager as applicable. Inaccessible or canceled event links and archived content links are omitted. |
+| `POST /api/planning`, `POST /api/planning?id=UUID&revision=N` | Active member for personal reminders. `content.draft` for events. Admin for team/individual assignment. JSON fields follow `planningInput`. Local date and 24-hour time use Pacific. A stale revision returns 409. |
+| `POST /api/planning/:id/action` | Active member with ownership, assigned reminder action rights, or authority over shared entries. Send `action` and `revision`. Completion advances recurrence transactionally. Cancellation and deletion retire the open occurrence. |
+| `GET /api/planning/people` | `users.manage`. Returns only active staff names and IDs for assignments. |
+| `GET/POST /api/notification-preferences` | Active member, self only. Boolean fields `inApp`, `email`, `events`, `reminders`, `automatic`. GET also reports the caller’s most recent provider confirmation if present. |
+
+The visual collection list reports whether the caller owns an album. The visual asset list reports its currently applicable sharing scope. Uploads still use individual bounded requests. Sharing still uses the revision-guarded collection API. The API sends private, no-store cache directives.

@@ -23,3 +23,14 @@ Baseline gaps prioritized for implementation include contextual freshness instru
 - **D · Locally verified, staging outstanding.** API and database gates check current approval authority. Role changes and restoration are authorized and audited. Real invitation recovery and credential setup still require staging. Private extract lifecycle continues to enforce bounded processing and owner removal. Broader retention and deletion remain policy-gated.
 - **E · Locally verified, external setup outstanding.** An isolated clean schema started with no sample or prior client data. Initialization was idempotent and rejected a practice tenant. Management-owned material and actual client accounts require selective authorized onboarding.
 - **F · Mixed verification.** See the current automated and browser record in TEST_LOG.md. An exhaustive browser walkthrough and comprehensive live AI evaluation remain separate acceptance work.
+
+## Phase 4F.3
+
+| Brief | Implementation and acceptance |
+|---|---|
+| A. Private-first photos | Bounded multi-selection, role-scoped owned albums, photo visibility/filtering and revocation. Existing exact-version AI consent remains separate. |
+| B. Calendar | Pacific calendar and independent Today, custom and all-day/multi-day events, date-based creation, existing content/fact paths and automatic reminders. |
+| C. Reminders | Standalone and linked reminders, active assignments, optimistic edits, completion, snooze, cancellation, deletion and bounded recurrence. |
+| D. Notifications | Reusable provider, background jobs, employee preferences, verified address and membership checks, safe email and receipts. Real provider and SMS remain deferred. |
+| E. Branding and installation | Management-supplied PNG, separate serif P icons, standalone manifest, network-only service worker, help instructions. Native device acceptance remains open. |
+| F. Integration | Check build, types, lint, tests, bundle and migration permissions. Confirm local workflows and M6 decisions in the test log and deployment guide. |

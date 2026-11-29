@@ -135,3 +135,15 @@ Use manual aggregate entry for intake. CSV import and vendor adapters remain out
 ## Phase 4F.1 update
 
 Run `npm ci` after pulling because the lockfile adds the Markdown renderer and table support. Use separate development and evaluation workspaces. Relaunch the preview so migrations 030–031 apply. Test combined attachments in Advisor with fictional files and separate photo and document consent. See the [clean initialization guide](CLEAN_CLIENT_INITIALIZATION.md) for client setup and staging gates.
+
+## Phase 4F.3 practice update
+
+In Terminal, open your existing clone, stop a running preview with Control-C, then update and restart:
+
+```bash
+git switch feat/marketing-studio
+git pull --ff-only origin feat/marketing-studio
+POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
+```
+
+Use the PostgreSQL installation you already configured if it differs from Homebrew PostgreSQL 17. This phase does not change the lockfile. Run `npm ci` only if dependencies are missing or your previous update requires it. Open `http://127.0.0.1:5173` on the same Mac after the script says the preview is ready. The script applies the planning migrations to the existing practice database and starts the mock email worker alongside the API and web app. The separate evaluation database stays separate. See the [employee walkthrough](EMPLOYEE_GUIDE.md) and [administrator guide](ADMINISTRATOR_GUIDE.md).
