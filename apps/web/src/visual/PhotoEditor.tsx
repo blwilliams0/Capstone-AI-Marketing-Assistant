@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { VisualRecipe, VisualEditResult, VisualStandard } from '@the-pocket/shared';
+import { advancedPhotoControls, type VisualRecipe, type VisualEditResult, type VisualStandard } from '@the-pocket/shared';
 import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
@@ -21,7 +21,7 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
 }) {
   const { apiFetch } = useAuth();
   const photoAdvice = usePhotoAdviceAvailable();
-  const [recipe, setRecipe] = useState(initialRecipe ?? neutralRecipe);
+  const [recipe, setRecipe] = useState<VisualRecipe>(initialRecipe ?? { ...neutralRecipe, version: 2 });
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [previousRequests, setPreviousRequests] = useState<string[]>([]);
   const [privacy, setPrivacy] = useState(false);
@@ -40,6 +40,7 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
   const [error, setError] = useState('');
   const [prepared, setPrepared] = useState<{ url: string; recipe: VisualRecipe; format: string }>();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
   const finishing = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -147,7 +148,25 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="space-y-3">
         <div className="grid min-h-56 place-items-center rounded-md bg-studio-slate p-4" aria-busy={previewing}>
-          <canvas ref={canvas} aria-label={before ? 'Before adjustments' : 'After adjustments'} role="img" className="max-h-[60vh] max-w-full object-contain" />
+          <canvas ref={canvas} aria-label={before ? 'Before adjustments' : 'After adjustments'} role="img"
+            className={`max-h-[60vh] max-w-full object-contain ${section === 'Crop' && !before ? 'cursor-move touch-none' : ''}`}
+            onPointerDown={(event) => {
+              if (section !== 'Crop' || before || !ready || event.button !== 0) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              drag.current = { x: event.clientX, y: event.clientY };
+            }}
+            onPointerMove={(event) => {
+              const from = drag.current;
+              if (!from) return;
+              const dx = (event.clientX - from.x) / Math.max(1, event.currentTarget.clientWidth);
+              const dy = (event.clientY - from.y) / Math.max(1, event.currentTarget.clientHeight);
+              drag.current = { x: event.clientX, y: event.clientY };
+              setRecipe((current) => ({ ...current, version: 2,
+                cropX: Math.max(-1, Math.min(1, (current.cropX ?? 0) + dx * 2)),
+                cropY: Math.max(-1, Math.min(1, (current.cropY ?? 0) + dy * 2)),
+              }));
+            }}
+            onLostPointerCapture={() => { drag.current = null; }} />
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={secondaryButtonClass} aria-pressed={before} onClick={() => setBefore(!before)}>{before ? 'Show adjustments' : 'Show before'}</button>
@@ -198,23 +217,50 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
           <input className="block w-full accent-studio-slate" type="range" min="0" max="100" value={intensity} onChange={(event) => applyPreset(preset, Number(event.target.value))} />
         </label>}
         </>}
-        {section === 'Adjust' && controls.map(([key, label]) => (
+        {section === 'Adjust' && <>{controls.map(([key, label]) => (
           <label key={key} className="block text-sm">{label} <span className="float-right tabular-nums">{Math.round(recipe[key] * 100)}</span>
             <input className="block w-full accent-studio-slate" type="range" min={key === 'sharpness' ? 0 : -1} max="1" step="0.01"
               value={recipe[key]} onChange={(event) => { setPreset(''); setRecipe({ ...recipe, [key]: Number(event.target.value) }); }} />
           </label>
         ))}
+          <details className="space-y-2 border-t border-studio-linen pt-2">
+            <summary className="cursor-pointer text-sm font-semibold">Advanced adjustments</summary>
+            {advancedPhotoControls.map(([key, label, min]) => <label key={key} className="block text-sm">
+              {label} <span className="float-right tabular-nums">{Math.round((recipe[key] ?? 0) * 100)}</span>
+              <input className="block w-full accent-studio-slate" type="range" min={min} max="1" step="0.01" value={recipe[key] ?? 0}
+                onChange={(event) => { setPreset(''); setRecipe({ ...recipe, version: 2, [key]: Number(event.target.value) }); }} />
+            </label>)}
+          </details>
+        </>}
         {section === 'Crop' && <><button className={secondaryButtonClass} onClick={() => setRecipe({ ...recipe,
           rotation: (((recipe.rotation ?? 0) + 90) % 360) as VisualRecipe['rotation'],
         })}>Rotate 90°</button>
-        <label className="block text-sm font-semibold">Center crop
-          <select className={inputClass} value={recipe.crop} onChange={(event) => setRecipe({ ...recipe, crop: event.target.value as VisualRecipe['crop'] })}>
+        <label className="block text-sm font-semibold">Crop format
+          <select className={inputClass} value={recipe.crop} onChange={(event) => {
+            const crop = event.target.value as VisualRecipe['crop'];
+            setRecipe({ ...recipe, crop, ...(crop === 'story' || crop === 'wide' || crop === 'custom' ? { version: 2 as const } : {}),
+              ...(crop === 'custom' ? { customRatio: recipe.customRatio ?? 1 } : {}) });
+          }}>
             <option value="original">Original ratio</option><option value="square">Square · 1:1</option>
             <option value="portrait">Portrait · 4:5</option><option value="landscape">Landscape · 3:2</option>
+            <option value="story">Stories · 9:16</option><option value="wide">Wide · 16:9</option>
+            <option value="custom">Custom</option>
           </select>
         </label>
+        <p className="text-xs text-studio-muted">Choose a format or reduce crop size, then drag the preview to reposition the crop.</p>
+        {([
+          ...(recipe.crop === 'custom' ? [['customRatio', 'Custom width-to-height ratio', .4, 3, .01, 1] as const] : []),
+          ['cropScale', 'Crop size', .2, 1, .01, 1],
+          ['cropX', 'Horizontal crop position', -1, 1, .01, 0],
+          ['cropY', 'Vertical crop position', -1, 1, .01, 0],
+          ['straighten', 'Straighten (degrees)', -15, 15, .1, 0],
+        ] as const).map(([key, label, min, max, step, fallback]) => <label key={key} className="block text-sm">
+          {label} <span className="float-right tabular-nums">{recipe[key] ?? fallback}</span>
+          <input className="block w-full accent-studio-slate" type="range" min={min} max={max} step={step} value={recipe[key] ?? fallback}
+            onChange={(event) => setRecipe({ ...recipe, version: 2, [key]: Number(event.target.value) })} />
+        </label>)}
         </>}
-        <button className={secondaryButtonClass} onClick={() => { setPreset(''); setIntensity(100); setRecipe(neutralRecipe); setBefore(false); }}>Reset adjustments</button>
+        <button className={secondaryButtonClass} onClick={() => { setPreset(''); setIntensity(100); setRecipe({ ...neutralRecipe, version: 2 }); setBefore(false); }}>Reset adjustments</button>
       </fieldset>
     </div>
   );

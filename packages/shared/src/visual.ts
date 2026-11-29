@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+const signed = z.number().min(-1).max(1);
+const positive = z.number().min(0).max(1);
+export const advancedPhotoControls = [
+  ['tint', 'Tint', -1], ['vibrance', 'Vibrance', -1], ['brilliance', 'Brilliance', -1],
+  ['blackPoint', 'Black point', -1], ['whitePoint', 'White point', -1], ['definition', 'Definition', 0],
+  ['noiseReduction', 'Noise reduction', 0], ['rolloff', 'Highlight roll-off', 0], ['fade', 'Faded blacks', 0],
+  ['grain', 'Film grain', 0], ['vignette', 'Vignette', -1],
+  ['curveShadows', 'Curve shadows', -1], ['curveMidtones', 'Curve midtones', -1], ['curveHighlights', 'Curve highlights', -1],
+  ['redSaturation', 'Red saturation', -1], ['amberSaturation', 'Amber saturation', -1],
+  ['greenSaturation', 'Green saturation', -1], ['blueSaturation', 'Blue saturation', -1],
+] as const;
+
 export const visualRecipeSchema = z.object({
   exposure: z.number().min(-1).max(1),
   warmth: z.number().min(-1).max(1),
@@ -9,9 +21,24 @@ export const visualRecipeSchema = z.object({
   shadows: z.number().min(-1).max(1),
   sharpness: z.number().min(0).max(1),
   presetVersionId: z.uuid().optional(),
+  version: z.literal(2).optional(),
   rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
-  crop: z.enum(['original', 'square', 'portrait', 'landscape']),
-}).strict();
+  crop: z.enum(['original', 'square', 'portrait', 'landscape', 'story', 'wide', 'custom']),
+  cropX: signed.optional(), cropY: signed.optional(),
+  cropScale: z.number().min(0.2).max(1).optional(),
+  customRatio: z.number().min(0.4).max(3).optional(),
+  straighten: z.number().min(-15).max(15).optional(),
+  tint: signed.optional(), vibrance: signed.optional(), brilliance: signed.optional(),
+  blackPoint: signed.optional(), whitePoint: signed.optional(), definition: positive.optional(),
+  noiseReduction: positive.optional(), rolloff: positive.optional(), fade: positive.optional(),
+  grain: positive.optional(), vignette: signed.optional(),
+  curveShadows: signed.optional(), curveMidtones: signed.optional(), curveHighlights: signed.optional(),
+  redSaturation: signed.optional(), amberSaturation: signed.optional(), greenSaturation: signed.optional(), blueSaturation: signed.optional(),
+}).strict().refine((value) => (value.crop !== 'custom' || value.customRatio !== undefined) &&
+  (value.version === 2 || !(value.crop === 'custom' || value.crop === 'story' || value.crop === 'wide' ||
+    value.cropX !== undefined || value.cropY !== undefined || value.cropScale !== undefined ||
+    value.customRatio !== undefined || value.straighten !== undefined ||
+    advancedPhotoControls.some(([key]) => value[key] !== undefined))), 'Advanced adjustments require recipe version 2 and custom crop needs a ratio.');
 export type VisualRecipe = z.infer<typeof visualRecipeSchema>;
 
 export const visualUploadSchema = z.object({

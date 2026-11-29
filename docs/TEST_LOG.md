@@ -625,3 +625,7 @@ The 16 calendar, planning and role-policy tests passed. They cover all 11 nation
 ## Creative Studio checkpoint C/D — capture and proposed photography
 
 Mobile-sized Chromium verified the rear-camera input wiring, a staged photo preview, a canceled retake, removal, HEIC instructions, and a single private library upload after explicit confirmation. The existing media, practice-media and visual upload tests passed, along with web typecheck, web tests and lint. Direct content attachments use the existing exact-version media flow and browser re-encoding to remove metadata before upload. The shipped Sharp binary advertises AVIF in its HEIF handler. iPhone HEIC decoding and native camera permission behavior still require physical-device acceptance. The Photo Guide presents the team’s direction as a proposal, with existing Brand Studio approval for supplied reference photos.
+
+## Creative Studio checkpoint E — versioned rendering
+
+The two Visual Studio API tests passed, including legacy recipe acceptance, bounded advanced fields, and rejection of unsupported keys and invalid framing. Mobile-sized Chromium verified a legacy centered aspect ratio, opposite noncentered 9:16 crops, a custom ratio with no blank corners after straightening, grayscale, and deterministic grain at the same output size. Advanced controls use version 2 recipes. Earlier recipes use the legacy grade. Stored derivative pixels and exact source links remain immutable. Typecheck passed. No database change was required.

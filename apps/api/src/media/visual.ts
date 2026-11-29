@@ -75,7 +75,8 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
         const { input_sha256, media_type, ...asset } = existing;
         const recipe = info.data.edits;
         const sameRecipe = recipe
-          ? Object.entries(recipe).every(([field, value]) => asset.edits?.[field as keyof typeof recipe] === value)
+          ? Boolean(asset.edits && Object.keys(asset.edits).length === Object.keys(recipe).length &&
+            Object.entries(recipe).every(([field, value]) => asset.edits?.[field as keyof typeof recipe] === value))
           : !asset.edits;
         return input_sha256 === inputSha && media_type === mediaType && asset.label === label
           && asset.parentId === (parentId ?? null) && sameRecipe ? { asset, inserted: false } : 'conflict';

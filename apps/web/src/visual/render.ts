@@ -1,11 +1,13 @@
 import type { VisualRecipe } from '@the-pocket/shared';
+import { gradePhoto } from './grade';
 
 export const neutralRecipe: VisualRecipe = {
   exposure: 0, warmth: 0, contrast: 0, saturation: 0, highlights: 0, shadows: 0, sharpness: 0, crop: 'original',
 };
 export { practicePhotoPresets as presets } from '@the-pocket/shared';
 
-const ratios = { square: 1, portrait: 4 / 5, landscape: 3 / 2 };
+const ratios = { square: 1, portrait: 4 / 5, landscape: 3 / 2, story: 9 / 16, wide: 16 / 9 };
+const framing = new Set(['crop', 'rotation', 'presetVersionId', 'version', 'cropX', 'cropY', 'cropScale', 'customRatio', 'straighten']);
 const clamp = (value: number) => Math.max(0, Math.min(255, value));
 
 export function renderPhoto(canvas: HTMLCanvasElement | OffscreenCanvas, image: HTMLImageElement | ImageBitmap, recipe: VisualRecipe, limit: number) {
@@ -15,9 +17,18 @@ export function renderPhoto(canvas: HTMLCanvasElement | OffscreenCanvas, image: 
   const sideways = rotation === 90 || rotation === 270;
   const naturalWidth = sideways ? height : width;
   const naturalHeight = sideways ? width : height;
-  const ratio = recipe.crop === 'original' ? naturalWidth / naturalHeight : ratios[recipe.crop];
-  const sw = Math.min(naturalWidth, naturalHeight * ratio);
-  const sh = Math.min(naturalHeight, naturalWidth / ratio);
+  const ratio = recipe.crop === 'original' ? naturalWidth / naturalHeight
+    : recipe.crop === 'custom' ? recipe.customRatio ?? 1 : ratios[recipe.crop];
+  let sw = Math.min(naturalWidth, naturalHeight * ratio);
+  let sh = Math.min(naturalHeight, naturalWidth / ratio);
+  const angle = (recipe.straighten ?? 0) * Math.PI / 180;
+  const cosine = Math.abs(Math.cos(angle));
+  const sine = Math.abs(Math.sin(angle));
+  const crop = (recipe.cropScale ?? 1) * Math.min(1, naturalWidth / (sw * cosine + sh * sine), naturalHeight / (sw * sine + sh * cosine));
+  sw *= crop;
+  sh *= crop;
+  const panX = (recipe.cropX ?? 0) * Math.max(0, naturalWidth - sw * cosine - sh * sine) / 2;
+  const panY = (recipe.cropY ?? 0) * Math.max(0, naturalHeight - sw * sine - sh * cosine) / 2;
   const scale = Math.min(1, limit / Math.max(sw, sh));
   canvas.width = Math.max(1, Math.round(sw * scale));
   canvas.height = Math.max(1, Math.round(sh * scale));
@@ -26,11 +37,18 @@ export function renderPhoto(canvas: HTMLCanvasElement | OffscreenCanvas, image: 
   ctx.save();
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(canvas.width / sw, canvas.height / sh);
+  if (angle) ctx.rotate(angle);
+  if (panX || panY) ctx.translate(-panX, -panY);
   ctx.rotate(rotation * Math.PI / 180);
   ctx.drawImage(image, -width / 2, -height / 2);
   ctx.restore();
-  if (Object.entries(recipe).every(([key, value]) => key === 'crop' || key === 'rotation' || key === 'presetVersionId' || value === 0)) return;
+  if (Object.entries(recipe).every(([key, value]) => framing.has(key) || value === 0 || value === undefined)) return;
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  if (recipe.version === 2) {
+    gradePhoto(frame, recipe);
+    ctx.putImageData(frame, 0, 0);
+    return;
+  }
   const pixels = frame.data;
   const exposure = 2 ** recipe.exposure;
   const contrast = 1 + recipe.contrast * 0.65;

@@ -4,6 +4,17 @@ import request from 'supertest';
 import { expect, it } from 'vitest';
 import { createMockAiProvider, type StructuredRequest } from '../ai/provider.js';
 import { createHarness } from '../testing/harness.js';
+import { visualRecipeSchema } from '@the-pocket/shared';
+
+it('accepts legacy recipes and validates versioned crop and grading ranges', () => {
+  const legacy = { exposure: 0, warmth: 0, contrast: 0, saturation: 0, highlights: 0, shadows: 0, sharpness: 0, crop: 'portrait' };
+  expect(visualRecipeSchema.parse(legacy)).toEqual(legacy);
+  const advanced = { ...legacy, version: 2, crop: 'custom', customRatio: 1.73, cropScale: .65, cropY: -.68, straighten: 4.5, grain: .2 };
+  expect(visualRecipeSchema.parse(advanced)).toEqual(advanced);
+  for (const changes of [{ version: undefined }, { customRatio: undefined }, { cropX: 5 }, { straighten: 20 }, { grain: -.2 }, { inventedEnhancement: 1 }]) {
+    expect(visualRecipeSchema.safeParse({ ...advanced, ...changes }).success).toBe(false);
+  }
+});
 
 it('finalizes private photos idempotently, preserves edits and supplies actual normalized image bytes to review', async () => {
   const mock = createMockAiProvider();
