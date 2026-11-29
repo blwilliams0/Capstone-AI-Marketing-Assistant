@@ -1,22 +1,24 @@
 import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
-import { takeDocuments } from '../advisor/document-handoff';
-import { Composer, PhotoAttachment } from '../advisor/Composer';
+import { Composer, PhotoAttachment, ThinkingBowl } from '../advisor/Composer';
+import { submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { advisorAttachmentLabel, advisorMessageIssue, KNOWLEDGE_KIND_LABELS, type AskResponse, type CreativeEvent, type DocumentAttachment, type DocumentBlock, type AssistantStatus, type KnowledgeKind, type SourceRef } from '@the-pocket/shared';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { KNOWLEDGE_KIND_LABELS, type AskResponse, type CreativeEvent, type DocumentAttachment, type DocumentBlock, type AssistantStatus, type KnowledgeKind, type SourceRef } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, secondaryButtonClass } from '../ui';
 import { VisualWorkspace } from './VisualStudio';
 
-// Preserve structured review for requests in its tighter size range.
-const fitsPhotoReview = (text: string) => text.length >= 3 && text.length <= 2000;
-
 interface Turn {
+  id: string;
+  createdAt: string;
   question: string;
-  answer: string;
-  sources: SourceRef[];
+  answer?: string;
+  review?: CreativeEvent;
+  sources?: SourceRef[];
   consulted?: AskResponse['consulted'];
+  documents?: DocumentAttachment[];
+  photos?: AdvisorPhoto[];
 }
 
 interface ConversationSummary {
@@ -29,7 +31,8 @@ interface ConversationDetails {
   attachments?: DocumentAttachment[];
   creativeEvents?: CreativeEvent[];
   feed?: { layoutId: string | null; outdated?: boolean };
-  messages: { role: string; content: string; sources: SourceRef[] }[];
+  messages: { id: string; created_at: string; role: string; content: string; sources: SourceRef[];
+    documentIds?: string[]; photos?: AdvisorPhoto[] | null }[];
 }
 
 const EXAMPLES = [
@@ -41,69 +44,169 @@ const EXAMPLES = [
 
 const kindName = (k: string) => KNOWLEDGE_KIND_LABELS[k as KnowledgeKind]?.name ?? k;
 
+function reviewTurn(event: CreativeEvent): Turn {
+  return {
+    id: event.id, createdAt: event.createdAt, question: event.payload.request ?? 'Attached photos', review: event,
+    photos: event.assetIds.map((id, index) => ({ id, label: event.payload.labels?.[index] ?? 'Photo' })),
+  };
+}
+
+function savedTurn(receipt: Receipt): Turn {
+  const { result } = receipt;
+  return 'event' in result ? reviewTurn(result.event) : {
+    id: result.messageId ?? receipt.id, question: submittedText(receipt), createdAt: receipt.createdAt,
+    answer: result.answer, sources: result.sources, consulted: result.consulted, documents: receipt.documents, photos: receipt.photos,
+  };
+}
+
+function conversationTurns(details?: ConversationDetails): Turn[] {
+  if (!details) return [];
+  const documents = new Map(details.attachments?.map((file) => [file.id, file]));
+  const turns = details.messages.flatMap((message, index): Turn[] => {
+    if (message.role !== 'user') return [];
+    const following = details.messages[index + 1];
+    const reply = following?.role === 'assistant' ? following : undefined;
+    return [{
+      id: message.id, question: message.content, createdAt: message.created_at, answer: reply?.content,
+      sources: reply?.sources, photos: message.photos ?? undefined,
+      documents: message.documentIds?.flatMap((id) => {
+        const file = documents.get(id);
+        return file ? [file] : [];
+      }),
+    }];
+  });
+  return turns.concat((details.creativeEvents ?? []).filter((event) => event.kind === 'review').map(reviewTurn));
+}
+
 export function Assistant() {
   const location = useLocation();
   const navigate = useNavigate();
-  const handoff = location.state as { question?: string; assetId?: string; photoIds?: string[]; documentKey?: string; conversationId?: string; feedEvaluationId?: string } | null;
+  const handoff = location.state as { question?: string; assetId?: string; conversationId?: string; feedEvaluationId?: string } | null;
   const params = new URLSearchParams(location.search);
+  const conversationId = params.get('conversation') ?? undefined;
   const selectedMode = params.get('mode');
   const mode = selectedMode === 'strategy' || selectedMode === 'brand_consistency' ? selectedMode : undefined;
   const { apiFetch, me } = useAuth();
+  const { active, failures, saved, send, stopWaiting, acknowledgeStart, reconcile } = useAdvisorSubmissions();
   const canDraft = me?.capabilities.includes('content.draft') ?? false;
   const [status, setStatus] = useState<AssistantStatus | null>(null);
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [conversationId, setConversationId] = useState<string | undefined>();
-  const [feed, setFeed] = useState<{ layoutId: string | null; outdated?: boolean }>();
+  const [loaded, setLoaded] = useState<{ id: string; receiptId?: string; details: ConversationDetails }>();
+  const [revision, setRevision] = useState(0);
   const [question, setQuestion] = useState('');
-  const [handoffDocuments, setHandoffDocuments] = useState<DocumentAttachment[]>();
-  const [creativeEvents, setCreativeEvents] = useState<CreativeEvent[]>([]);
+  const [draftAttachments, setDraftAttachments] = useState(false);
+  const [recovered, setRecovered] = useState<Failure>();
   const [photoTask, setPhotoTask] = useState<{ assetId: string; question: string; key: string }>();
-  const request = useRef<AbortController | null>(null);
   const consumed = useRef<string | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [attachments, setAttachments] = useState<DocumentAttachment[]>([]);
   const [attachmentPreview, setAttachmentPreview] = useState<{ id: string; excerpts: DocumentBlock[] }>();
   const [documentBusy, setDocumentBusy] = useState(false);
   const [history, setHistory] = useState<ConversationSummary[]>([]);
+  const receipt = saved && (saved.result.conversationId === conversationId ||
+    (saved.conversationId === undefined && conversationId === undefined)) ? saved : undefined;
+  const receiptId = receipt?.id;
+  const current = loaded?.id === conversationId ? loaded : undefined;
+  const details = current?.details;
+  const attachments = details?.attachments ?? [];
+  const creativeEvents = (details?.creativeEvents ?? []).filter((event) => event.kind !== 'review');
+  const feed = details?.feed;
+  const busy = Boolean(active);
+  const pending = active && active.conversationId === conversationId ? active : undefined;
+  const relevantFailures = failures.filter((failure) => failure.conversationId === conversationId && failure.id !== recovered?.id);
+  const turns = conversationTurns(details);
+  if (receipt && !receipt.reconciled && current?.receiptId !== receipt.id) {
+    const turn = savedTurn(receipt);
+    if (!turns.some(({ id }) => id === turn.id)) turns.push(turn);
+  } else if (receipt && current?.receiptId === receipt.id && 'consulted' in receipt.result) {
+    const { messageId, consulted } = receipt.result;
+    const turn = turns.find(({ id }) => id === messageId);
+    if (turn && !turn.answer?.startsWith('Earlier findings are unavailable')) turn.consulted = consulted;
+  }
 
-  const loadHistory = useCallback(async () => {
-    const res = await apiFetch('/api/assistant/conversations');
+  const loadHistory = useCallback(async (signal: AbortSignal) => {
+    const res = await apiFetch('/api/assistant/conversations', { signal });
     if (!res.ok) throw new Error(await readError(res));
-    setHistory(((await res.json()) as { conversations: ConversationSummary[] }).conversations);
+    const { conversations } = await res.json() as { conversations: ConversationSummary[] };
+    if (!signal.aborted) setHistory(conversations);
   }, [apiFetch]);
 
   useEffect(() => {
-    void apiFetch('/api/assistant/status')
+    const control = new AbortController();
+    void apiFetch('/api/assistant/status', { signal: control.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error('Assistant status unavailable');
-        setStatus((await res.json()) as AssistantStatus);
+        const next = await res.json() as AssistantStatus;
+        if (!control.signal.aborted) setStatus(next);
       })
-      .catch(() => setError('Could not check whether the advisor is available.'));
-    void loadHistory().catch(() => setError('Could not load conversation history.'));
-  }, [apiFetch, loadHistory, mode]);
-
-  const setConversationDetails = useCallback((details: ConversationDetails) => {
-    setFeed(details.feed);
-    setAttachments(details.attachments ?? []);
-    setCreativeEvents(details.creativeEvents ?? []);
-  }, []);
-
-  const loadAttachments = useCallback(async (id: string, signal?: AbortSignal) => {
-    const response = await apiFetch(`/api/assistant/conversations/${id}`, { signal });
-    if (response.ok && !signal?.aborted) {
-      const details = (await response.json()) as ConversationDetails;
-      if (!signal?.aborted) setConversationDetails(details);
-    }
-  }, [apiFetch, setConversationDetails]);
+      .catch(() => { if (!control.signal.aborted) setError('Could not check whether the advisor is available.'); });
+    return () => control.abort();
+  }, [apiFetch]);
 
   useEffect(() => {
-    if (!conversationId) return;
     const control = new AbortController();
-    void loadAttachments(conversationId, control.signal);
+    void loadHistory(control.signal).catch(() => {
+      if (!control.signal.aborted) setError('Could not refresh conversation history.');
+    });
     return () => control.abort();
-  }, [conversationId, loadAttachments]);
+  }, [loadHistory, saved?.id, revision]);
+
+  useEffect(() => {
+    if (!conversationId) {
+      setOpening(false);
+      return;
+    }
+    const control = new AbortController();
+    const id = conversationId;
+    setOpening(true);
+    setError(null);
+    setAttachmentPreview(undefined);
+    void (async () => {
+      try {
+        const res = await apiFetch(`/api/assistant/conversations/${id}`, { signal: control.signal });
+        if (!res.ok) throw new Error(await readError(res));
+        const data = await res.json() as ConversationDetails;
+        if (!control.signal.aborted) {
+          setLoaded({ id, receiptId, details: data });
+          if (receiptId) reconcile(receiptId);
+        }
+      } catch (failure) {
+        if (!control.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not open that conversation.');
+      } finally {
+        if (!control.signal.aborted) setOpening(false);
+      }
+    })();
+    return () => { control.abort(); };
+  }, [apiFetch, conversationId, receiptId, revision, reconcile]);
+
+  useEffect(() => {
+    if (!receipt || conversationId || handoff) return;
+    const next = new URLSearchParams(location.search);
+    next.set('conversation', receipt.result.conversationId);
+    acknowledgeStart();
+    navigate(`/assistant?${next}`, { replace: true });
+  }, [receipt, conversationId, handoff, location.search, acknowledgeStart, navigate]);
+
+  useEffect(() => {
+    if (handoff?.question === undefined || consumed.current === location.key || !status || busy) return;
+    if (handoff.conversationId && handoff.conversationId !== current?.id) return;
+    if (handoff.assetId && __MOCK_AUTH__ && canDraft) {
+      setPhotoTask({ assetId: handoff.assetId, question: handoff.question, key: location.key });
+    } else if (!status.available || !send({ text: handoff.question, conversationId: handoff.conversationId, feedEvaluationId: handoff.feedEvaluationId, mode })) {
+      setQuestion(handoff.question);
+    }
+    consumed.current = location.key;
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [handoff, status, busy, current?.id, canDraft, send, mode, location, navigate]);
+
+  const timeline = [...turns.map((turn) => ({ kind: 'saved' as const, turn })),
+    ...relevantFailures.map((turn) => ({ kind: 'failed' as const, turn })),
+    ...(pending ? [{ kind: 'pending' as const, turn: pending }] : []),
+  ].sort((left, right) => Date.parse(left.turn.createdAt) - Date.parse(right.turn.createdAt));
+  const latestId = timeline.at(-1)?.turn.id;
+  useLayoutEffect(() => {
+    if (latestId) end.current?.scrollIntoView({ block: 'end' });
+  }, [latestId]);
 
   async function previewAttachment(file: DocumentAttachment) {
     if (attachmentPreview?.id === file.id) { setAttachmentPreview(undefined); return; }
@@ -116,29 +219,6 @@ export function Assistant() {
     } finally { setDocumentBusy(false); }
   }
 
-  const openConversation = useCallback(async (id: string) => {
-    if (request.current) return;
-    setOpening(true);
-    setError(null);
-    try {
-      const res = await apiFetch(`/api/assistant/conversations/${id}`);
-      if (!res.ok) return setError(await readError(res));
-      const details = (await res.json()) as ConversationDetails;
-      const { messages } = details;
-      const restored: Turn[] = [];
-      for (let i = 0; i + 1 < messages.length; i += 2) {
-        restored.push({ question: messages[i]!.content, answer: messages[i + 1]!.content, sources: messages[i + 1]!.sources ?? [] });
-      }
-      setTurns(restored);
-      setConversationDetails(details);
-      setConversationId(id);
-    } catch {
-      setError('Could not open that conversation. Try again.');
-    } finally {
-      setOpening(false);
-    }
-  }, [apiFetch, setConversationDetails]);
-
   async function manageAttachment(file: DocumentAttachment, action: 'remove' | 'delete') {
     if (!conversationId || busy || opening || documentBusy) return;
     if (action === 'delete' && !window.confirm('Delete the stored attachment extract? Findings that relied on it may be withheld.')) return;
@@ -147,108 +227,10 @@ export function Assistant() {
     try {
       const response = await apiFetch(`/api/assistant/documents/${file.id}/manage`, { method: 'POST', body: { action } });
       if (!response.ok) setError(await readError(response));
-      else { setAttachmentPreview(undefined); await openConversation(conversationId); }
+      else { setAttachmentPreview(undefined); setRevision((value) => value + 1); }
     } catch { setError('Could not update the attachment.'); }
     finally { setDocumentBusy(false); }
   }
-
-  const requestedConversation = params.get('conversation');
-  useEffect(() => {
-    if (requestedConversation && !request.current) void openConversation(requestedConversation);
-  }, [requestedConversation, openConversation]);
-
-  const submitPhotos = useCallback(async (text: string, ids: string[], id?: string) => {
-    if (request.current) return false;
-    const controller = new AbortController();
-    request.current = controller;
-    setBusy(true);
-    setQuestion(text);
-    setError(null);
-    try {
-      const response = await apiFetch('/api/visual/review', { method: 'POST', signal: controller.signal,
-        body: { ids, request: text, conversationId: id, startConversation: !id, privacyConfirmed: true, mode: mode === 'brand_consistency' ? mode : undefined } });
-      if (!response.ok) { setError(await readError(response)); return false; }
-      const { conversationId: thread } = await response.json() as { conversationId: string };
-      if (controller.signal.aborted) return false;
-      setConversationId(thread);
-      if (!id) navigate(`/assistant?conversation=${thread}${mode ? `&mode=${mode}` : ''}`, { replace: true });
-      setQuestion((current) => current === text ? '' : current);
-      await Promise.all([loadAttachments(thread, controller.signal), loadHistory()]);
-      return true;
-    } catch {
-      if (!controller.signal.aborted) setError('Could not send the photo review. Try again.');
-      return false;
-    } finally {
-      request.current = null;
-      setBusy(false);
-    }
-  }, [apiFetch, loadAttachments, loadHistory, mode, navigate]);
-
-  const submit = useCallback(async (text: string, id?: string, documents?: DocumentAttachment[], feedEvaluationId?: string, photoIds?: string[]) => {
-    if (request.current || advisorMessageIssue(text, Boolean(documents?.length || photoIds?.length))) return false;
-    const controller = new AbortController();
-    request.current = controller;
-    setQuestion(text);
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await apiFetch('/api/assistant/ask', {
-        method: 'POST', body: { question: text, conversationId: id, feedEvaluationId, photoIds, photoPrivacyConfirmed: photoIds?.length ? true : undefined,
-          performanceWindow: mode === 'strategy' && new URLSearchParams(location.search).has('from') ? {
-            from: new URLSearchParams(location.search).get('from'), through: new URLSearchParams(location.search).get('through'),
-          } : undefined, documentIds: documents?.map((file) => file.id), documentPrivacyConfirmed: documents?.length ? true : undefined, mode }, signal: controller.signal,
-      });
-      if (controller.signal.aborted) return false;
-      if (!res.ok) { setError(await readError(res)); return false; }
-      const out = (await res.json()) as AskResponse;
-      if (controller.signal.aborted) return false;
-      setTurns((previous) => [...previous, { question: text || advisorAttachmentLabel(Boolean(documents?.length), Boolean(photoIds?.length)), answer: out.answer, sources: out.sources, consulted: out.consulted }]);
-      setConversationId(out.conversationId);
-      if (!id) {
-        const next = new URLSearchParams(location.search);
-        next.set('conversation', out.conversationId);
-        navigate(`/assistant?${next}`, { replace: true });
-      }
-      if (feedEvaluationId && id) void loadAttachments(id, controller.signal);
-      if (documents?.length) {
-        setHandoffDocuments(undefined);
-        if (id) void loadAttachments(id, controller.signal);
-      }
-      setQuestion((current) => current === text ? '' : current);
-      if (!id) void loadHistory().catch(() => setError('The reply was saved, but the history could not refresh.'));
-      return true;
-    } catch {
-      if (!controller.signal.aborted) setError('Could not send the question. Try again.');
-      return false;
-    } finally {
-      if (request.current === controller) {
-        request.current = null;
-        setBusy(false);
-      }
-    }
-  }, [apiFetch, loadHistory, mode, loadAttachments, location.search, navigate]);
-
-  useEffect(() => () => request.current?.abort(), []);
-
-  useEffect(() => {
-    if (handoff?.question === undefined || consumed.current === location.key || (handoff.conversationId && handoff.conversationId !== conversationId)) return;
-    if (!handoff.assetId && !handoff.photoIds?.length && !status) return;
-    consumed.current = location.key;
-    const files = takeDocuments(handoff.documentKey);
-    if (files) setHandoffDocuments(files);
-    if (handoff.photoIds?.length && (files?.length || !fitsPhotoReview(handoff.question)) && canDraft) {
-      void submit(handoff.question, handoff.conversationId, files, handoff.feedEvaluationId, handoff.photoIds);
-    } else if (handoff.photoIds?.length && canDraft) {
-      void submitPhotos(handoff.question, handoff.photoIds);
-    } else if (handoff.assetId && __MOCK_AUTH__ && canDraft) {
-      setPhotoTask({ assetId: handoff.assetId, question: handoff.question, key: location.key });
-    } else if (status?.available) {
-      void submit(handoff.question, handoff.conversationId, files, handoff.feedEvaluationId);
-    } else {
-      setQuestion(handoff.question);
-    }
-    navigate(location.pathname + location.search, { replace: true, state: null });
-  }, [handoff, status, location.key, location.pathname, location.search, navigate, submit, submitPhotos, canDraft, conversationId]);
 
   const taskLink = (task?: string) => {
     const query = new URLSearchParams();
@@ -281,8 +263,10 @@ export function Assistant() {
           <Alert kind="info">Live Claude evaluation is active. Use fictional material. Requests can incur charges.</Alert>
         )}
         {status && !status.available && <Alert kind="error">The assistant is not set up yet. An administrator needs to add the AI service key.</Alert>}
+        {active && !pending && <p role="status" className="text-sm text-studio-muted">Advisor is responding in <Link className="underline"
+          to={active.conversationId ? `/assistant?conversation=${active.conversationId}` : '/assistant'}>another conversation</Link>.</p>}
 
-        {turns.length === 0 && (
+        {turns.length === 0 && !pending && relevantFailures.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {EXAMPLES.map((q) => (
               <button key={q} className={secondaryButtonClass} onClick={() => setQuestion(q)}>
@@ -292,17 +276,56 @@ export function Assistant() {
           </div>
         )}
 
-        {turns.map((t, i) => (
-          <div key={i} className="space-y-3">
-            <p className="ml-auto max-w-prose break-words rounded-lg bg-stone-900 px-4 py-2 text-white">{t.question}</p>
-            <div className="max-w-prose rounded-lg bg-white p-4 shadow-sm ring-1 ring-stone-200">
+        {timeline.map((entry) => {
+          if (entry.kind === 'pending') {
+            const { turn } = entry;
+            return <div key={turn.id} className="space-y-3">
+              <UserMessage text={submittedText(turn)} photos={turn.photos} documents={turn.documents} />
+              {turn.stopped
+                ? <p role="status" className="text-sm text-studio-muted">The request may still finish. You can keep typing while Advisor receives the result.</p>
+                : <div className="flex items-center gap-3">
+                  <ThinkingBowl />
+                  <button type="button" className="text-sm underline" onClick={stopWaiting}>Stop waiting</button>
+                </div>}
+            </div>;
+          }
+          if (entry.kind === 'failed') {
+            const { turn } = entry;
+            return <div key={turn.id} className="space-y-3">
+              <UserMessage text={submittedText(turn)} photos={turn.photos} documents={turn.documents} />
+              <Alert kind="error">
+                <p>{turn.uncertain ? 'Delivery could not be confirmed.' : 'Advisor could not finish this request.'} {turn.error}</p>
+                {turn.uncertain && <p className="mt-1">Check conversation history before retrying. The earlier request may already have run.</p>}
+                <div className="mt-2 flex flex-wrap gap-3">
+                  {turn.uncertain && <button type="button" className="underline" disabled={opening} onClick={() => setRevision((value) => value + 1)}>Check history</button>}
+                  <button type="button" className="underline disabled:opacity-50" disabled={busy || opening || !status?.available || (Boolean(turn.photos?.length) && (!canDraft || !status.photoAdviceAvailable))}
+                    onClick={() => {
+                      if (turn.uncertain && !window.confirm('The earlier request may have run. Retrying can use another AI call. Retry this message?')) return;
+                      send(turn, turn.id);
+                    }}>Retry message</button>
+                  <button type="button" className="underline disabled:opacity-50" disabled={busy || !!question || draftAttachments}
+                    title={question || draftAttachments ? 'Finish your current draft before editing this message.' : undefined}
+                    onClick={() => {
+                      setQuestion(turn.text);
+                      setRecovered(turn);
+                    }}>Edit message</button>
+                </div>
+              </Alert>
+            </div>;
+          }
+          const t = entry.turn;
+          const sources = t.sources ?? [];
+          return <div key={t.id} className="space-y-3">
+            <UserMessage text={t.question} photos={t.photos} documents={t.documents} />
+            {t.review && conversationId && <CreativeEntry event={t.review} conversation={conversationId} />}
+            {t.answer !== undefined && <div className="max-w-prose rounded-lg bg-white p-4 shadow-sm ring-1 ring-stone-200">
               <ResponseMarkdown text={t.answer} />
               <details className="mt-3 text-sm">
                 <summary className="cursor-pointer font-medium">
-                  {t.sources.length > 0 ? `Approved sources (${t.sources.length})` : 'Source status'}
+                  {sources.length > 0 ? `Approved sources (${sources.length})` : 'Source status'}
                 </summary>
-                {t.sources.length === 0 && <p className="mt-2 text-xs text-studio-muted">No approved source was cited for this reply.</p>}
-                {t.sources.length > 0 && <ul className="mt-2 space-y-2">{t.sources.map((source) => (
+                {sources.length === 0 && <p className="mt-2 text-xs text-studio-muted">No approved source was cited for this reply.</p>}
+                {sources.length > 0 && <ul className="mt-2 space-y-2">{sources.map((source) => (
                   <li key={source.versionId} className="rounded border border-studio-linen p-2">
                     <span className="font-medium">{source.title}</span>
                     <p className="break-all text-xs text-studio-muted">{kindName(source.kind)} · Version {source.versionId}</p>
@@ -324,43 +347,41 @@ export function Assistant() {
                   Draft content from this question
                 </Link>
               )}
-            </div>
-          </div>
-        ))}
+            </div>}
+          </div>;
+        })}
 
         {creativeEvents.length > 0 && <div className="space-y-3">
           <h2 className="font-semibold">Creative work in this conversation</h2>
           {mode === 'brand_consistency' && canDraft && <Link className={secondaryButtonClass} to="/create">Open content drafting</Link>}
           {[...creativeEvents].reverse().map((event) => <CreativeEntry key={event.id} event={event} conversation={conversationId!} />)}
         </div>}
+        {mode === 'brand_consistency' && canDraft && !creativeEvents.length && turns.some((turn) => turn.review) &&
+          <Link className={secondaryButtonClass} to="/create">Open content drafting</Link>}
         {error && <Alert kind="error">{error}</Alert>}
-        {!busy && handoffDocuments?.length && <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>Ready to retry with {handoffDocuments.map((file) => file.name).join(', ')}.</span>
-          <button type="button" className="underline" onClick={() => setHandoffDocuments(undefined)}>Remove pending documents</button>
-        </div>}
-        <Composer value={question} onChange={setQuestion} pending={busy} autoFocus documentAction
-          attachmentTools={canDraft && Boolean(status?.photoAdviceAvailable)} disabled={opening || documentBusy || !status?.available}
-          hasPendingDocuments={Boolean(handoffDocuments?.length)}
-          onSend={(text, photoIds, documents) => {
-            const files = documents ?? handoffDocuments;
-            if (photoIds && fitsPhotoReview(text)
-              && !files?.length && !attachments.some((file) => file.state === 'active')) {
-              return submitPhotos(text, photoIds, conversationId);
-            }
-            return submit(text, conversationId, files, undefined, photoIds);
-          }}>
-          {busy && <button type="button" className="text-sm underline" onClick={() => request.current?.abort()}>Cancel response display</button>}
-        </Composer>
-        {(conversationId || question || photoTask) && <button type="button" className={secondaryButtonClass} disabled={busy || opening} onClick={() => {
+        <Composer value={question} onChange={setQuestion} pending={busy} autoFocus documentAction recovered={recovered}
+          onAttachmentsChange={setDraftAttachments}
+          attachmentTools={canDraft && Boolean(status?.photoAdviceAvailable)}
+          disabled={opening || documentBusy || !status?.available || Boolean(conversationId && !details && !receipt)}
+          onSend={(input) => {
+            const from = params.get('from');
+            const through = params.get('through');
+            if (recovered?.uncertain && !window.confirm('The earlier request may have run. Sending this edited message can use another AI call. Continue?')) return false;
+            const accepted = send({ ...input, conversationId, mode, feedEvaluationId: recovered?.feedEvaluationId,
+              performanceWindow: mode === 'strategy' && from ? { from, through: through ?? '' } : undefined,
+              structuredReview: !attachments.some((file) => file.state === 'active') }, recovered?.id);
+            if (accepted) setRecovered(undefined);
+            return accepted;
+          }} />
+        <div ref={end} />
+        {(conversationId || question || photoTask) && <button type="button" className={secondaryButtonClass} disabled={busy || opening || draftAttachments} onClick={() => {
           setError(null);
           setQuestion('');
-          setTurns([]);
-          setConversationId(undefined);
-          setFeed(undefined);
-          setCreativeEvents([]);
-          if (requestedConversation) navigate('/assistant', { replace: true });
+          setLoaded(undefined);
+          setAttachmentPreview(undefined);
+          if (conversationId) navigate('/assistant', { replace: true });
           setPhotoTask(undefined);
-          setHandoffDocuments(undefined);
+          setRecovered(undefined);
         }}>New conversation</button>}
       </div>
 
@@ -404,9 +425,10 @@ export function Assistant() {
               <button
                 className={`w-full truncate rounded px-2 py-1 text-left text-sm hover:bg-stone-100 ${c.id === conversationId ? 'bg-stone-200' : ''}`}
                 aria-current={c.id === conversationId ? 'true' : undefined}
-                disabled={busy || opening}
+                disabled={busy || opening || Boolean(recovered)}
                 onClick={() => {
                   const next = new URLSearchParams(location.search);
+                  if (c.id === conversationId) setRevision((value) => value + 1);
                   next.set('conversation', c.id);
                   navigate(`/assistant?${next}`);
                 }}
@@ -421,6 +443,18 @@ export function Assistant() {
   );
 }
 
+function UserMessage({ text, photos, documents }: AdvisorInput) {
+  return <div className="ml-auto max-w-prose space-y-2 rounded-lg bg-stone-900 px-4 py-2 text-white">
+    <p className="whitespace-pre-wrap break-words">{text}</p>
+    {!!documents?.length && <ul aria-label="Submitted documents" className="flex flex-wrap gap-2 text-sm">
+      {documents.map((file) => <li key={file.id} className="break-all rounded border border-stone-500 px-2 py-1">{file.name ?? 'Unavailable document'}</li>)}
+    </ul>}
+    {!!photos?.length && <ol aria-label="Submitted photos" className="flex flex-wrap gap-2 text-sm">
+      {photos.map((photo, index) => <PhotoAttachment key={photo.id} photo={photo} index={index} />)}
+    </ol>}
+  </div>;
+}
+
 function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversation: string }) {
   const { payload, assetIds, kind } = event;
   const review = payload.review;
@@ -429,10 +463,8 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
   const label = kind === 'review' ? (payload.mode === 'brand_consistency' ? 'Photo brand review' : 'Photo review') : kind === 'recommendation' ? 'Editing recommendation' : 'Saved edited copy';
   return <section className="space-y-2 rounded-xl border border-studio-ivory bg-studio-pearl p-4 text-sm">
     <h3 className="font-semibold">{label}</h3>
-    {payload.request && <p className="whitespace-pre-wrap">{payload.request}</p>}
+    {payload.request && kind !== 'review' && <p className="whitespace-pre-wrap">{payload.request}</p>}
     {payload.simulated && <p className="text-studio-muted">Simulated result · No visual judgment was made.</p>}
-    {kind === 'review' && <ol className="flex flex-wrap gap-2">{assetIds.map((id, index) =>
-      <PhotoAttachment key={id} photo={{ id, label: payload.labels?.[index] ?? 'Photo' }} index={index} />)}</ol>}
     {review && <ul className="list-disc space-y-1 pl-5">
       {[...review.observations, ...review.brandConsiderations, ...review.recommendations, ...review.verify].map((note, index) => <li key={index}>{note}</li>)}
       {review.findings?.map((item) => <li key={item.subject}>Photo {item.subject} · {item.composition} · {item.lighting} · {item.brandAlignment}</li>)}

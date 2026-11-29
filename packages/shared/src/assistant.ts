@@ -53,6 +53,7 @@ export interface SourceRef {
 
 export interface AskResponse {
   conversationId: string;
+  messageId: string;
   answer: string;
   sources: SourceRef[];
   /** Everything the assistant was given for this question (brand core first, then relevant sections). */

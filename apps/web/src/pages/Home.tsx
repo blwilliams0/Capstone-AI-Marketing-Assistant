@@ -1,5 +1,5 @@
-import { stageDocuments } from '../advisor/document-handoff';
-import { useEffect, useRef, useState } from 'react';
+import { useAdvisorSubmissions } from '../advisor/submissions';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { APPROVAL_EVENT_LABELS, POST_STATUS_LABELS, type ActivityEntry, type CalendarResponse, type NotificationsResponse, type PostSummary } from '@the-pocket/shared';
 import { Composer, StudioIcon, usePhotoAdviceAvailable } from '../advisor/Composer';
@@ -49,7 +49,7 @@ const formatDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, 
 export function Home() {
   const { me, apiFetch } = useAuth();
   const navigate = useNavigate();
-  const sent = useRef(false);
+  const { active, send } = useAdvisorSubmissions();
   const photoAdvice = usePhotoAdviceAvailable();
   const [question, setQuestion] = useState('');
   const [state, setState] = useState<{ data?: OverviewData; error?: boolean }>({});
@@ -100,12 +100,12 @@ export function Home() {
     <div className="space-y-5">
       <header className="space-y-4">
         <h1 className="text-4xl font-semibold text-studio-ink sm:text-5xl">Hi, {me.name?.trim().split(/\s+/)[0] || 'there'}!</h1>
-        {can('assistant.use') && <Composer home value={question} onChange={setQuestion}
+        {can('assistant.use') && <Composer home value={question} onChange={setQuestion} pending={Boolean(active)}
           attachmentTools={photoAdvice && can('content.draft')}
-          onSend={(text, photoIds, documents) => {
-            if (sent.current) return;
-            sent.current = true;
-            navigate('/assistant', { state: { question: text, photoIds, documentKey: stageDocuments(documents) } });
+          onSend={(input) => {
+            if (!send({ ...input, structuredReview: true })) return false;
+            navigate('/assistant');
+            return true;
           }} />}
         <div className="flex flex-wrap gap-2">
           {([

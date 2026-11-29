@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { InstagramCallback } from './visual/InstagramConnection';
 import { Navigate, Route, Routes } from 'react-router';
 import { useAuth } from './auth';
+import { AdvisorSubmissions } from './advisor/submissions';
 import { Layout } from './Layout';
 import { Activity } from './pages/Activity';
 import { Calendar } from './pages/Calendar';
@@ -30,7 +31,7 @@ const Performance = lazy(() => import('./pages/Performance').then((module) => ({
 const Knowledge = lazy(() => import('./pages/Knowledge').then((module) => ({ default: module.Knowledge })));
 
 export default function App() {
-  const { status, message, signOut } = useAuth();
+  const { status, message, signOut, me } = useAuth();
   switch (status) {
     case 'loading':
       return (
@@ -56,6 +57,7 @@ export default function App() {
       );
     case 'ready':
       return (
+        <AdvisorSubmissions key={`${me?.restaurantId}:${me?.userId}`}>
         <Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}>
         <Routes>
           <Route element={<Layout />}>
@@ -81,6 +83,7 @@ export default function App() {
           </Route>
         </Routes>
         </Suspense>
+        </AdvisorSubmissions>
       );
   }
 }

@@ -587,3 +587,17 @@ Mock and spy tests cover greetings, acknowledgments, one-character input, the fu
 Chromium confirmed that At a Glance and AI Advisor both enable short messages, block whitespace-only input, retain all 20,001 characters of an over-limit paste, and enable Send when trimmed to 20,000 characters. The counter stays hidden for short messages. Conversational guidance was checked with mock and spy providers. No paid calls were made.
 
 Build, typecheck, lint, bundle checks and 280 automated tests passed. Vite reported the 501.88 kB main-chunk warning.
+
+## Advisor immediate send and photo review
+
+Both entry points transfer a submitted turn and its attachments into the transcript immediately. The composer clears and accepts a next draft while the signed-in workspace holds one request in flight. The original mixing bowl artwork and animation render below the submitted turn. Navigation inside the workspace preserves the submission. Stop waiting hides the animation and leaves the original request able to save. Unconfirmed delivery keeps the turn in memory for explicit retry or editing and warns that a prior request may already have run. Retry is never automatic.
+
+The previous photo handoff could dispatch from a mount effect before React Strict Mode cleaned up that effect. The cleanup could abort the fetch and the consumed handoff could prevent a second attempt. The historical live incident cannot be attributed conclusively from the available logs. At a Glance now submits from the Send event, and a saved photo review is independent of a later history refresh.
+
+Migration 034 records the document and photo IDs explicitly associated with each new turn. The isolated PostgreSQL upgrade applied it once, with row-level security enabled and a no-op repeat. The combined-evidence provider spy verifies saved message identity, attachment order, owner-only retrieval, continued withholding after revocation, and removal of the deleted document name.
+
+Isolated Chromium exercised a delayed text send from At a Glance, immediate scrolling and clearing, blocked repeat submissions, preservation of an identical next draft, and reloading the saved conversation. A photo-only handoff made one successful mock review POST, survived workspace navigation and Stop waiting, and displayed the saved review even when the first history refresh failed. A mixed document and photo turn from Advisor survived a simulated fetch failure, stayed available after workspace navigation, and was edited and sent with fresh consent. The reopened thread displayed one copy of the turn and both attachments.
+
+Build, typecheck, lint, and the 23-file bundle check passed. Vite reported its existing large-chunk warning. Browser and provider verification used fictional practice data and no paid AI.
+
+The full suite passed 280 automated tests, and a fresh run passed all 14 migration and security tests. An initial run hit one document-worker processing timeout. The full rerun passed without changing the processing limit.

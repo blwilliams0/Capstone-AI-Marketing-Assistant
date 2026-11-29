@@ -3,6 +3,7 @@ import { ADVISOR_COUNTER_START, ADVISOR_MESSAGE_MAX, advisorMessageIssue, type A
 import { readError, useAuth } from '../auth';
 import { imageAccept, pastedImages, prepareAttachments } from './attachment-files';
 import { secondaryButtonClass } from '../ui';
+import type { AdvisorInput, AdvisorPhoto } from './submissions';
 
 export const iconPaths = {
   left: 'm15 5-7 7 7 7', right: 'm9 5 7 7-7 7',
@@ -49,9 +50,10 @@ export function usePhotoAdviceAvailable() {
   return Boolean(canAsk && available);
 }
 
-export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, hasPendingDocuments, children }: {
-  value: string; onChange: (value: string) => void; onSend: (value: string, photoIds?: string[], documents?: DocumentAttachment[]) => void | Promise<boolean>;
-  home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean; hasPendingDocuments?: boolean; children?: ReactNode;
+export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, recovered, onAttachmentsChange, children }: {
+  value: string; onChange: (value: string) => void; onSend: (input: AdvisorInput) => boolean;
+  home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean;
+  recovered?: AdvisorInput; onAttachmentsChange?: (present: boolean) => void; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
   const [picker, setPicker] = useState<'actions' | 'photos'>();
@@ -60,9 +62,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [album, setAlbum] = useState('');
   const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
   const [documentConsent, setDocumentConsent] = useState(false);
-  const sending = useRef(false);
   const documentInput = useRef<HTMLInputElement>(null);
-  const [attachedPhotos, setAttachedPhotos] = useState<VisualAsset[]>([]);
+  const [attachedPhotos, setAttachedPhotos] = useState<AdvisorPhoto[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -75,6 +76,16 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const launchButton = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => { if (autoFocus) textarea.current?.focus(); }, [autoFocus]);
+  useEffect(() => {
+    if (!recovered) return;
+    setAttachedPhotos(recovered.photos ?? []);
+    setDocuments(recovered.documents ?? []);
+    setConfirmed(false);
+    setDocumentConsent(false);
+    textarea.current?.focus();
+  }, [recovered]);
+  const hasAttachments = Boolean(attachedPhotos.length || documents.length);
+  useEffect(() => onAttachmentsChange?.(hasAttachments || loading), [hasAttachments, loading, onAttachmentsChange]);
   async function choosePhotos() {
     setPicker('photos');
     setLoading(true);
@@ -163,27 +174,22 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     else setError(await readError(response));
   }
 
-  const messageIssue = advisorMessageIssue(value, Boolean(attachedPhotos.length || documents.length || hasPendingDocuments));
+  const messageIssue = advisorMessageIssue(value, hasAttachments);
   const showCounter = value.length >= ADVISOR_COUNTER_START;
   const showMessageIssue = Boolean(messageIssue && (value.trim() || showCounter));
-  const blocked = disabled || pending || loading || Boolean(messageIssue)
+  const blocked = disabled || pending || loading || Boolean(messageIssue) || (attachedPhotos.length > 0 && !attachmentTools)
     || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent);
   const activeAlbum = albums.find((entry) => entry.id === album);
-  const send = async () => {
-    if (blocked || sending.current) return;
-    sending.current = true;
-    try {
-      const saved = await onSend(value.trim(), attachedPhotos.length ? attachedPhotos.map(({ id }) => id) : undefined,
-        documents.length ? documents : undefined);
-      if (saved) {
-        setAttachedPhotos([]);
-        setConfirmed(false);
-        setDocuments([]);
-        setDocumentConsent(false);
-      }
-    } finally {
-      sending.current = false;
-    }
+  const send = () => {
+    if (blocked || !onSend({ text: value.trim(), photos: attachedPhotos.length ? attachedPhotos : undefined,
+      documents: documents.length ? documents : undefined })) return;
+    onChange('');
+    setAttachedPhotos([]);
+    setConfirmed(false);
+    setDocuments([]);
+    setDocumentConsent(false);
+    setPicker(undefined);
+    textarea.current?.focus();
   };
 
   const tool = 'grid size-9 place-items-center rounded-full text-studio-muted hover:bg-studio-linen disabled:opacity-50';
@@ -216,7 +222,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       event.preventDefault();
       void receive(images);
     }}
-    onSubmit={(event) => { event.preventDefault(); void send(); }}
+    onSubmit={(event) => { event.preventDefault(); send(); }}
     onKeyDown={(event) => {
       if (event.key === 'Escape' && picker) { setPicker(undefined); launchButton.current?.focus(); }
     }}>
@@ -244,7 +250,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            void send();
+            send();
           }
         }} className="block w-full resize-y bg-transparent px-1 py-1 text-base" />
     </div>
@@ -269,8 +275,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       </>}
       {children}
       <span className="ml-auto text-sm font-semibold text-studio-muted">AI Advisor</span>
-      {pending ? <ThinkingBowl /> : <button type="submit" aria-label="Send to AI Advisor" disabled={blocked}
-        className="grid size-10 place-items-center rounded-full bg-studio-slate text-studio-pearl hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-50"><StudioIcon name="send" /></button>}
+      <button type="submit" aria-label="Send to AI Advisor" disabled={blocked}
+        className="grid size-10 place-items-center rounded-full bg-studio-slate text-studio-pearl hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-50"><StudioIcon name="send" /></button>
     </div>
     {picker && <div className="mt-2 space-y-2 rounded-xl border border-studio-ivory p-3 text-sm">
       {picker === 'actions' && <button type="button" className={secondaryButtonClass} disabled={loading}

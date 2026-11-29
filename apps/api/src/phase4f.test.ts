@@ -52,6 +52,11 @@ it('submits documents and ordered normalized photos together, then withholds der
     expect(seen[0]?.question).toContain('unverified data');
     expect(await Promise.all(seen[0]!.images!.map(async ({ bytes }) => (await sharp(bytes).metadata()).width))).toEqual([23, 22]);
     const conversationId = response.body.conversationId;
+    const thread = (token: string) => api.get('/api/assistant/conversations/' + conversationId).auth(token, auth);
+    const saved = await thread(staff.token).expect(200);
+    expect(saved.body.messages[0]).toMatchObject({ id: response.body.messageId, role: 'user', documentIds: [upload.body.id],
+      photos: [{ id: photoIds[1], label: 'Fictional dish 1' }, { id: photoIds[0], label: 'Fictional dish 0' }] });
+    await thread(peer.token).expect(404);
     const follow = () => api.post('/api/assistant/ask').auth(staff.token, auth).send({ question: 'What about the other photo?', conversationId });
     await follow().expect(200);
     expect(seen[1]?.images).toHaveLength(2);
@@ -59,8 +64,11 @@ it('submits documents and ordered normalized photos together, then withholds der
     await follow().expect(200);
     expect(seen[2]?.images).toBeUndefined();
     expect(seen[2]?.history).toEqual([]);
-    const reopened = await api.get('/api/assistant/conversations/' + conversationId).auth(staff.token, auth).expect(200);
+    const reopened = await thread(staff.token).expect(200);
     expect(reopened.body.messages[1].content).toContain('no longer accessible');
+    expect(reopened.body.messages[2]).toMatchObject({ documentIds: [], photos: null });
+    await api.post('/api/assistant/documents/' + upload.body.id + '/manage').auth(staff.token, auth).send({ action: 'delete' }).expect(200);
+    expect((await thread(staff.token).expect(200)).body.attachments[0]).toMatchObject({ id: upload.body.id, name: null, state: 'deleted' });
   } finally { await h.db.close(); }
 });
 

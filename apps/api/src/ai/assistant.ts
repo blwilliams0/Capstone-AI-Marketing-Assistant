@@ -301,17 +301,15 @@ export async function ask(
         FROM jsonb_to_recordset($4::jsonb) AS file(name text, content text)`,
       [id, actor.restaurantId, actor.userId, JSON.stringify(input.documents)]);
     }
-    await tx.query(`INSERT INTO conversation_messages (conversation_id, restaurant_id, role, content) VALUES ($1, $2, 'user', $3)`, [
-      id,
-      actor.restaurantId,
-      message,
-    ]);
+    const [submitted] = await tx.query<{ id: string }>(`INSERT INTO conversation_messages
+      (conversation_id, restaurant_id, role, content, submitted_document_ids, submitted_photo_ids)
+      VALUES ($1, $2, 'user', $3, $4, $5) RETURNING id`, [id, actor.restaurantId, message, newIds, input.photoIds ?? []]);
     await tx.query(
       `INSERT INTO conversation_messages (conversation_id, restaurant_id, role, content, sources, brand_review, knowledge_dependencies, performance_dependencies, photo_dependencies)
         VALUES ($1, $2, 'assistant', $3, $4::jsonb, $5::jsonb, $6::uuid[], $7::jsonb, $8::uuid[])`,
       [id, actor.restaurantId, answer, JSON.stringify([...sources.values()]), brandReview ? JSON.stringify(brandReview) : null, docs.map((doc) => doc.versionId), JSON.stringify(performance?.dependencies ?? []), photoIds],
     );
-    return id;
+    return { conversationId: id, messageId: submitted!.id };
   });
 
   if (!attachmentOnly) await recordUsage(db, {
@@ -325,7 +323,7 @@ export async function ask(
   });
 
   if (!savedConversation) return 'document_unavailable';
-  return { conversationId: savedConversation, answer, sources: [...sources.values()], consulted: consultedOf(docs), refused: res.refused, provider: ai.name };
+  return { ...savedConversation, answer, sources: [...sources.values()], consulted: consultedOf(docs), refused: res.refused, provider: ai.name };
 }
 
 /** What the model must return for a draft. Kept free of length limits (checked after parsing). */

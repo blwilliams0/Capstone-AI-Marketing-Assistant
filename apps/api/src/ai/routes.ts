@@ -1,6 +1,7 @@
 import { recordAudit } from '../audit.js';
 import { canReplayPerformance } from '../performance/context.js';
 import { ownedFeedEvaluations } from '../media/feed-access.js';
+import { visibleAsset } from '../media/collections.js';
 import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
@@ -134,14 +135,18 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     const performanceAllowed = await canReplayPerformance(db, a, conv.id);
     const messages = await db.query(
       `SELECT id, role,
-        CASE WHEN $2 AND role = 'assistant' AND (has_brand_review OR $3) THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
-        CASE WHEN $2 AND (has_brand_review OR $3) THEN '[]'::jsonb ELSE sources END AS sources,
-        CASE WHEN $2 THEN NULL ELSE brand_review END AS "brandReview", created_at
+        CASE WHEN $5 AND role = 'assistant' AND (has_brand_review OR $6) THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
+        CASE WHEN $5 AND (has_brand_review OR $6) THEN '[]'::jsonb ELSE sources END AS sources,
+        CASE WHEN $5 THEN NULL ELSE brand_review END AS "brandReview", created_at,
+        submitted_document_ids AS "documentIds",
+        CASE WHEN $7::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'label', a.label) ORDER BY subject.position)
+          FROM unnest(thread.submitted_photo_ids) WITH ORDINALITY AS subject(id, position)
+          JOIN visual_assets a ON a.id = subject.id WHERE ${visibleAsset}) END AS photos
         FROM (
           SELECT *, bool_or(brand_review IS NOT NULL OR cardinality(photo_dependencies)>0) OVER () AS has_brand_review
-          FROM conversation_messages WHERE conversation_id = $1
+          FROM conversation_messages WHERE conversation_id = $4
         ) AS thread ORDER BY seq`,
-      [conv.id, !creative.replay, !performanceAllowed],
+      [a.restaurantId, a.userId, a.role === 'admin', conv.id, !creative.replay, !performanceAllowed, a.capabilities.includes('content.draft')],
     );
     const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
     res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, title: conv.title }, messages,
