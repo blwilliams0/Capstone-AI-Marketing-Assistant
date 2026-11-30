@@ -92,6 +92,21 @@ async function stageFiles(page) {
   const camera = composer.locator('input[capture=environment]');
   await camera.setInputFiles({ ...upload, name: 'Fictional camera.jpg', buffer: photos[1].bytes });
   await composer.getByRole('button', { name: 'Remove Fictional camera' }).waitFor();
+  let originalDocumentId;
+  await page.route('**/api/assistant/documents', async route => {
+    const stored = await route.fetch();
+    assert.equal(stored.status(), 201);
+    originalDocumentId = (await stored.json()).id;
+    await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Simulated interrupted upload receipt."}' });
+  }, { times: 1 });
+  await composer.locator('input[type=file][accept*=".txt"]').setInputFiles({
+    name: 'Fictional retry.txt', mimeType: 'text/plain', buffer: Buffer.from('Fictional attachment for testing a lost receipt.'),
+  });
+  await composer.getByRole('list', { name: 'Attachments that could not be added' }).waitFor();
+  const retryDocument = page.waitForResponse(response => response.url() === base + '/api/assistant/documents' && response.status() === 201);
+  await composer.getByRole('button', { name: 'Retry', exact: true }).click();
+  assert.equal((await (await retryDocument).json()).id, originalDocumentId);
+  await composer.getByRole('button', { name: 'Remove Fictional retry.txt' }).waitFor();
   assert.equal(asks, 0);
   assert.deepEqual(await composer.evaluate(element => [
     getComputedStyle(element).borderTopRightRadius, getComputedStyle(element).borderBottomLeftRadius,

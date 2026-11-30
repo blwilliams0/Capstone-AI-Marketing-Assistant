@@ -207,7 +207,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
             attach(asset);
           } else {
             const response = await apiFetch('/api/assistant/documents', { method: 'POST',
-              headers: { 'X-Document-Name': encodeURIComponent(name) }, body: file.slice(0, file.size, 'application/octet-stream') });
+              headers: { 'X-Document-Id': uploadId, 'X-Document-Name': encodeURIComponent(name) },
+              body: file.slice(0, file.size, 'application/octet-stream') });
             if (!response.ok) throw new Error(await readError(response));
             const attachment = await response.json() as DocumentAttachment;
             attachedId = attachment.id;

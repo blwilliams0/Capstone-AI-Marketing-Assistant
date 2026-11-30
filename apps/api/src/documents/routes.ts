@@ -59,6 +59,8 @@ export function addDocumentRoutes(router: PolicyRouter, db: Db, uploadLimit: Req
     const parsed = z.string().trim().min(5).max(100).regex(/^[^/\\<>\p{Cc}\p{Cf}]+\.[a-z0-9]+$/iu).safeParse(name);
     const format = documentFormatSchema.safeParse(name.split('.').at(-1)?.toLowerCase());
     if (!parsed.success || !format.success) return res.status(400).json({ error: 'Choose a PDF, DOCX, XLSX, TXT or CSV with a valid filename.' });
+    const uploadId = idSchema.optional().safeParse(req.get('x-document-id'));
+    if (!uploadId.success) return res.status(400).json({ error: 'Choose this attachment again to start a new upload.' });
     if (!Buffer.isBuffer(req.body) || !req.body.length || req.body.length > limitBytes) return res.status(400).json({ error: 'Choose a nonempty document up to 5 MB.' });
     const actor = req.auth!;
     const result = await extract(format.data, req.body as Buffer);
@@ -66,18 +68,27 @@ export function addDocumentRoutes(router: PolicyRouter, db: Db, uploadLimit: Req
     await cleanupAdvisorDocuments(db);
     const saved = await db.transaction(async (tx) => {
       await tx.query('SELECT user_id FROM profiles WHERE user_id = $1 FOR UPDATE', [actor.userId]);
+      const blocks = JSON.stringify(result.blocks);
+      const values = [actor.restaurantId, actor.userId, parsed.data, format.data, (req.body as Buffer).length, blocks, uploadId.data ?? null];
+      const summary = 'id, name, format, size_bytes AS "sizeBytes", created_at AS "createdAt", expires_at AS "expiresAt", \'active\' AS state';
+      if (uploadId.data) {
+        const [previous] = await tx.query<DocumentAttachment>(`SELECT ${summary} FROM advisor_documents
+          WHERE restaurant_id=$1 AND owner_id=$2 AND id=$7 AND name=$3 AND format=$4 AND size_bytes=$5 AND blocks=$6::jsonb
+            AND conversation_id IS NULL AND removed_at IS NULL AND deleted_at IS NULL AND expires_at > now()`, values);
+        if (previous) return previous;
+      }
       const [count] = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM advisor_documents
         WHERE restaurant_id = $1 AND owner_id = $2 AND conversation_id IS NULL AND removed_at IS NULL AND deleted_at IS NULL AND expires_at > now()`,
       [actor.restaurantId, actor.userId]);
-      if (count!.n >= 12) return undefined;
+      if (count!.n >= 12) return 'limit' as const;
       const [record] = await tx.query<DocumentAttachment>(`INSERT INTO advisor_documents
-        (restaurant_id, owner_id, name, content, format, size_bytes, blocks, expires_at)
-        VALUES ($1,$2,$3,'',$4,$5,$6::jsonb,now() + interval '1 day')
-        RETURNING id, name, format, size_bytes AS "sizeBytes", created_at AS "createdAt", expires_at AS "expiresAt", 'active' AS state`,
-      [actor.restaurantId, actor.userId, parsed.data, format.data, (req.body as Buffer).length, JSON.stringify(result.blocks)]);
-      return record;
+        (restaurant_id, owner_id, name, content, format, size_bytes, blocks, expires_at, id)
+        VALUES ($1,$2,$3,'',$4,$5,$6::jsonb,now() + interval '1 day',coalesce($7::uuid,gen_random_uuid()))
+        ON CONFLICT (id) DO NOTHING RETURNING ${summary}`, values);
+      return record ?? 'conflict' as const;
     });
-    if (!saved) return res.status(429).json({ error: 'Too many unsent documents. Remove an attachment or finish a conversation before uploading more.' });
+    if (saved === 'limit') return res.status(429).json({ error: 'Too many unsent documents. Remove an attachment or finish a conversation before uploading more.' });
+    if (saved === 'conflict') return res.status(409).json({ error: 'This attachment attempt is no longer available. Remove it and choose the file again.' });
     return res.status(201).json(saved);
   });
 

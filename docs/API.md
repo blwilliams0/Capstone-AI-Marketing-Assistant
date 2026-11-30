@@ -165,7 +165,7 @@ All document operations require `assistant.use` and use the existing `advisor_do
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /api/assistant/documents` | Send an uncompressed `application/octet-stream` body up to 5 MiB and a percent-encoded `X-Document-Name` header. Files are validated and parsed in a bounded worker. Returns staged metadata and an opaque ID, with no extracted text in the upload response. |
+| `POST /api/assistant/documents` | Send an uncompressed `application/octet-stream` body up to 5 MiB and a percent-encoded `X-Document-Name` header. An optional `X-Document-Id` UUID lets the same owner recover a matching active staged document after an interrupted upload. Files are validated and parsed in a bounded worker. Returns metadata and the ID without extracted text. |
 | `POST /api/assistant/ask` | Accepts up to three `documentIds` with `documentPrivacyConfirmed: true`. Staged IDs must belong to the current user and restaurant. The successful turn associates them with its conversation. Existing inline TXT/CSV callers remain supported. |
 | `GET /api/assistant/conversations/:conversationId` | Adds up to 50 attachment metadata records with lifecycle state. The endpoint remains owner-only. |
 | `GET /api/assistant/documents/:id` | Returns a short no-cache preview of an eligible attachment in an owned conversation. |

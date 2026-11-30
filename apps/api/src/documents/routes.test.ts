@@ -1,9 +1,30 @@
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { expect, it } from 'vitest';
 import { createHarness } from '../testing/harness.js';
 import { createMockAiProvider, type AnswerRequest, type StructuredRequest } from '../ai/provider.js';
 import { cleanupAdvisorDocuments } from './routes.js';
+
+it('returns the same private staged document when the upload receipt is lost', async () => {
+  const h = await createHarness();
+  try {
+    const employee = await h.addUser('contributor');
+    const peer = await h.addUser('contributor');
+    const id = randomUUID();
+    const upload = (token: string, text: string) => request(h.app).post('/api/assistant/documents')
+      .auth(token, { type: 'bearer' }).type('application/octet-stream')
+      .set('X-Document-Id', id).set('X-Document-Name', 'fictional-menu.txt').send(Buffer.from(text));
+    const first = await upload(employee.token, 'Fictional menu fixture for the retry.').expect(201);
+    const retry = await upload(employee.token, 'Fictional menu fixture for the retry.').expect(201);
+    expect(first.body.id).toBe(id);
+    expect(retry.body).toEqual(first.body);
+    await upload(employee.token, 'A different fictional document.').expect(409);
+    await upload(peer.token, 'Fictional menu fixture for the retry.').expect(409);
+    const records = await h.db.query('SELECT id FROM advisor_documents WHERE id=$1', [id]);
+    expect(records).toHaveLength(1);
+  } finally { await h.db.close(); }
+});
 
 it('extracts all supported uploads in isolated workers and supplies only owned, relevant, active material', async () => {
   const prompts: AnswerRequest[] = [];
