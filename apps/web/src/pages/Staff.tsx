@@ -82,7 +82,7 @@ export function Staff() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Staff access</h1>
+      <h1 data-tour="staff" className="text-4xl">Staff access</h1>
 
       {canInvite && (
         <Card title="Invite someone">

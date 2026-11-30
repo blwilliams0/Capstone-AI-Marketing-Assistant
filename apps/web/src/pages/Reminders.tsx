@@ -52,7 +52,7 @@ export function Reminders() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Reminders</h1>
+          <h1 data-tour="reminders" className="text-2xl font-semibold">Reminders</h1>
           <p className="text-sm text-stone-600">Posts due or overdue, approvals waiting, and facts about to expire. Checked automatically every few minutes.</p>
         </div>
         {data && data.unread > 0 && (

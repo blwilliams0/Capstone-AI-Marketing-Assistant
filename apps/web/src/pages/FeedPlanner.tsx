@@ -362,7 +362,7 @@ function Planner({ storageKey }: { storageKey: string }) {
 
   return <div className="space-y-5">
     <header>
-      <h1 className="text-4xl font-semibold">Feed Planner</h1>
+      <h1 data-tour="feed" className="text-4xl font-semibold">Feed Planner</h1>
       <p className="mt-1 text-sm text-studio-muted">Plan upcoming photos alongside your existing feed.</p>
     </header>
     {error && <Alert kind="error">{error}</Alert>}

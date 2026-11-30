@@ -1,7 +1,7 @@
 import { AdvisorFeedback } from '../visual/AdvisorMemory';
 import { VisualStandards } from '../visual/VisualStandards';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useLocation, Link, useSearchParams } from 'react-router';
 import type { CreativeEvent, PostSummary, RenderedPhotoEvidence, VisualAsset, VisualCollection, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../ui';
@@ -415,8 +415,12 @@ function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested
 
 export function VisualStudio() {
   const [params] = useSearchParams();
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === '#visual-standards') document.getElementById('visual-standards')?.scrollIntoView({ block: 'start' });
+  }, [hash]);
   return <div className="space-y-5">
-    <header>
+    <header data-tour="visual">
       <h1 className="text-4xl font-semibold">Visual Studio</h1>
       <p className="mt-1 text-sm text-studio-muted">Prepare photographs, compare adjustments, and save edited versions.</p>
     </header>
@@ -429,6 +433,6 @@ export function VisualStudio() {
     {params.get('conversation') && <Link className="text-sm underline underline-offset-4"
       to={`/assistant?conversation=${encodeURIComponent(params.get('conversation')!)}`}>Return to conversation</Link>}
     <VisualWorkspace key={params.toString()} eventId={params.get('event') ?? undefined} initialAssetId={params.get('asset') ?? undefined} conversationId={params.get('conversation') ?? undefined} showAlbums={params.get('albums') === '1'} capture={params.get('capture') === '1'} style={params.has('style') ? Number(params.get('style')) : undefined} />
-    <VisualStandards />
+    <section id="visual-standards" data-tour="standards"><VisualStandards /></section>
   </div>;
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import type { Capability } from '@the-pocket/shared';
 import { StudioIcon, iconPaths } from './advisor/Composer';
-import { StudioIdentity } from './ui';
+import { InstallGuidance, StudioIdentity } from './ui';
 import { useAuth } from './auth';
 
 interface NavItem {
@@ -17,21 +17,21 @@ const groups: { title: string; items: NavItem[] }[] = [
   { title: 'Workspace', items: [
     { to: '/', label: 'At a Glance', icon: 'home' },
     { to: '/assistant', label: 'AI Advisor', icon: 'chat', needs: 'assistant.use' },
-    { to: '/knowledge', label: 'Brand Studio', icon: 'book', needs: 'knowledge.view' },
     { to: '/visual', label: 'Visual Studio', icon: 'photo', needs: 'content.draft' },
     { to: '/feed-planner', label: 'Feed Planner', icon: 'grid', needs: 'content.draft' },
     { to: '/performance', label: 'Performance Insights', icon: 'file', needs: 'analytics.view' },
     { to: '/posts', label: 'Content', icon: 'file', needs: 'content.view' },
     { to: '/calendar', label: 'Marketing Calendar', icon: 'calendar', needs: 'content.view' },
+    { to: '/ready', label: 'Ready to Post', icon: 'check', needs: 'post.record' },
+  ] },
+  { title: 'Brand', items: [
+    { to: '/knowledge', label: 'Brand Studio', icon: 'book', needs: 'knowledge.view' },
+    { to: '/visual#visual-standards', label: 'Visual Standards', icon: 'grid', needs: 'content.draft' },
     { to: '/photo-guide', label: 'Photo Guide', icon: 'photo', needs: 'content.view' },
+    { to: '/interviews', label: 'Brand Interviews', icon: 'chat', needs: 'interview.conduct' },
   ] },
   { title: 'Management', items: [
     { to: '/posts?filter=review', label: 'Approvals', icon: 'check', needs: 'post.approve' },
-    { to: '/ready', label: 'Ready to Post', icon: 'check', needs: 'post.record' },
-    { to: '/reminders', label: 'Reminders', icon: 'bell' },
-  ] },
-  { title: 'Administration', items: [
-    { to: '/interviews', label: 'Brand Interviews', icon: 'chat', needs: 'interview.conduct' },
     { to: '/staff', label: 'Staff Management', icon: 'person', needs: 'users.manage' },
     { to: '/activity', label: 'Activity History', icon: 'file', needs: 'content.view' },
   ] },
@@ -65,7 +65,7 @@ function useUnreadReminders(): number {
 
 export function Layout() {
   const { me, signOut } = useAuth();
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const unread = useUnreadReminders();
   const [open, setOpen] = useState(false);
   const preferenceKey = `pocket.navigation.${me?.restaurantId}.${me?.userId}`;
@@ -96,7 +96,7 @@ export function Layout() {
   return (
     <div className={`min-h-screen lg:grid ${mode === 'rail' ? 'lg:grid-cols-[4.75rem_minmax(0,1fr)]' : mode === 'focus' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[15rem_minmax(0,1fr)]'}`}>
       <a href="#workspace" className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-white focus:p-3">Skip to workspace</a>
-      <aside className={`bg-stone-900 text-stone-50 lg:sticky lg:top-0 lg:h-screen lg:flex-col lg:overflow-auto ${mode === 'focus' ? 'lg:hidden' : 'lg:flex'}`}
+      <aside className={`bg-studio-heritage text-studio-pearl lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:overflow-auto ${mode === 'focus' ? 'lg:hidden' : 'lg:flex'}`}
         onKeyDown={(event) => { if (event.key === 'Escape') closeMenu(); }}>
         <div className={`flex items-center justify-between px-5 py-4 lg:py-6 ${mode === 'rail' ? 'lg:justify-center lg:px-2' : ''}`}>
           <Link to="/" aria-label="The Pocket Marketing Studio, At a Glance" title="At a Glance" onClick={closeMenu} className="rounded">
@@ -108,28 +108,26 @@ export function Layout() {
             {open ? 'Close menu' : 'Menu'}
           </button>
         </div>
-        <div id="studio-navigation" className={`${open ? 'flex' : 'hidden'} flex-1 flex-col justify-between px-4 pb-5 lg:flex ${mode === 'rail' ? 'lg:px-2' : ''}`}>
-          <nav aria-label="Studio" className="space-y-6">
+        <div id="studio-navigation" className={`${open ? 'flex' : 'hidden'} flex-1 flex-col px-4 pb-4 lg:flex ${mode === 'rail' ? 'lg:px-2' : ''}`}>
+          <nav aria-label="Studio" className="flex flex-1 flex-col gap-3">
             {groups.map(({ title, items }) => {
               const allowed = items.filter((item) => !item.needs || me.capabilities.includes(item.needs));
               if (!allowed.length) return null;
               return (
-                <section key={title} aria-label={title}>
-                  <p className={`mb-1 px-3 text-xs font-medium text-stone-300 ${mode === 'rail' ? 'lg:sr-only' : ''}`}>{title}</p>
-                  <ul className="space-y-0.5">
+                <section key={title} aria-label={title} className={`studio-nav-group pt-2 ${title === 'Management' ? 'mt-auto' : ''}`}>
+                  <p className={`mb-1 px-3 text-[0.63rem] font-bold uppercase tracking-[0.15em] text-studio-ivory ${mode === 'rail' ? 'lg:sr-only' : ''}`}>{title}</p>
+                  <ul>
                     {allowed.map(({ to, label, icon }) => {
-                      const [path, query] = to.split('?');
-                      const active = query ? pathname === path && search === `?${query}`
-                        : (pathname === path && !(path === '/posts' && search === '?filter=review'))
+                      const [target, anchor] = to.split('#');
+                      const [path, query] = target!.split('?');
+                      const active = anchor ? pathname === path && hash === `#${anchor}` : query ? pathname === path && search === `?${query}`
+                        : (pathname === path && !(path === '/posts' && search === '?filter=review') && !(path === '/visual' && hash === '#visual-standards'))
                           || (path !== '/' && pathname.startsWith(`${path}/`));
                       return (
                         <li key={to}>
-                          <Link to={to} title={label} aria-label={to === '/reminders' && unread ? `${label}, ${unread} unread` : label} aria-current={active ? 'page' : false} onClick={closeMenu}
-                            className={`relative flex items-center gap-2 rounded-md px-3 py-2 text-sm ${mode === 'rail' ? 'lg:justify-center' : ''} ${active ? 'bg-studio-ivory font-semibold text-studio-ink' : 'hover:bg-stone-700/65'}`}>
+                          <Link to={to} title={label} aria-label={label} aria-current={active ? 'page' : false} onClick={closeMenu}
+                            className={`relative flex min-h-10 items-center gap-2 rounded-md px-3 py-1 text-[0.82rem] ${mode === 'rail' ? 'lg:justify-center' : ''} ${active ? 'bg-studio-midnight font-bold text-white ring-1 ring-studio-ivory/55' : 'hover:bg-studio-french'}`}>
                             <StudioIcon name={icon} /><span className={mode === 'rail' ? 'lg:sr-only' : ''}>{label}</span>
-                            {to === '/reminders' && unread > 0 && (
-                              <span className={`ml-auto rounded-full bg-stone-300 px-2 text-xs text-stone-900 ${mode === 'rail' ? 'lg:absolute lg:right-0 lg:top-0 lg:px-1' : ''}`} aria-label={`${unread} unread`}>{unread}</span>
-                            )}
                           </Link>
                         </li>
                       );
@@ -139,21 +137,19 @@ export function Layout() {
               );
             })}
           </nav>
-          <div className="mt-6 border-t border-stone-400/50 px-3 pt-4 text-sm">
+          <div className="mt-3 border-t border-studio-ivory/40 px-2 pt-3 text-sm">
+            <Link to="/reminders" onClick={closeMenu} title="Reminders" aria-label={unread ? `Reminders, ${unread} unread` : 'Reminders'} className="flex min-h-10 items-center gap-2 rounded hover:bg-studio-french"><StudioIcon name="bell" /><span className={mode === 'rail' ? 'lg:sr-only' : ''}>Reminders</span>{unread > 0 && <span className="font-mono text-xs">{unread}</span>}</Link>
+            <Link to="/settings" onClick={closeMenu} title="Settings" aria-label="Settings" className="mb-2 flex min-h-10 items-center gap-2 rounded hover:bg-studio-french"><StudioIcon name="person" /><span className={mode === 'rail' ? 'lg:sr-only' : ''}>Settings</span></Link>
             <p className={mode === 'rail' ? 'font-medium lg:sr-only' : 'font-medium'}>{me.name}</p>
             <p className={`capitalize text-stone-300 ${mode === 'rail' ? 'lg:sr-only' : ''}`}>{me.role}</p>
-            {mode !== 'rail' && <details className="mt-3 text-xs">
-              <summary className="cursor-pointer underline underline-offset-4">Install the studio</summary>
-              <p className="mt-2">On iPhone, open in Safari, tap Share, then Add to Home Screen.</p>
-              <p className="mt-2">On compatible Android or desktop browsers, look for Install or Add to Home screen in the browser menu.</p>
-            </details>}
+            {mode !== 'rail' && <InstallGuidance />}
             <button onClick={() => void signOut()} aria-label="Sign out" title="Sign out" className="mt-3 flex items-center gap-2 underline underline-offset-4"><StudioIcon name="exit" /><span className={mode === 'rail' ? 'lg:sr-only' : ''}>Sign out</span></button>
           </div>
         </div>
-        {mode === 'expanded' && <button ref={collapseButton} type="button"
+        {mode === 'expanded' && <div className="mx-4 mb-4 hidden justify-end gap-2 lg:flex"><button type="button" aria-label="Compact navigation" title="Compact navigation" className="rounded p-1 text-studio-ivory hover:bg-studio-midnight" onClick={() => changeMode('rail')}><StudioIcon name="rail" /></button><button ref={collapseButton} type="button"
           aria-label="Collapse navigation" title="Collapse navigation"
           className="mx-4 mb-4 hidden self-end rounded p-1 text-studio-ivory hover:bg-stone-700 lg:block"
-          onClick={() => changeMode('focus')}><StudioIcon name="left" /></button>}
+          onClick={() => changeMode('focus')}><StudioIcon name="left" /></button></div>}
       </aside>
       <main id="workspace" tabIndex={-1} className={`mx-auto w-full max-w-7xl min-w-0 px-4 py-7 sm:px-8 relative lg:py-10`}>
         {mode !== 'expanded' && <button ref={restoreButton} type="button" aria-label="Expand navigation" title="Expand navigation"

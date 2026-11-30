@@ -86,8 +86,17 @@ export function Calendar() {
   const { me, apiFetch } = useAuth();
   const [params, setParams] = useSearchParams();
   const [today, setToday] = useState(todayPacific);
+  const linkedDay = params.get('day');
   const [selected, setSelected] = useState(todayPacific);
   const [month, setMonth] = useState(() => asDay(monthAt(todayPacific())));
+  useEffect(() => {
+    if (!linkedDay || !/^\d{4}-\d{2}-\d{2}$/.test(linkedDay)) return;
+    const date = new Date(linkedDay + 'T00:00:00Z');
+    if (Number.isFinite(date.getTime()) && asDay(date) === linkedDay) {
+      setSelected(linkedDay);
+      setMonth(asDay(monthAt(linkedDay)));
+    }
+  }, [linkedDay]);
   const [revision, setRevision] = useState(0);
   const [hidden, setHidden] = useState<Category[]>([]);
   const [form, setForm] = useState<PlanningInput['kind']>();
@@ -151,7 +160,7 @@ export function Calendar() {
   function close() { setParams({}); setForm(undefined); setEditing(false); }
 
   return <div className="space-y-5">
-    <header className="flex flex-wrap items-end justify-between gap-3">
+    <header data-tour="calendar" className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="text-4xl font-semibold">Calendar</h1><p className="text-sm text-studio-muted">Marketing plans in Pacific time.</p></div>
       {canCreateEvent && <button className={buttonClass} onClick={() => openForm('event')}>+ Add event</button>}
     </header>

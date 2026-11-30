@@ -18,6 +18,7 @@ import { Home } from './pages/Home';
 import { SetPassword } from './pages/SetPassword';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
+import { Settings } from './pages/Settings';
 import { AuthShell, secondaryButtonClass } from './ui';
 
 const Assistant = lazy(() => import('./pages/Assistant').then((module) => ({ default: module.Assistant })));
@@ -79,6 +80,7 @@ export default function App() {
             <Route path="interviews" element={<Interviews />} />
             <Route path="interviews/:sessionId" element={<Interview />} />
             <Route path="staff" element={<Staff />} />
+            <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

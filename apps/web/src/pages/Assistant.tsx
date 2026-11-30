@@ -250,7 +250,7 @@ export function Assistant() {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="space-y-4">
         <div>
-          <h1 className="text-2xl font-semibold">{mode === 'brand_consistency' ? 'Brand consistency review' : mode === 'strategy' ? 'Marketing strategy' : 'AI Advisor'}</h1>
+          <h1 data-tour="advisor" className="text-4xl">{mode === 'brand_consistency' ? 'Brand consistency review' : mode === 'strategy' ? 'Marketing strategy' : 'P.I.P.A. · AI Advisor'}</h1>
           <p className="text-sm text-stone-600">
             Answers use The Pocket's approved brand rules, facts and strategy. Always check anything marked "Please confirm" before acting.
           </p>

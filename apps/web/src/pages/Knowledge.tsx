@@ -109,7 +109,7 @@ export function Knowledge() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Brand Studio</h1>
+          <h1 data-tour="knowledge" className="text-2xl font-semibold">Brand Studio</h1>
           <p className="text-sm text-stone-600">
             Only approved, current items are used by the assistant. Proposals wait here until an administrator approves the exact wording.
           </p>

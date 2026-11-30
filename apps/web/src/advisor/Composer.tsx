@@ -192,8 +192,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     textarea.current?.focus();
   };
 
-  const tool = 'grid size-9 place-items-center rounded-full text-studio-muted hover:bg-studio-linen disabled:opacity-50';
-  return <form className={`relative rounded-[20px] border border-studio-ivory bg-studio-pearl p-3 sm:p-4 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
+  const tool = 'grid size-11 place-items-center rounded-full border border-studio-linen text-studio-olive hover:bg-studio-linen disabled:opacity-50';
+  return <form data-tour="composer" className={`relative ${home ? 'editorial-frame' : 'rounded-xl border border-studio-ivory bg-studio-pearl'} p-4 sm:p-5 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
     onDragEnter={(event) => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -243,9 +243,9 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       <label className="flex items-start gap-2"><input type="checkbox" checked={documentConsent} onChange={(event) => setDocumentConsent(event.target.checked)} /> I may use these files and they contain no private guest or employee information.</label>
     </div>}
     <div className="relative">
-      {home && !value && <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 text-studio-muted">What are we <em>cookin’</em> up today?</span>}
+      {home && !value && <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 text-base text-studio-muted sm:text-lg">What are we <em className="font-serif text-[1.4em] leading-none">cookin'</em> up today?</span>}
       <textarea ref={textarea} aria-label="Ask AI Advisor" placeholder={home ? undefined : 'Ask a marketing question…'}
-        rows={3} aria-describedby={showCounter || showMessageIssue ? 'advisor-message-limit' : undefined}
+        rows={home ? 3 : 2} aria-describedby={showCounter || showMessageIssue ? 'advisor-message-limit' : undefined}
         aria-invalid={showMessageIssue} value={value} onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -273,9 +273,9 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
           onClick={(event) => { launchButton.current = event.currentTarget; if (picker === 'photos') setPicker(undefined); else void choosePhotos(); }}><StudioIcon name="photo" /></button>
       </>}
       {children}
-      <span className="ml-auto text-sm font-semibold text-studio-muted">AI Advisor</span>
+      <span className="ml-auto text-xs font-bold tracking-[0.14em] text-studio-olive">P.I.P.A.</span>
       <button type="submit" aria-label="Send to AI Advisor" disabled={blocked}
-        className="grid size-10 place-items-center rounded-full bg-studio-slate text-studio-pearl hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-50"><StudioIcon name="send" /></button>
+        className="grid size-11 place-items-center rounded-full bg-studio-olive text-studio-pearl hover:bg-studio-black-olive disabled:cursor-not-allowed disabled:opacity-50"><StudioIcon name="send" /></button>
     </div>
     {picker && <div className="mt-2 space-y-2 rounded-xl border border-studio-ivory p-3 text-sm">
       {picker === 'actions' && <button type="button" className={secondaryButtonClass} disabled={loading}

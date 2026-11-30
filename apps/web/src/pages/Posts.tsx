@@ -133,7 +133,7 @@ export function Posts() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Posts</h1>
+          <h1 data-tour="content" className="text-4xl">Posts</h1>
           <p className="text-sm text-stone-600">Every post, from draft to approval to posted. Approval covers one exact version: editing an approved post sends it back for approval.</p>
         </div>
         {canDraft && (

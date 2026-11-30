@@ -1,7 +1,13 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-studio-slate: #4e5156;
+  --color-studio-heritage: #405b70;
+  --color-studio-french: #4d6278;
+  --color-studio-midnight: #354b60;
+  --color-studio-olive: #515c3c;
+  --color-studio-black-olive: #2d3625;
+  --color-studio-slate: var(--color-studio-heritage);
+  --color-studio-canvas: #262627;
   --color-studio-taupe: #826e55;
   --color-studio-ivory: #d6c7aa;
   --color-studio-cream: #f7f1e1;
@@ -17,39 +23,62 @@
   --color-stone-400: var(--color-studio-taupe);
   --color-stone-500: var(--color-studio-muted);
   --color-stone-600: var(--color-studio-muted);
-  --color-stone-700: #3e4146;
+  --color-stone-700: var(--color-studio-french);
   --color-stone-800: var(--color-studio-ink);
   --color-stone-900: var(--color-studio-slate);
-  --font-sans: Raleway, system-ui, sans-serif;
-  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: Manrope, system-ui, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-mono: 'DM Mono', ui-monospace, monospace;
 }
 
 @font-face {
-  font-family: Raleway;
-  src: url('/fonts/Raleway.ttf') format('truetype');
-  font-weight: 100 900;
+  font-family: Manrope;
+  src: url('/fonts/Manrope.woff2') format('woff2');
+  font-weight: 200 800;
   font-display: swap;
 }
-
 @font-face {
-  font-family: 'Cormorant Garamond';
-  src: url('/fonts/CormorantGaramond.ttf') format('truetype');
-  font-weight: 300 700;
+  font-family: 'Instrument Serif';
+  src: url('/fonts/InstrumentSerif-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('/fonts/InstrumentSerif-Italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Mono';
+  src: url('/fonts/DMMono-Regular.woff2') format('woff2');
+  font-weight: 400;
   font-display: swap;
 }
 
 @layer base {
   body { @apply bg-studio-cream text-studio-ink antialiased; }
-  h1 { @apply font-serif tracking-tight; }
+  h1 { @apply font-serif font-normal tracking-tight; }
+  time, output, .studio-number { @apply font-mono tabular-nums; }
   input, textarea, select { @apply text-studio-ink; }
   ::placeholder { opacity: 1; color: var(--color-studio-muted); }
   :focus-visible {
-    outline: 2px solid var(--color-studio-ink);
+    outline: 2px solid var(--color-studio-heritage);
     outline-offset: 3px;
     box-shadow: 0 0 0 3px var(--color-studio-pearl);
   }
 }
 
+@layer components {
+  .editorial-frame {
+    border: 1px solid var(--color-studio-ivory);
+    border-radius: 1.5rem .35rem 1.5rem .35rem;
+    background: var(--color-studio-pearl);
+    box-shadow: inset 0 0 0 3px var(--color-studio-pearl), inset 0 0 0 4px rgb(130 110 85 / 15%), 0 9px 26px rgb(39 31 19 / 5%);
+  }
+  .studio-nav-group + .studio-nav-group { border-top: 1px solid rgb(214 199 170 / 26%); }
+}
 @keyframes studio-stir {
   0%, 100% { transform: rotate(-17deg) translateX(-2px); }
   50% { transform: rotate(17deg) translateX(2px); }

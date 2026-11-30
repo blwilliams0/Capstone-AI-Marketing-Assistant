@@ -45,7 +45,7 @@ export function AiCosts() {
     finally { setBusy(false); }
   }
 
-  return <section className="space-y-3 rounded-lg border border-studio-linen bg-studio-pearl p-4">
+  return <section id="ai-costs" data-tour="costs" className="space-y-3 rounded-lg border border-studio-linen bg-studio-pearl p-4">
     <h2 className="text-2xl font-semibold">AI operating costs</h2>
     <p className="text-sm text-studio-muted">Current Pacific calendar month. Provider invoices determine actual charges.</p>
     {error && <Alert kind="error">{error}</Alert>}

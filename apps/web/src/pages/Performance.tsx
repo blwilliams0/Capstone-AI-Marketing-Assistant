@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { AUDIENCES, CHANNELS, KPI_COVERAGE, KPI_OWNERS, KPI_SOURCES, METRICS, reportingWindow, type KpiRecord, type ReportingWindow } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
@@ -28,6 +28,10 @@ function windowFor(preset: string): ReportingWindow {
 
 export function Performance() {
   const { apiFetch, me } = useAuth();
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === '#ai-costs') document.getElementById('ai-costs')?.scrollIntoView({ block: 'start' });
+  }, [hash]);
   const canEnter = me?.capabilities.includes('data.import') ?? false;
   const management = me?.capabilities.includes('analytics.view_sensitive') ?? false;
   const canExport = me?.capabilities.includes('data.export') ?? false;
@@ -134,7 +138,7 @@ export function Performance() {
   };
 
   return <div className="space-y-6">
-    <header><h1 className="text-4xl font-semibold">Performance Insights</h1>
+    <header><h1 data-tour="performance" className="text-4xl font-semibold">Performance Insights</h1>
       <p className="text-sm text-studio-muted">Marketing activity, approval workflow, and verified business measurements.</p></header>
     <div className="flex flex-wrap items-end gap-3">
       <label>Reporting period<select className={inputClass} value={preset} onChange={(e) => {
