@@ -37,6 +37,30 @@ describe('invitations', () => {
     ).toHaveLength(1);
   });
 
+  it('lets an authorized administrator invite a separate administrator who activates their own membership', async () => {
+    const contributor = await h.addUser('contributor');
+    const details = { email: 'separate.admin@example.test', name: 'Separate administrator', role: 'admin' };
+    const invitesBefore = h.invites.length;
+    await as(contributor.token).post('/api/admin/invitations').send(details).expect(403);
+    expect(h.invites).toHaveLength(invitesBefore);
+
+    const invitation = await as(admin.token).post('/api/admin/invitations').send(details).expect(201);
+    expect(invitation.body).toMatchObject({ role: 'admin', status: 'invited' });
+    const invited = h.invites.at(-1)!;
+    expect(invited).toMatchObject({ email: details.email, name: details.name });
+    expect(invited.userId).not.toBe(admin.userId);
+
+    const identity = as(await h.sign(invited.userId));
+    const me = await identity.get('/api/me').expect(200);
+    expect(me.body).toMatchObject({ userId: invited.userId, restaurantId: h.restaurantId, role: 'admin' });
+    expect(me.body.capabilities).toEqual(expect.arrayContaining(['users.invite', 'users.manage', 'brand.approve']));
+    const roster = await identity.get('/api/admin/members').expect(200);
+    expect(roster.body.members).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: invitation.body.membershipId, role: 'admin', status: 'active' }),
+      expect.objectContaining({ id: admin.membershipId, role: 'admin', status: 'active' }),
+    ]));
+  });
+
   it('rejects invalid input with plain-English problems', async () => {
     const res = await as(admin.token).post('/api/admin/invitations').send({ email: 'nope', name: '', role: 'owner' });
     expect(res.status).toBe(400);

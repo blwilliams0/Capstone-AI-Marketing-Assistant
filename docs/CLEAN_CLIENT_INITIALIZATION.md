@@ -27,13 +27,15 @@ Use a new, authorized client database and private media storage. Never clone the
 
 ## Individual administrator invitation
 
-1. Blake signs in with his existing application administrator account and opens **Staff Management**.
-2. In **Invite someone**, Blake enters your individual email and name, selects **Administrator**, and sends the invitation.
-3. Open the invitation addressed to you, follow the permitted application redirect, and set your own password.
-4. Sign in with your own email and password. Confirm your role displays as Administrator and that Staff Management opens. The server activates the invitation and authorizes the restaurant membership tied to your verified identity. Blake retains his separate account.
+1. An authorized application administrator signs in to the intended staging or client workspace with their own account and opens **Staff Management**.
+2. In **Invite someone**, they enter the approved person's individual email and name, select **Admin**, and click **Send invitation**.
+3. The recipient opens the invitation addressed to them, checks the application address, and enters and confirms their own password of at least 12 characters in **Choose your password**.
+4. The recipient signs in with their own email and password. In **Staff Management → People with access**, check their row shows **Admin** and **Active**, and verify **Invite someone** is available. The server authorizes capabilities from the restaurant membership tied to their verified identity. The original administrator retains a separate account.
 5. For an expired invitation, use password recovery with the same email and approved app URL, or ask the staging Auth operator to recover delivery. For a removed employee, an application administrator uses **Restore access** and selects the authorized role. The person can sign in with their original account or use recovery. Restoring access does not create a new identity or send a new email. Validate actual recovery and invitation delivery in staging.
 
 Project dashboard membership does not grant restaurant administrator rights. Preserve one active administrator. Review authorization before adding client staff or changing account roles.
+
+For the official workspace, The Pocket management controls infrastructure, billing, and the administrator roster. Begin with a management-approved owner administrator. Management authorizes separately invited accounts for Deagan, the internal trainer and primary support contact, and any other approved administrators. Invite other employees with the least-privileged appropriate role. Review standing access before handoff and verify at least one management-controlled administrator account can sign in.
 
 ## Operations and retention
 

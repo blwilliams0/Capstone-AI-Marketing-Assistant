@@ -1,5 +1,9 @@
 # Development Status
 
+## Controlled release candidate
+
+The candidate combines the current main baseline, Studio checkpoint `63b030e` and Blake's Advisor quote-formatting contribution. Studio is authoritative for prompts, provider contracts, spending, permissions, design and workflows. The quote enhancement uses the existing safe renderer. The existing migrations and lockfile carry forward, and the Render proposal remains a separate hosting decision. [Inventory, conflict register and acceptance setup](RELEASE_CANDIDATE.md)
+
 ## Demonstration and targeted reliability
 
 The isolated evaluation ceiling is 100 cumulative calls with the existing $10 spending ceiling and request-specific reservations. Advisor allows more output for structured photo review, mixed photo and document answers, and Strategy. Attachments stage directly in both composers. Newly completed AI responses reveal in place, and Creative Photo Review and Evaluate Feed pair the request with its result. Manual posts can include an exact private photo on the first saved version. Submitted drafts require explicit withdrawal before archival. Migration 040 adds private account-level tour progress for production sign-in. [Implementation, verification and remaining acceptance](ACCEPTANCE_REMEDIATION.md#targeted-reliability-and-demonstration)
