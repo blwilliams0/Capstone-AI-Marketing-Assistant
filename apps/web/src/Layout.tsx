@@ -98,7 +98,7 @@ export function Layout() {
   return (
     <div className={`min-h-screen lg:grid ${mode === 'rail' ? 'lg:grid-cols-[4.75rem_minmax(0,1fr)]' : mode === 'focus' ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[15rem_minmax(0,1fr)]'}`}>
       <a href="#workspace" className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-white focus:p-3">Skip to workspace</a>
-      <aside className={`bg-studio-heritage text-studio-pearl lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:overflow-auto ${mode === 'focus' ? 'lg:hidden' : 'lg:flex'}`}
+      <aside className={`bg-linear-to-b from-studio-midnight via-studio-heritage to-studio-midnight text-studio-pearl lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:overflow-auto ${mode === 'focus' ? 'lg:hidden' : 'lg:flex'}`}
         onKeyDown={(event) => { if (event.key === 'Escape') closeMenu(); }}>
         <div className={`flex items-center justify-between px-5 py-4 lg:py-6 ${mode === 'rail' ? 'lg:justify-center lg:px-2' : ''}`}>
           <Link to="/" aria-label="The Pocket Marketing Studio, At a Glance" title="At a Glance" onClick={closeMenu} className="rounded">
@@ -128,7 +128,7 @@ export function Layout() {
                       return (
                         <li key={to}>
                           <Link to={to} title={label} aria-label={label} aria-current={active ? 'page' : false} onClick={closeMenu}
-                            className={`relative flex min-h-10 items-center gap-2 rounded-md px-3 py-1 text-[0.82rem] ${mode === 'rail' ? 'lg:justify-center' : ''} ${active ? 'bg-studio-midnight font-bold text-white ring-1 ring-studio-ivory/55' : 'hover:bg-studio-french'}`}>
+                            className={`relative flex min-h-10 items-center gap-2 rounded-md px-3 py-1 text-[0.82rem] ${mode === 'rail' ? 'lg:justify-center' : ''} ${active ? 'bg-studio-black-olive font-bold text-white ring-1 ring-studio-ivory/65' : 'hover:bg-studio-french'}`}>
                             <StudioIcon name={icon} /><span className={mode === 'rail' ? 'lg:sr-only' : ''}>{label}</span>
                           </Link>
                         </li>

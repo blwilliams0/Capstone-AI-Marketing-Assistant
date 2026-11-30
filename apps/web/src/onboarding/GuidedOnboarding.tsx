@@ -41,16 +41,16 @@ function Welcome({ skip, begin }: { skip: () => void; begin: () => void }) {
   }, [shown]);
   useEffect(() => {
     if (!leaving) return;
-    const timer = window.setTimeout(begin, 460);
+    const timer = window.setTimeout(begin, 820);
     return () => window.clearTimeout(timer);
   }, [leaving, begin]);
   return <Modal title="pipa-welcome-heading" cancel={skip}>
-    <div className="relative mx-auto grid min-h-37 w-full max-w-xs place-items-center"><PipaAura form={leaving ? 'leaving' : 'human'} /></div>
-    <div className="min-h-[9.3rem] text-center">
-      <h2 id="pipa-welcome-heading" className="font-serif text-4xl leading-tight sm:text-5xl">
+    <div className="text-center">
+      <h2 id="pipa-welcome-heading" className="min-h-[4.4rem] font-serif text-3xl leading-tight sm:text-5xl">
         <span className="sr-only">{opening}</span><span aria-hidden="true">{opening.slice(0, shown)}</span>
       </h2>
-      <p className="mt-2 font-serif text-3xl text-studio-midnight"><span className="sr-only">{introduction}</span><span aria-hidden="true">{introduction.slice(0, Math.max(0, shown - opening.length))}</span></p>
+      <div className="mx-auto grid w-full max-w-[min(27rem,53dvh)] place-items-center"><PipaAura form={leaving ? 'leaving' : 'human'} /></div>
+      <p className="min-h-9 font-serif text-3xl text-studio-midnight"><span className="sr-only">{introduction}</span><span aria-hidden="true">{introduction.slice(0, Math.max(0, shown - opening.length))}</span></p>
       <p className="mt-1 text-xs font-semibold text-studio-muted"><span className="sr-only">{description}</span><span aria-hidden="true">{description.slice(0, Math.max(0, shown - opening.length - introduction.length))}</span></p>
     </div>
     <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
