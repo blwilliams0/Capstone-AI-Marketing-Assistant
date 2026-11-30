@@ -1,4 +1,6 @@
-import { claimNextJob, completeJob, enqueueJob, failJob, runReminderScan, type Db, type Job } from '@the-pocket/db';
+import { claimNextJob, completeJob, deliverPlanningInApp, enqueueJob, failJob, runReminderScan, type Db, type Job } from '@the-pocket/db';
+
+import { queueReminderEmail, sendReminderEmail, type EmailDelivery } from './reminder-email.js';
 
 export type JobHandler = (job: Job) => Promise<void>;
 
@@ -10,12 +12,18 @@ export const defaultHandlers: Record<string, JobHandler> = {
   'system.noop': async () => {},
 };
 
-/** All handlers the worker runs. Reminders only create in-app notifications; they never post. */
-export function buildHandlers(db: Db): Record<string, JobHandler> {
+/** Reminder jobs deliver notifications and never publish content. */
+export function buildHandlers(db: Db, email?: EmailDelivery): Record<string, JobHandler> {
   return {
     ...defaultHandlers,
+    'reminders.email': async (job) => {
+      if (!email) throw new Error('Reminder email delivery is disabled.');
+      await sendReminderEmail(db, job, email);
+    },
     'reminders.scan': async (job) => {
       await runReminderScan(db, job.restaurant_id);
+      await deliverPlanningInApp(db, job.restaurant_id);
+      if (email) await queueReminderEmail(db, job.restaurant_id);
     },
   };
 }

@@ -14,3 +14,8 @@ createRoot(document.getElementById('root')!).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+// Installation works on secure origins, including the isolated localhost preview.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  void navigator.serviceWorker.register('/service-worker.js', { updateViaCache: 'none' }).catch(() => {});
+}

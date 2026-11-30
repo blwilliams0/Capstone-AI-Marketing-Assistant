@@ -1,3 +1,6 @@
+import { cleanupInstagram } from './instagram/connection.js';
+import { loadInstagramSettings } from './instagram/settings.js';
+import { cleanupAdvisorDocuments } from './documents/routes.js';
 import { createPgDb, type Db } from '@the-pocket/db';
 import { createApp } from './app.js';
 import { createSupabaseAuthAdmin } from './auth/auth-admin.js';
@@ -6,6 +9,7 @@ import { createSupabaseVerifier } from './auth/tokens.js';
 import { loadConfig } from './config.js';
 import { createClaudeAiProvider, createClaudeClient } from './ai/claude.js';
 import { createMockAiProvider } from './ai/provider.js';
+import { createLocalMediaStore } from './media/local.js';
 import { createSupabaseMediaStore, ensureMediaBucket } from './media/store.js';
 
 const config = loadConfig(); // throws (and the process exits) on unsafe or incomplete configuration
@@ -40,13 +44,14 @@ const authAdmin =
 
 const ai =
   config.aiMode === 'claude'
-    ? createClaudeAiProvider(createClaudeClient(config.anthropicApiKey!))
+    ? createClaudeAiProvider(createClaudeClient(config.anthropicApiKey!, config.evaluationMaxCalls !== undefined), config.evaluationMaxCalls !== undefined)
     : config.aiMode === 'mock'
       ? createMockAiProvider()
       : null;
 
+const practiceMediaDirectory = config.authMode === 'mock' ? process.env.POCKET_PREVIEW_MEDIA_DIR : undefined;
 const media =
-  config.supabaseUrl && config.supabaseSecretKey
+  practiceMediaDirectory ? createLocalMediaStore(practiceMediaDirectory) : config.supabaseUrl && config.supabaseSecretKey
     ? createSupabaseMediaStore({ supabaseUrl: config.supabaseUrl, secretKey: config.supabaseSecretKey })
     : undefined;
 
@@ -57,9 +62,10 @@ if (config.supabaseUrl && config.supabaseSecretKey) {
     .catch((err: unknown) => console.error(JSON.stringify({ level: 'error', msg: 'photo storage check failed', error: err instanceof Error ? err.message : String(err) })));
 }
 
-const { app } = createApp({ db, authenticator, authAdmin, webOrigin: config.webOrigin, ai, aiBudgetUsd: config.aiMonthlyBudgetUsd, media });
+const { app } = createApp({ db, authenticator, authAdmin, webOrigin: config.webOrigin, ai, aiBudgetUsd: config.aiMonthlyBudgetUsd, instagram: loadInstagramSettings(config.webOrigin, config.authMode, config.databaseUrl), practiceInstagram: config.authMode === 'mock', livePhotoAdvice: config.livePhotoAdvice, liveFeedReview: config.liveFeedReview, liveReferenceImages: config.liveReferenceImages, evaluationMaxCalls: config.evaluationMaxCalls, media });
 
-const server = app.listen(config.port, () => {
+const hostname = config.authMode === 'mock' ? '127.0.0.1' : '0.0.0.0';
+const server = app.listen(config.port, hostname, () => {
   console.log(
     JSON.stringify({ level: 'info', msg: 'api started', port: config.port, authMode: config.authMode, aiMode: config.aiMode }),
   );
@@ -68,8 +74,18 @@ const server = app.listen(config.port, () => {
   }
 });
 
+const instagramCleanup = () => void cleanupInstagram(db).catch(() => console.error('Instagram retention cleanup failed.'));
+if (config.databaseUrl) instagramCleanup();
+const instagramTimer = config.databaseUrl ? setInterval(instagramCleanup, 15 * 60 * 1000).unref() : undefined;
+const documentCleanup = setInterval(() => {
+  void cleanupAdvisorDocuments(db).catch(() => console.error('Document cleanup failed.'));
+}, 15 * 60 * 1000);
+documentCleanup.unref();
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    clearInterval(documentCleanup);
+    clearInterval(instagramTimer);
     server.close(() => {
       void db.close().finally(() => process.exit(0));
     });

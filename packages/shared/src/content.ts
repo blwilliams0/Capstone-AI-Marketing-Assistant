@@ -5,6 +5,8 @@ const optionalText = (max: number) => z.string().trim().max(max).optional();
 
 export const createPostSchema = z.object({
   title: optionalText(200),
+  photoAssetId: z.uuid().optional(),
+  creationId: z.uuid().optional(),
   channel: z.enum(CHANNELS),
   audience: z.enum(AUDIENCES),
   angle: optionalText(300),
@@ -132,6 +134,7 @@ export interface PostRecordView {
   postUrl: string | null;
   note: string | null;
   digest: string;
+  contentVersionId?: string;
 }
 
 export interface ActivityEntry {

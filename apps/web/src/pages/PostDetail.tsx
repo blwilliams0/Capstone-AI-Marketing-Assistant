@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { APPROVAL_EVENT_LABELS, AUDIENCE_LABELS, CHANNEL_LABELS, type PostDetail as Detail, type PostVersionView } from '@the-pocket/shared';
+import { Link, useLocation, useParams } from 'react-router';
+import { APPROVAL_EVENT_LABELS, AUDIENCE_LABELS, CHANNEL_LABELS, PACIFIC, pacificClock, pacificDay, pacificInstant, type PostDetail as Detail, type PostVersionView } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 import { PostPhoto } from './PostPhoto';
@@ -9,11 +9,10 @@ import { StatusChip } from './Posts';
 const fmt = (iso: string) => new Date(iso).toLocaleString();
 export const shortPrint = (digest: string) => digest.slice(0, 12);
 
-/** ISO time to the value a datetime-local input expects, in the browser's time zone. */
+/** Convert an instant to the restaurant-local datetime input. */
 export function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  const date = new Date(iso);
+  return `${pacificDay(date)}T${pacificClock(date)}`;
 }
 
 export function VersionBody({ v }: { v: PostVersionView }) {
@@ -22,7 +21,7 @@ export function VersionBody({ v }: { v: PostVersionView }) {
       <p className="text-xs text-stone-500">
         {CHANNEL_LABELS[v.channel]} · {AUDIENCE_LABELS[v.audience]}
         {v.angle && <> · {v.angle}</>}
-        {v.scheduledFor && <> · scheduled for {new Date(v.scheduledFor).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</>}
+        {v.scheduledFor && <> · scheduled for {new Date(v.scheduledFor).toLocaleString(undefined, { timeZone: PACIFIC, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</>}
       </p>
       <p className="whitespace-pre-wrap rounded bg-stone-50 p-3 text-sm">{v.caption}</p>
       {v.photoPlan && (
@@ -56,6 +55,8 @@ export function VersionBody({ v }: { v: PostVersionView }) {
 
 export function PostDetail() {
   const { itemId } = useParams();
+  const location = useLocation();
+  const preferredPhotoId: unknown = location.state?.photoAssetId;
   const { me, apiFetch } = useAuth();
   const [post, setPost] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +86,9 @@ export function PostDetail() {
   const latest = post.versions[0]!;
   const open = post.openApproval;
   const locked = post.status === 'posted' || post.status === 'archived';
+  const withdrawAndArchive = open?.status === 'pending';
+  const canArchive = can('content.draft') && (post.createdBy.id === me.userId || can('post.approve')) &&
+    post.status !== 'approved' && (!withdrawAndArchive || open.requestedBy.id === me.userId || me.role === 'admin');
   // Same rule as the server: you count as "self" if you submitted it, started it, or wrote any version.
   const isSelf = !!open && (open.requestedBy.id === me.userId || post.createdBy.id === me.userId || post.versions.some((v) => v.createdBy.id === me.userId));
 
@@ -140,7 +144,7 @@ export function PostDetail() {
               <textarea className={`${inputClass} min-h-20`} value={photoPlan} onChange={(e) => setPhotoPlan(e.target.value)} maxLength={4000} />
             </label>
             <label className="block text-sm font-medium">
-              When should it go out? (optional; your local time)
+              When should it go out? (optional, Pacific time)
               <input type="datetime-local" className={inputClass} value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} />
             </label>
             {open &&<Alert kind="info">Saving creates a new version. The current {open.status === 'approved' ? 'approval' : 'approval request'} will no longer apply.</Alert>}
@@ -149,7 +153,10 @@ export function PostDetail() {
                 className={buttonClass}
                 disabled={busy || !caption.trim()}
                 onClick={async () => {
-                  const body = { caption, photoPlan, scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : null };
+                  const scheduled = scheduledFor ? pacificInstant(scheduledFor.slice(0, 10), scheduledFor.slice(11, 16)) : undefined;
+                  if (scheduledFor && !scheduled) { setError('Choose a valid Pacific date and time.'); return; }
+                  const existingSchedule = latest.scheduledFor && toLocalInput(latest.scheduledFor) === scheduledFor ? latest.scheduledFor : null;
+                  const body = { caption, photoPlan, scheduledFor: existingSchedule ?? scheduled?.toISOString() ?? null };
                   if (await act(`/api/posts/${post.id}/versions`, body, 'Saved as a new version.')) setEditing(false);
                 }}
               >
@@ -164,7 +171,8 @@ export function PostDetail() {
           <>
             <VersionBody v={latest} />
             <div className="mt-4">
-              <PostPhoto itemId={post.id} versionId={latest.id} sha256={latest.media?.sha256 ?? null} canEdit={!locked && can('content.draft')} approved={open?.status === 'approved'} onChanged={load} />
+              <PostPhoto itemId={post.id} versionId={latest.id} sha256={latest.media?.sha256 ?? null} canEdit={!locked && can('content.draft')}
+                approved={open?.status === 'approved'} onChanged={load} preferredPhotoId={typeof preferredPhotoId === 'string' ? preferredPhotoId : undefined} />
             </div>
             <p className="mt-3 text-xs text-stone-500">
               Written by {latest.createdBy.name} {latest.origin === 'ai_draft' ? '(from an assistant draft)' : ''} on {fmt(latest.createdAt)} · version fingerprint{' '}
@@ -190,15 +198,18 @@ export function PostDetail() {
                     Submit for approval
                   </button>
                 )}
-                {can('content.draft') && (
+                {canArchive && (
                   <button
                     className={secondaryButtonClass}
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm('Archive this post? It stays in the history but cannot be submitted or posted.')) void act(`/api/posts/${post.id}/archive`, {}, 'Archived.');
+                      const prompt = withdrawAndArchive
+                        ? 'Withdraw the approval request and archive this draft? The draft and its review history will be kept.'
+                        : 'Archive this draft? The draft and its history will be kept.';
+                      if (window.confirm(prompt)) void act(`/api/posts/${post.id}/archive`, { withdrawPending: withdrawAndArchive }, 'Archived.');
                     }}
                   >
-                    Archive
+                    {withdrawAndArchive ? 'Withdraw and archive draft' : 'Archive draft'}
                   </button>
                 )}
               </div>

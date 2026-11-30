@@ -12,6 +12,8 @@ import {
 } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { PipaResponse } from '../advisor/PipaResponse';
+import { ThinkingBowl } from '../advisor/Composer';
 
 type Api = ReturnType<typeof useAuth>['apiFetch'];
 
@@ -114,11 +116,8 @@ function QuestionCard({ q, detail, reload, api }: { q: InterviewQuestion; detail
       ))}
       {pending && (
         <div className="ml-4 border-l-2 border-amber-300 pl-3">
-          <p className="text-sm font-medium">
-            <span className="mr-2 text-xs text-stone-500">{pending.questionId}</span>
-            {pending.text}
-            <span className="ml-2 text-xs font-normal text-stone-500">({pending.source === 'ai' ? 'suggested by the assistant' : 'from the guide'})</span>
-          </p>
+          {pending.source === 'ai' ? <PipaResponse fresh><p className="text-sm font-medium">{pending.text}</p></PipaResponse>
+            : <p className="text-sm font-medium">{pending.text} <span className="text-xs font-normal text-stone-500">(from the guide)</span></p>}
           <AnswerBox
             sessionId={detail.id}
             questionId={pending.questionId}
@@ -138,6 +137,7 @@ function QuestionCard({ q, detail, reload, api }: { q: InterviewQuestion; detail
           {busy ? 'Thinking…' : 'Suggest a follow-up question'}
         </button>
       )}
+      {busy && detail.aiConsent && <ThinkingBowl label="P.I.P.A. is considering a follow-up question" />}
     </div>
   );
 }
@@ -388,11 +388,15 @@ export function Interview() {
   const [detail, setDetail] = useState<InterviewSessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [freshExtraction, setFreshExtraction] = useState<string>();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (reveal = false) => {
     const res = await apiFetch(`/api/interviews/${sessionId}`);
-    if (res.ok) setDetail((await res.json()) as InterviewSessionDetail);
-    else setError(await readError(res));
+    if (res.ok) {
+      const next = await res.json() as InterviewSessionDetail;
+      if (reveal) setFreshExtraction(next.extractions[0]?.id);
+      setDetail(next);
+    } else setError(await readError(res));
   }, [apiFetch, sessionId]);
 
   useEffect(() => {
@@ -408,7 +412,7 @@ export function Interview() {
     setError(null);
     const res = await apiFetch(path, { method: 'POST', body: {} });
     setBusy(null);
-    if (res.ok) await load();
+    if (res.ok) await load(name === 'extract');
     else setError(await readError(res));
   }
 
@@ -459,6 +463,7 @@ export function Interview() {
                 {busy === 'extract' ? 'Drafting… (up to a minute)' : latest ? 'Draft brand rules again' : 'Draft brand rules from these answers'}
               </button>
             )}
+            {busy === 'extract' && <ThinkingBowl label="P.I.P.A. is drafting proposed brand rules" />}
             {detail.status !== 'completed' && (
               <button
                 className={secondaryButtonClass}
@@ -481,7 +486,8 @@ export function Interview() {
           {!detail.aiConsent && <Alert kind="info">Without AI consent, write proposed brand rules by hand in Knowledge, quoting the answers above.</Alert>}
 
           {latest && (
-            <div className="space-y-3">
+            <PipaResponse key={latest.id} identity={Boolean(latest.proposals.length || latest.openQuestions.length)}
+              fresh={latest.id === freshExtraction} onPresent={() => setFreshExtraction(undefined)}>
               <p className="text-sm text-stone-600">
                 Suggestions from {new Date(latest.createdAt).toLocaleString()}. Every quote was checked word for word against the answers, and is checked again when you save. Edit the wording if you like, then save the
                 ones worth keeping. They go to Knowledge as <strong>proposals</strong>; only an administrator can approve them.
@@ -506,7 +512,7 @@ export function Interview() {
                   </ul>
                 </div>
               )}
-            </div>
+            </PipaResponse>
           )}
         </div>
       </Card>

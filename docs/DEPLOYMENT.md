@@ -1,6 +1,6 @@
 # Deployment Notes
 
-Status: **no production deployment exists and none has been tested.** This page records what is known today. Full deployment, monitoring and backup procedures are Stage 5 work. Nothing here authorizes spending money: choosing and paying for hosting is the owner's decision.
+Status: **no production deployment exists and none has been tested.** This page records what is known today. Infrastructure provisioning and production acceptance are external. See the [client initialization and operations checklist](CLEAN_CLIENT_INITIALIZATION.md). Nothing here authorizes spending money: choosing and paying for hosting is the owner's decision.
 
 ## What must run
 
@@ -30,3 +30,11 @@ The architecture calls for an always-on U.S.-region Node host for the API and wo
 ## Before real client data or live accounts
 
 Follow the pre-handoff checklist in `The_Pocket_Client_Cost_Security_and_Maintenance_v0_1.md`. In particular: vendor account ownership, spending limits, backup and restore test, access review. None of these are done yet.
+
+## Background notification delivery and installation
+
+Run the existing worker continuously even if no browser is open. Keep `REMINDER_EMAIL_MODE=disabled` until management approves the provider and a staging delivery test. `mock` is for development and test. The optional `resend` adapter requires `REMINDER_APP_ORIGIN` set to the authenticated HTTPS origin, `REMINDER_EMAIL_FROM` set to a verified sending identity, and `RESEND_API_KEY` in the worker’s secret store. Verify a sender domain and the applicable SPF/DKIM/DMARC setup. Provide a monitored operational mailbox and monitor failed email jobs without logging payloads or secrets. Confirm current provider pricing and expected volumes before selecting a plan. In-app and mock delivery introduce no email-provider fees.
+
+Keep production app, API and static assets on the intended HTTPS origin or configured authorized origins. Serve the manifest and service worker without immutable cache headers and keep the worker at the application root. The worker uses network-only navigation and never opens a cache. The browser and API use no-store for API requests and responses. Validate native installation on managed devices during acceptance.
+
+SMS remains deferred. An approved implementation would require explicit channel opt-in, a verified number, prompt withdrawal and recognized opt-out handling, tenant/employee rechecks, private storage and minimized retention, anti-burst limits, and approved delivery and registration costs. The current setup collects no phone number.

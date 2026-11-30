@@ -1,11 +1,12 @@
 import { Card } from '../ui';
+import { Link } from 'react-router';
 
 const SECTIONS: { title: string; tips: string[] }[] = [
   {
     title: 'Before you start',
     tips: [
       'Wipe the phone lens. Most blurry, hazy restaurant photos come from a smudged lens.',
-      'Turn the flash off. Use the light that is already there.',
+      'Start with available light. If you use flash for a deliberate candid look, check skin tones and reflections.',
       'Clean up the background: no reservation screens, receipts, staff-only areas, cleaning supplies or clutter.',
       'Ask the kitchen for a plate that looks exactly like what guests get. Never style a dish differently from how it is served.',
     ],
@@ -63,6 +64,15 @@ export function PhotoGuide() {
           Practical tips for phone photos of the food, the wine and the patio. Each draft from the assistant also includes a photo plan for that post.
         </p>
       </div>
+      <Card title="Proposed photographic direction">
+        <div className="space-y-3 text-sm">
+          <p className="font-semibold">Team proposal · pending management approval</p>
+          <p>Photograph the experience of dining at The Pocket. Aim for intimate, cinematic and European-inspired editorial images with warmth, natural texture and understated luxury. Balance plated food with wine service, cocktail preparation, culinary craft, the dining room, the patio and candid moments of hospitality.</p>
+          <p>Look for espresso, walnut, deep burgundy, olive, warm amber, cream and natural blacks in the scene. Use directional light, intentional shadows, controlled highlights and soft tonal transitions. Preserve ingredient colors, natural movement and small imperfections.</p>
+          <p>Avoid harsh sharpening, exaggerated HDR, orange casts, heavy saturation and overly staged compositions. A deliberate blur can tell the story of a cocktail shake. Choose a sharper frame when the guest needs to see the dish clearly.</p>
+          <Link to="/knowledge" className="underline">Open Brand Studio to propose authorized references</Link>
+        </div>
+      </Card>
       <div className="grid gap-4 sm:grid-cols-2">
         {SECTIONS.map((s) => (
           <Card key={s.title} title={s.title}>

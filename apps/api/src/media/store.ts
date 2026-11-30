@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import type { Db } from '@the-pocket/db';
 
 export const MEDIA_BUCKET = 'post-media';
 export const MEDIA_MAX_BYTES = 10 * 1024 * 1024;
@@ -12,6 +13,8 @@ export type MediaType = keyof typeof MEDIA_TYPES;
  * the API has checked their permission.
  */
 export interface MediaStore {
+  /** Present only in the development-only local storage adapter. */
+  storePracticePhoto?(path: string, bytes: Uint8Array): Promise<void>;
   createUploadLink(path: string): Promise<{ path: string; token: string }>;
   /** null when missing; 'too_large' (without reading it into memory) when over maxBytes. */
   download(path: string, maxBytes: number): Promise<Uint8Array | null | 'too_large'>;
@@ -70,6 +73,18 @@ export async function ensureMediaBucket(opts: { supabaseUrl: string; secretKey: 
 export const sha256Hex = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 export type PhotoCheck = 'ok' | 'no_photo' | 'storage_off' | 'changed';
+
+export const pinnedPhotoId = (path: string) => path.match(/^visual-assets\/([0-9a-f-]{36})$/)?.[1];
+
+/** Called after authorizing access to the content version that pins this immutable asset. */
+export async function readPinnedPhoto(db: Db, restaurantId: string, assetId: string, sha256: string | null) {
+  const [row] = await db.query<{ bytes: string; type: MediaType }>(`
+    SELECT encode(image_bytes, 'base64') AS bytes, media_type AS type
+    FROM visual_assets WHERE id=$1 AND restaurant_id=$2 AND sha256=$3`, [assetId, restaurantId, sha256]);
+  if (!row) return;
+  const bytes = Buffer.from(row.bytes, 'base64');
+  if (sha256Hex(bytes) === sha256) return { bytes, type: row.type };
+}
 
 /**
  * Re-checks that the stored photo of a post version still has the fingerprint that was recorded

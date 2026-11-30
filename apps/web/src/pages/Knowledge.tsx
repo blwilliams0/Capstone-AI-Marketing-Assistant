@@ -1,3 +1,5 @@
+import { VisualStandards } from '../visual/VisualStandards';
+import { useSearchParams } from 'react-router';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   KNOWLEDGE_KIND_LABELS,
@@ -9,6 +11,14 @@ import {
 import { readError, useAuth } from '../auth';
 import { toLocalInput } from './PostDetail';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { PipaResponse } from '../advisor/PipaResponse';
+import { ThinkingBowl } from '../advisor/Composer';
+
+interface LearningPattern {
+  topic: string;
+  guidance: string;
+  evidence: { versionId: string; title: string; guidance: string; evidence: string | null }[];
+}
 
 interface BrandCore {
   entries: { itemId: string; title: string }[];
@@ -26,12 +36,21 @@ const fmt = (iso: string) => new Date(iso).toLocaleString();
 
 export function Knowledge() {
   const { me, apiFetch } = useAuth();
-  const [kind, setKind] = useState<KnowledgeKind>('brand_rule');
+  const [params, setParams] = useSearchParams();
+  const selectedKind = params.get('kind');
+  const kind = KNOWLEDGE_KINDS.find((value) => value === selectedKind) ?? 'brand_rule';
   const [items, setItems] = useState<KnowledgeItemView[] | null>(null);
   const [core, setCore] = useState<BrandCore | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [learningIds, setLearningIds] = useState<string[]>([]);
+  const [learningPatterns, setLearningPatterns] = useState<LearningPattern[]>([]);
+  const [learningStatus, setLearningStatus] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [prefill, setPrefill] = useState<{ title: string; body: string }>();
+  const [onlyLearnings, setOnlyLearnings] = useState(false);
+  const [search, setSearch] = useState('');
 
   const canPropose = me?.capabilities.includes('knowledge.propose') ?? false;
   const canApprove = me?.capabilities.includes('brand.approve') ?? false;
@@ -41,7 +60,12 @@ export function Knowledge() {
     if (a.ok) setItems(((await a.json()) as { items: KnowledgeItemView[] }).items);
     else setError(await readError(a));
     if (b.ok) setCore((await b.json()) as BrandCore);
-  }, [apiFetch]);
+    if (canApprove) {
+      const learning = await apiFetch('/api/assistant/learnings');
+      if (learning.ok) setLearningIds(((await learning.json()) as { itemIds: string[] }).itemIds);
+      else setError(await readError(learning));
+    }
+  }, [apiFetch, canApprove]);
 
   useEffect(() => {
     void load();
@@ -60,21 +84,41 @@ export function Knowledge() {
     return false;
   };
 
-  const shown = (items ?? []).filter((i) => i.kind === kind);
+  async function analyzeLearnings() {
+    setAnalyzing(true);
+    setLearningPatterns([]);
+    setLearningStatus('');
+    setError(null);
+    try {
+      const response = await apiFetch('/api/assistant/learning-patterns', { method: 'POST', body: { confirmAnalysis: true } });
+      if (!response.ok) throw new Error(await readError(response));
+      const result = await response.json() as { patterns: LearningPattern[]; provider?: string; eligible: number };
+      setLearningPatterns(result.patterns);
+      if (result.provider === 'mock') setLearningStatus('Practice mode does not infer semantic groups.');
+      else if (!result.patterns.length) setLearningStatus('No recurring guidance found among the eligible submissions.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not analyze submissions.');
+    } finally { setAnalyzing(false); }
+  }
+
+  const query = search.trim().toLowerCase();
+  const shown = (items ?? []).filter((item) =>
+    item.kind === kind && (!onlyLearnings || learningIds.includes(item.id)) && (!query || item.title.toLowerCase().includes(query) || item.current?.body.toLowerCase().includes(query)),
+  );
   const pendingCount = (k: KnowledgeKind) => (items ?? []).filter((i) => i.kind === k && i.pending.length > 0).length;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">The Pocket's knowledge</h1>
+          <h1 data-tour="knowledge" className="text-2xl font-semibold">Brand Studio</h1>
           <p className="text-sm text-stone-600">
             Only approved, current items are used by the assistant. Proposals wait here until an administrator approves the exact wording.
           </p>
         </div>
         {canPropose && (
-          <button className={buttonClass} onClick={() => setAdding(!adding)}>
-            {adding ? 'Close' : 'Add something'}
+          <button className={buttonClass} onClick={() => { setPrefill(undefined); setAdding(!adding); }}>
+            {adding ? 'Close' : 'New proposal'}
           </button>
         )}
       </div>
@@ -87,9 +131,42 @@ export function Knowledge() {
       )}
       {error && <Alert kind="error">{error}</Alert>}
       {notice && <Alert kind="success">{notice}</Alert>}
+      <VisualStandards propose />
+      {canApprove && <button type="button" className={secondaryButtonClass} aria-pressed={onlyLearnings}
+        onClick={() => { setOnlyLearnings(!onlyLearnings); setParams({ kind: 'brand_rule' }); }}>
+        {onlyLearnings ? 'Show all brand rules' : 'Review staff learning proposals'}
+      </button>}
 
+      {onlyLearnings && <Card title="Recurring staff guidance">
+        <p className="mb-2 text-sm text-studio-muted">Analyze explicitly shared, recent proposals for related corrections. Review the evidence before proposing consolidated guidance.</p>
+        <button className={secondaryButtonClass} disabled={analyzing} onClick={() => void analyzeLearnings()}>
+          {analyzing ? 'Analyzing…' : 'Analyze shared proposals'}
+        </button>
+        {analyzing && <ThinkingBowl label="P.I.P.A. is reviewing shared proposals" />}
+        {learningStatus && <p className="mt-2 text-sm" role="status">{learningStatus}</p>}
+        {!!learningPatterns.length && <div className="mt-4"><PipaResponse fresh>{learningPatterns.map((entry, index) => <section className="space-y-2 border-t border-studio-linen pt-3" key={index}>
+          <h3 className="font-semibold">{entry.topic}</h3>
+          <p className="text-sm">{entry.guidance}</p>
+          <details className="text-sm">
+            <summary>Supporting proposals</summary>
+            <ul className="list-disc space-y-2 pl-5">
+              {entry.evidence.map((item) => <li key={item.versionId}>
+                <strong>{item.title}</strong> · {item.guidance}
+                {item.evidence && <p>{item.evidence}</p>}
+                <p className="break-all text-studio-muted">Version {item.versionId}</p>
+              </li>)}
+            </ul>
+          </details>
+          {canPropose && <button className={secondaryButtonClass} onClick={() => {
+            setPrefill({ title: entry.topic, body: entry.guidance });
+            setAdding(true);
+          }}>Edit as proposal</button>}
+        </section>)}</PipaResponse></div>}
+      </Card>}
       {adding && (
         <AddForm
+          key={prefill?.title ?? "blank"}
+          prefill={prefill}
           initialKind={kind}
           onSubmit={async (body) => {
             if (await act('/api/knowledge', body, 'Saved as a proposal. An administrator needs to approve it before the assistant uses it.')) setAdding(false);
@@ -100,8 +177,9 @@ export function Knowledge() {
       <div className="flex flex-wrap gap-2 border-b border-stone-200">
         {KNOWLEDGE_KINDS.map((k) => (
           <button
+            aria-pressed={k === kind}
             key={k}
-            onClick={() => setKind(k)}
+            onClick={() => { setOnlyLearnings(false); setParams({ kind: k }); }}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${k === kind ? 'border-stone-900 font-medium' : 'border-transparent text-stone-600'}`}
           >
             {KNOWLEDGE_KIND_LABELS[k].name}
@@ -109,10 +187,14 @@ export function Knowledge() {
           </button>
         ))}
       </div>
-      <p className="text-sm text-stone-600">{KNOWLEDGE_KIND_LABELS[kind].description}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-stone-600">{KNOWLEDGE_KIND_LABELS[kind].description}</p>
+        <input aria-label="Filter knowledge in this category" value={search} onChange={(event) => setSearch(event.target.value)}
+          placeholder="Filter this category" type="search" className="rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" />
+      </div>
 
       {!items && !error && <p className="text-sm text-stone-500">Loading…</p>}
-      {items && shown.length === 0 && <p className="text-sm text-stone-500">Nothing here yet.</p>}
+      {items && shown.length === 0 && <p className="text-sm text-stone-500">{query ? 'No items match this filter.' : 'Nothing here yet.'}</p>}
       <div className="space-y-4">
         {shown.map((item) => (
           <ItemCard key={item.id} item={item} canPropose={canPropose} canApprove={canApprove} myId={me?.userId ?? ''} act={act} />
@@ -122,10 +204,10 @@ export function Knowledge() {
   );
 }
 
-function AddForm({ initialKind, onSubmit }: { initialKind: KnowledgeKind; onSubmit: (body: object) => Promise<void> }) {
+function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKind; prefill?: { title: string; body: string }; onSubmit: (body: object) => Promise<void> }) {
   const [kind, setKind] = useState<KnowledgeKind>(initialKind);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
+  const [title, setTitle] = useState(prefill?.title ?? '');
+  const [body, setBody] = useState(prefill?.body ?? '');
   const [sourceNote, setSourceNote] = useState('');
   const [expires, setExpires] = useState('');
   const [busy, setBusy] = useState(false);

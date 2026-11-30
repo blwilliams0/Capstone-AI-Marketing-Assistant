@@ -4,7 +4,7 @@ import type { Db } from '@the-pocket/db';
 import { approvePostSchema, createPostSchema, decisionNoteSchema, editPostSchema, markPostedSchema, submitPostSchema } from '@the-pocket/shared';
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
-import { checkStoredPhoto, type MediaStore } from '../media/store.js';
+import { checkStoredPhoto, pinnedPhotoId, readPinnedPhoto, type MediaStore } from '../media/store.js';
 import {
   archivePost,
   createPost,
@@ -21,7 +21,7 @@ import {
   type MarkPostedOutcome,
 } from './service.js';
 
-const itemParam = z.object({ itemId: z.string().uuid() });
+const itemParam = z.object({ itemId: z.guid() });
 const approvalParam = z.object({ approvalId: z.string().uuid() });
 const listQuery = z.object({ archived: z.enum(['true', 'false']).optional() });
 const activityQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) });
@@ -46,6 +46,7 @@ const DECISION: Record<DecisionOutcome, [number, string]> = {
 const POSTED: Record<MarkPostedOutcome, [number, string]> = {
   posted: [200, 'Recorded as posted.'],
   not_found: [404, 'That approval was not found.'],
+  approver_unavailable: [409, 'The original approver no longer has authority. Create a fresh revision and obtain approval.'],
   not_approved: [409, 'This post is no longer approved (it may have been edited). Refresh the page.'],
   already_posted: [409, 'This post has already been marked as posted.'],
   digest_mismatch: [409, 'The text on your screen is not the approved version. Refresh the page and copy the text again.'],
@@ -64,7 +65,10 @@ export function addContentRoutes(r: PolicyRouter, db: Db, media?: MediaStore) {
         WHERE a.id = $1 AND a.restaurant_id = $2`,
       [approvalId, restaurantId],
     );
-    const check = await checkStoredPhoto(media, v?.media_path ?? null, v?.media_sha256 ?? null);
+    const pinned = v?.media_path && pinnedPhotoId(v.media_path);
+    const check = pinned
+      ? (await readPinnedPhoto(db, restaurantId, pinned, v.media_sha256) ? 'ok' : 'changed')
+      : await checkStoredPhoto(media, v?.media_path ?? null, v?.media_sha256 ?? null);
     if (check === 'storage_off') {
       fail(res, 503, 'Photo storage is not set up, so the photo cannot be checked.', 'media_disabled');
       return false;
@@ -105,6 +109,8 @@ export function addContentRoutes(r: PolicyRouter, db: Db, media?: MediaStore) {
     if (!b.success) return badRequest(res, b.error);
     const out = await createPost(db, req.auth!, b.data, req.requestId);
     if (out === 'invalid_sources') return fail(res, 400, 'A post can only cite approved, current knowledge.', 'invalid_sources');
+    if (out === 'photo_unavailable') return fail(res, 404, 'The selected photo is unavailable.', out);
+    if (out === 'creation_conflict') return fail(res, 409, 'A different draft was already saved for this attempt. Review it in Content.', out);
     send(res, 201, out);
   });
 
@@ -136,7 +142,11 @@ export function addContentRoutes(r: PolicyRouter, db: Db, media?: MediaStore) {
   r.post('/posts/:itemId/archive', 'content.draft', async (req, res) => {
     const p = itemParam.safeParse(req.params);
     if (!p.success) return badRequest(res, p.error);
-    const out = await archivePost(db, req.auth!, p.data.itemId, req.requestId);
+    const body = z.object({ withdrawPending: z.boolean().optional() }).strict().safeParse(req.body ?? {});
+    if (!body.success) return badRequest(res, body.error);
+    const out = await archivePost(db, req.auth!, p.data.itemId, req.requestId, body.data.withdrawPending);
+    if (out === 'approval_changed') return fail(res, 409, 'Approval changed. Refresh the post before taking another action.', out);
+    if (out === 'confirm_withdrawal') return fail(res, 409, 'Confirm withdrawal before archiving this submitted draft.', out);
     if (out === 'not_found') return fail(res, 404, 'Post not found.', out);
     if (out === 'already_archived') return fail(res, 409, 'Already archived.', out);
     if (out === 'posted') return fail(res, 409, 'A published post stays in the history and cannot be archived.', out);

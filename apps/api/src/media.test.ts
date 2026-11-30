@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
+import sharp from 'sharp';
 import { sniffImageType, type MediaStore } from './media/store.js';
 import { createHarness, type Harness } from './testing/harness.js';
 
@@ -55,6 +56,36 @@ beforeAll(async () => {
   contributor = await h.addUser('contributor');
   viewer = await h.addUser('viewer');
   outsider = await h.addUser('admin', { restaurantId: await h.addRestaurant('Other') });
+});
+
+it('pins a private library photograph to the first version without duplicate drafts or cross-tenant reads', async () => {
+  const photoAssetId = randomUUID();
+  const creationId = randomUUID();
+  const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#706a4c' } }).png().toBuffer();
+  const upload = await request(h.app).post('/api/visual/assets').set('Authorization', `Bearer ${contributor.token}`)
+    .set('Content-Type', 'image/png').set('X-Photo-Id', photoAssetId).set('X-Photo-Label', 'Patio').send(png);
+  expect(upload.status, JSON.stringify(upload.body)).toBe(201);
+  const post = { caption: 'Patio tonight.', channel: 'instagram', audience: 'both', photoAssetId, creationId };
+  expect((await as(approver).post('/api/posts', post)).status).toBe(404);
+  const first = await as(contributor).post('/api/posts', post);
+  expect(first.status, JSON.stringify(first.body)).toBe(201);
+  const second = await as(contributor).post('/api/posts', post);
+  expect(second.body).toEqual(first.body);
+  expect((await as(contributor).post('/api/posts', { ...post, caption: 'Different caption' })).status).toBe(409);
+  const { itemId, versionId } = first.body;
+  const detail = await as(viewer).get(`/api/posts/${itemId}`);
+  expect(detail.body.versions).toHaveLength(1);
+  expect(detail.body.versions[0].media).toEqual({ sha256: upload.body.sha256 });
+  const path = `/api/posts/${itemId}/media?versionId=${versionId}`;
+  const preview = await as(viewer).get(path);
+  expect(preview.status).toBe(200);
+  expect(preview.headers['cache-control']).toBe('private, no-store');
+  expect(createHash('sha256').update(preview.body).digest('hex')).toBe(upload.body.sha256);
+  expect((await as(outsider).get(path)).status).toBe(404);
+  expect((await as(approver).get(`/api/visual/assets/${photoAssetId}/image`)).status).toBe(404);
+  const submitted = await as(contributor).post(`/api/posts/${itemId}/submit`);
+  expect((await as(approver).post(`/api/approvals/${submitted.body.approvalId}/approve`)).status).toBe(200);
+  expect((await as(contributor).post(`/api/approvals/${submitted.body.approvalId}/posted`, { digest: submitted.body.digest })).status).toBe(200);
 });
 
 describe('photo upload', () => {

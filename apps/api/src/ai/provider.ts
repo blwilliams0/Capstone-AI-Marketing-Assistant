@@ -1,3 +1,4 @@
+import type { ProviderDiagnostics } from './provider-errors.js';
 import type { z } from 'zod';
 
 /** A piece of approved knowledge handed to the model. `key` (D1, D2, ...) is what the model sees. */
@@ -25,8 +26,15 @@ export interface AnswerRequest {
   system: string;
   documents: AiDocument[];
   question: string;
-  /** Recent turns, oldest first, as plain text. */
+  images?: StructuredRequest<unknown>['images'];
+  /** Original staff question for practice display. */
+  displayQuestion?: string;
+  /** Supplemental evidence supplied separately from the latest employee request. */
+  supportingContext?: string;
+  /** Selected earlier and recent turns, oldest first, as plain text. */
   history: { question: string; answer: string }[];
+  /** Optional isolated evaluation allowance for a complex Advisor answer. */
+  evaluationMaxTokens?: 2400;
   effort: Effort;
 }
 
@@ -37,16 +45,23 @@ export interface AnswerResult {
   usage: AiUsage;
   model: string;
   refused: boolean;
+  truncated?: boolean;
+  diagnostics?: ProviderDiagnostics;
 }
 
 export interface StructuredRequest<T> {
   system: string;
   documents: AiDocument[];
   prompt: string;
+  images?: { mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; bytes: Uint8Array }[];
   schema: z.ZodType<T>;
+  /** Compact wire contract with local conversion into the validated application result. */
+  transport?: { schema: z.ZodType; parse: (value: unknown) => T | null };
   effort: Effort;
   /** Output limit including thinking. Default 8000; long jobs ask for more. */
   maxTokens?: number;
+  /** Inspect the provider stop reason before parsing and retain usage for invalid output. */
+  inspectStructuredResponse?: boolean;
   /** Used only by the mock provider (tests and local development without an API key). */
   mock: () => T;
 }
@@ -58,6 +73,12 @@ export interface StructuredResult<T> {
   refused: boolean;
   /** The answer hit the output limit and was cut off (data is null). */
   truncated?: boolean;
+  diagnostics?: ProviderDiagnostics;
+}
+
+export interface RequestTokenBounds {
+  input: number;
+  output: number;
 }
 
 /**
@@ -66,6 +87,8 @@ export interface StructuredResult<T> {
  */
 export interface AiProvider {
   readonly name: 'anthropic' | 'mock';
+  /** The isolated adapter can authorize the fully prepared request immediately before dispatch. */
+  withDispatchAuthorization?(authorize: (bounds: RequestTokenBounds) => Promise<void>): AiProvider;
   answer(req: AnswerRequest): Promise<AnswerResult>;
   structured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>>;
 }
@@ -77,9 +100,12 @@ export function createMockAiProvider(): AiProvider {
   return {
     name: 'mock',
     async answer(req) {
-      const first = req.documents[0];
+      const message = req.displayQuestion ?? req.question;
+      const greeting = /^(?:hi|hello|hey)[!.?,]*$/i.test(message);
+      const acknowledgment = /^(?:ok(?:ay)?|thanks|thank you|no)[!.?,]*$/i.test(message);
+      const first = greeting || acknowledgment ? undefined : req.documents[0];
       return {
-        text: `[MOCK ANSWER - no AI was called] You asked: "${req.question.slice(0, 200)}". ${
+        text: greeting ? 'Hi! How can I help?' : acknowledgment ? 'Got it.' : `[MOCK ANSWER - no AI was called] You asked: "${message.slice(0, 200)}". ${
           first ? `The most relevant approved source is "${first.title}".` : 'No approved knowledge matched this question yet.'
         }`,
         citations: first ? [{ documentKey: first.key, citedText: first.text.slice(0, 160) }] : [],
