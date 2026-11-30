@@ -24,7 +24,7 @@ import { BRAND_REVIEW_SYSTEM, brandReviewSchema, formatBrandReview, validateBran
 import { buildContext } from './context.js';
 import { readAdvisorPreference } from './memory.js';
 import { STRATEGY_GUIDANCE, strategyActivity } from './strategy.js';
-import { ANSWER_SYSTEM, DRAFT_SYSTEM } from './prompts.js';
+import { ANSWER_SYSTEM, DRAFT_SYSTEM, PIPA_IDENTITY } from './prompts.js';
 import type { AiDocument, AiProvider, AnswerResult, RequestTokenBounds } from './provider.js';
 import { budgetLimit, monthToDateCostUsd, recordUsage, reserveLiveCall, settleLiveCall, type AiTask } from './usage.js';
 import { recentMarketing, saveDraftIdeas, scrubDocumentKeys } from './history.js';
@@ -243,7 +243,7 @@ export async function ask(
     };
   } else if (input.mode === 'brand_consistency') {
     const result = await callProvider(deps, actor, 'answer', ai, (dispatch) => dispatch.structured({
-      system: BRAND_REVIEW_SYSTEM + (photoEvidence ? `\n${photoEvidence}` : ''), documents: docs, images, effort: 'medium', schema: brandReviewSchema,
+      system: PIPA_IDENTITY + ' ' + BRAND_REVIEW_SYSTEM + (photoEvidence ? `\n${photoEvidence}` : ''), documents: docs, images, effort: 'medium', schema: brandReviewSchema,
       prompt: JSON.stringify({ question, earlierTurns: history, attachments: excerpts.map((file, index) => ({
         name: file.name, attachment: index + 1, uploadedAt: file.uploadedAt, coverage: file.coverage, excerpts: file.excerpts,
       })), creativeContext: creativeText, sourceTiming: timing }),

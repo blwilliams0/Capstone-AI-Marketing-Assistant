@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
+
+/** Allows a parent workflow to submit only changes made in an existing preference form. */
+export interface PreferenceSaveHandle { saveChanges(): Promise<boolean> }
 
 export const inputClass = 'mt-1 block w-full rounded-md border border-studio-taupe bg-studio-pearl px-3 py-2 text-studio-ink';
 export const buttonClass =
@@ -37,9 +40,10 @@ export function InstallGuidance({ expanded = false }: { expanded?: boolean }) {
 }
 
 export function Card({ title, children, tour, featured }: { title?: string; children: ReactNode; tour?: string; featured?: boolean }) {
+  const heading = useId();
   return (
-    <section data-tour={tour} className={`${featured ? 'editorial-frame' : 'rounded-lg border border-studio-linen bg-studio-pearl'} p-4 text-studio-ink sm:p-5`}>
-      {title && <h2 className="mb-4 font-serif text-[1.65rem] leading-tight">{title}</h2>}
+    <section aria-labelledby={title ? heading : undefined} data-tour={tour} className={`${featured ? 'editorial-frame' : 'rounded-lg border border-studio-linen bg-studio-pearl'} p-4 text-studio-ink sm:p-5`}>
+      {title && <h2 id={heading} className="mb-4 font-serif text-[1.65rem] leading-tight">{title}</h2>}
       {children}
     </section>
   );

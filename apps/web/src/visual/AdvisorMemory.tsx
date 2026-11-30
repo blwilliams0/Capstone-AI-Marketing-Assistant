@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react';
 import { defaultAdvisorPreference, type AdvisorPreference } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
-import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { Alert, buttonClass, inputClass, secondaryButtonClass, type PreferenceSaveHandle } from '../ui';
 
-export function AdvisorPreferences() {
+export function AdvisorPreferences({ saveRef }: { saveRef?: Ref<PreferenceSaveHandle> } = {}) {
   const { apiFetch } = useAuth();
   const [preference, setPreference] = useState<AdvisorPreference>();
+  const [original, setOriginal] = useState<AdvisorPreference>();
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -15,7 +16,7 @@ export function AdvisorPreferences() {
     void apiFetch('/api/assistant/preferences').then(async (response) => {
       if (!response.ok) throw new Error(await readError(response));
       const body = await response.json() as { preference: AdvisorPreference };
-      if (active) setPreference(body.preference);
+      if (active) { setPreference(body.preference); setOriginal(body.preference); }
     }).catch((failure: Error) => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [apiFetch]);
@@ -27,19 +28,27 @@ export function AdvisorPreferences() {
     try {
       const response = await apiFetch('/api/assistant/preferences', { method: 'POST', body: value });
       if (!response.ok) throw new Error(await readError(response));
-      setPreference((await response.json()).preference);
+      const saved = (await response.json() as { preference: AdvisorPreference }).preference;
+      setPreference(saved);
+      setOriginal(saved);
       setMessage(value.enabled ? 'Preferences saved.' : 'Personalization is off.');
+      return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save preferences.');
+      return false;
     } finally { setBusy(false); }
   }
+  useImperativeHandle(saveRef, () => ({
+    saveChanges: async () => !preference || JSON.stringify(preference) === JSON.stringify(original) || await save(preference),
+  }));
 
   return <details className="rounded-lg border border-studio-linen bg-studio-pearl p-3">
     <summary className="cursor-pointer font-semibold">Personal working preferences</summary>
     <p className="mt-2 text-sm text-studio-muted">Your selections are private and can shape Advisor replies, photo guidance, and feed reviews when relevant. Choose No preference to remove an individual setting. Approved restaurant standards take priority.</p>
     {error && <Alert kind="error">{error}</Alert>}
     {message && <Alert kind="success">{message}</Alert>}
-    {preference && <form className="mt-2 space-y-2" onSubmit={(event) => { event.preventDefault(); void save(preference); }}>
+    {preference && <form className="mt-2 space-y-2" onSubmit={(event) => { event.preventDefault(); if (!saveRef) void save(preference); }}>
+      <fieldset disabled={busy} className="space-y-2">
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={preference.enabled}
         onChange={(event) => setPreference({ ...preference, enabled: event.target.checked })} /> Use my preferences in replies</label>
       <label className="block text-sm">Response detail<select className={inputClass} value={preference.detail}
@@ -59,9 +68,13 @@ export function AdvisorPreferences() {
       <PreferenceSelect label="Marketing approach" value={preference.approach} options={{ none: 'None', storytelling: 'Storytelling', local_retention: 'Local guest retention', visitor_discovery: 'Visitor discovery' }}
         change={(approach) => setPreference({ ...preference, approach })} />
       <div className="flex flex-wrap gap-2">
-        <button className={buttonClass} disabled={busy}>Save preferences</button>
-        <button className={secondaryButtonClass} type="button" disabled={busy} onClick={() => void save(defaultAdvisorPreference)}>Clear preferences</button>
+        {!saveRef && <button className={buttonClass}>Save preferences</button>}
+        <button className={secondaryButtonClass} type="button" onClick={() => {
+          if (saveRef) setPreference(defaultAdvisorPreference);
+          else void save(defaultAdvisorPreference);
+        }}>Clear preferences</button>
       </div>
+      </fieldset>
     </form>}
   </details>;
 }

@@ -75,7 +75,9 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const textarea = useRef<HTMLTextAreaElement>(null);
   const launchButton = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => { if (autoFocus) textarea.current?.focus(); }, [autoFocus]);
+  useEffect(() => {
+    if (autoFocus && !document.querySelector('[data-studio-guidance="tour"], dialog[open][data-studio-guidance]')) textarea.current?.focus();
+  }, [autoFocus]);
   useEffect(() => {
     if (!recovered) return;
     setAttachedPhotos(recovered.photos ?? []);

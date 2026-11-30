@@ -1,3 +1,4 @@
+import { PIPA_IDENTITY } from '../ai/prompts.js';
 import { handleAiError } from '../ai/routes.js';
 import { creativeContext, ownsConversation, recordCreativeEvent, relevantCreativeEvents, relevantTurns } from '../ai/creative.js';
 import sharp from 'sharp';
@@ -85,7 +86,7 @@ export function addEditAdviceRoute(router: PolicyRouter, deps: AiDeps, limit: Re
         mediaType: 'image/jpeg' as const, bytes: await normalize(bytes),
       })));
       const result = await callProvider(deps, actor, 'photo_review', provider, (dispatch) => dispatch.structured({
-        system: SYSTEM, documents, images: [{ mediaType: 'image/jpeg', bytes }, ...referenceImages],
+        system: PIPA_IDENTITY + ' ' + SYSTEM, documents, images: [{ mediaType: 'image/jpeg', bytes }, ...referenceImages],
         prompt: JSON.stringify({ request: parsed.data.request, currentRecipe: parsed.data.currentRecipe, previousRequests: !conversationId || creative?.replay ? parsed.data.previousRequests ?? [] : [], conversation,
           creativeHistory: creative?.replay ? relevantCreativeEvents(creative.events, parsed.data.request, [parsed.data.assetId], 3) : [], preferences: preference.enabled ? preference : undefined, approvedVisualStandards: visualStandards, referenceImageOrder: references.map((item) => item.versionId) }),
         schema: visualEditResultSchema, effort: 'low', maxTokens: 2000, mock: () => mockEditAdvice(parsed.data, visualStandards),

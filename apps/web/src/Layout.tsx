@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import type { Capability } from '@the-pocket/shared';
 import { StudioIcon, iconPaths } from './advisor/Composer';
 import { InstallGuidance, StudioIdentity } from './ui';
 import { useAuth } from './auth';
+
+const GuidedOnboarding = lazy(() => import('./onboarding/GuidedOnboarding').then((module) => ({ default: module.GuidedOnboarding })));
 
 interface NavItem {
   to: string;
@@ -80,8 +82,8 @@ export function Layout() {
   function changeMode(next: typeof mode) {
     try { localStorage.setItem(preferenceKey, next); } catch { /* The layout still works for this visit. */ }
     setMode(next);
-    if (next === 'focus' || mode !== 'expanded') {
-      requestAnimationFrame(() => (next === 'focus' ? restoreButton : collapseButton).current?.focus());
+    if (next !== mode) {
+      requestAnimationFrame(() => (next === 'expanded' ? collapseButton : restoreButton).current?.focus());
     }
   }
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -155,8 +157,9 @@ export function Layout() {
         {mode !== 'expanded' && <button ref={restoreButton} type="button" aria-label="Expand navigation" title="Expand navigation"
           className="absolute left-1 top-2 hidden rounded p-1 text-studio-muted hover:bg-studio-linen lg:block"
           onClick={() => changeMode('expanded')}><StudioIcon name="right" /></button>}
-        <Outlet />
+        <Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}><Outlet /></Suspense>
       </main>
+      <Suspense fallback={null}><GuidedOnboarding me={me} /></Suspense>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { PIPA_IDENTITY } from '../ai/prompts.js';
 import { handleAiError } from '../ai/routes.js';
 import { MEDIA_MAX_BYTES, sha256Hex, type MediaStore } from './store.js';
 import { ownedFeedEvaluations } from './feed-access.js';
@@ -115,7 +116,7 @@ export function addFeedReviewRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       })));
       const order = subjects.map((subject) => subject.order);
       const output = await callProvider(deps, actor, 'photo_review', provider, (dispatch) => dispatch.structured({
-        system: SYSTEM, documents, images: [...images, ...referenceImages], effort: 'low', maxTokens: 1800, schema: feedReviewResultSchema,
+        system: PIPA_IDENTITY + ' ' + SYSTEM, documents, images: [...images, ...referenceImages], effort: 'low', maxTokens: 1800, schema: feedReviewResultSchema,
         prompt: JSON.stringify({ gridColumns: 3, visualStandards, order, instruction, excluded, referenceIds, preferences: preference.enabled ? preference : undefined }),
         mock: () => ({ observations: [`Practice review received ${subjects.length} photos in grid order.`],
           suggestions: ['Compare a food image next to an atmosphere image to assess variety.'],

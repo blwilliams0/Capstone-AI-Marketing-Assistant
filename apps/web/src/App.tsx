@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import { InstagramCallback } from './visual/InstagramConnection';
 import { Navigate, Route, Routes } from 'react-router';
 import { useAuth } from './auth';
@@ -18,7 +18,6 @@ import { Home } from './pages/Home';
 import { SetPassword } from './pages/SetPassword';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
-import { Settings } from './pages/Settings';
 import { AuthShell, secondaryButtonClass } from './ui';
 
 const Assistant = lazy(() => import('./pages/Assistant').then((module) => ({ default: module.Assistant })));
@@ -28,6 +27,8 @@ const VisualStudio = lazy(() => import('./pages/VisualStudio').then((module) => 
 const FeedPlanner = lazy(() => import('./pages/FeedPlanner').then((module) => ({ default: module.FeedPlanner })));
 
 const Performance = lazy(() => import('./pages/Performance').then((module) => ({ default: module.Performance })));
+
+const Settings = lazy(() => import('./pages/Settings').then((module) => ({ default: module.Settings })));
 
 const Knowledge = lazy(() => import('./pages/Knowledge').then((module) => ({ default: module.Knowledge })));
 
@@ -59,7 +60,6 @@ export default function App() {
     case 'ready':
       return (
         <AdvisorSubmissions key={`${me?.restaurantId}:${me?.userId}`}>
-        <Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}>
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Home />} />
@@ -84,7 +84,6 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
-        </Suspense>
         </AdvisorSubmissions>
       );
   }
