@@ -47,6 +47,15 @@ export interface RouteDeps {
 
 const idParam = z.object({ id: z.string().uuid() });
 const auditQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+const tourStep = z.string().regex(/^[a-z][a-z-]{0,39}$/);
+const savedTour = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('paused'), step: tourStep }).strict(),
+  z.object({ state: z.literal('done') }).strict(),
+]);
+const tourAction = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('enter'), previous: savedTour.optional() }).strict(),
+  z.object({ action: z.literal('save'), progress: savedTour }).strict(),
+]);
 
 function badRequest(res: Response, error: z.ZodError) {
   res.status(400).json({
@@ -70,6 +79,30 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
       capabilities: [...a.capabilities],
     };
     res.json(me);
+  });
+
+  r.post('/onboarding', 'member', async (req, res) => {
+    const parsed = tourAction.safeParse(req.body);
+    if (!parsed.success) return badRequest(res, parsed.error);
+    const { restaurantId, userId } = req.auth!;
+    const action = parsed.data;
+    const prior = action.action === 'enter' ? action.previous : action.progress;
+    const initial = prior ?? { state: 'paused', step: 'today' };
+    const step = initial.state === 'paused' ? initial.step : null;
+    const progress = await db.transaction(async (tx) => {
+      const [created] = await tx.query(`
+        INSERT INTO studio_onboarding (restaurant_id,user_id,state,step) VALUES ($1,$2,$3,$4)
+        ON CONFLICT DO NOTHING RETURNING state`, [restaurantId, userId, initial.state, step]);
+      if (created && action.action === 'enter' && !prior) return { state: 'welcome' };
+      if (!created && (action.action === 'save' || initial.state === 'done')) {
+        await tx.query(`UPDATE studio_onboarding SET state=$3, step=$4
+          WHERE restaurant_id=$1 AND user_id=$2 AND state='paused'`, [restaurantId, userId, initial.state, step]);
+      }
+      const [row] = await tx.query<{ state: 'done' | 'paused'; step: string | null }>(
+        'SELECT state,step FROM studio_onboarding WHERE restaurant_id=$1 AND user_id=$2', [restaurantId, userId]);
+      return row!.state === 'done' ? { state: 'done' } : { state: 'paused', step: row!.step };
+    });
+    res.json(progress);
   });
 
   r.get('/admin/members', 'users.manage', async (req, res) => {

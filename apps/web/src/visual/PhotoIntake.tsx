@@ -18,7 +18,7 @@ export function photoLabel(file: File) {
   return Array.from(file.name.replace(/\.[^.]+$/, '')).slice(0, 95).join('') || 'Photo';
 }
 
-function LocalPreview({ file }: { file: File }) {
+export function LocalPreview({ file }: { file: File }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const preview = URL.createObjectURL(file);
@@ -28,8 +28,8 @@ function LocalPreview({ file }: { file: File }) {
   return <img loading="lazy" src={url} alt="" className="size-16 rounded object-cover" />;
 }
 
-export function PhotoIntake({ limit = 1, disabled, label = 'Add photos', drop = false, onConfirm }: {
-  limit?: number; disabled?: boolean; label?: string; drop?: boolean;
+export function PhotoIntake({ limit = 1, disabled, label = 'Add photos', drop = false, auto = false, onConfirm }: {
+  limit?: number; disabled?: boolean; label?: string; drop?: boolean; auto?: boolean;
   onConfirm: (files: File[], progress: (message: string) => void) => void | boolean | Promise<void | boolean>;
 }) {
   const camera = useRef<HTMLInputElement>(null);
@@ -48,6 +48,12 @@ export function PhotoIntake({ limit = 1, disabled, label = 'Add photos', drop = 
       return issue ? [`${file.name || 'Photo'} — ${issue}`] : [];
     });
     const items = input.filter((file) => !photoFileIssue(file)).map((file) => ({ id: crypto.randomUUID(), file }));
+    if (auto) {
+      if (items.length > limit) issues.push(`Choose up to ${limit} ${limit === 1 ? 'photo' : 'photos'}.`);
+      setError(issues.join(' '));
+      void confirm(items.slice(0, limit).map(({ file }) => file), false);
+      return;
+    }
     if (replace != null && items[0] && selected[replace]) {
       const next = selected.slice();
       next[replace] = items[0];
@@ -60,13 +66,13 @@ export function PhotoIntake({ limit = 1, disabled, label = 'Add photos', drop = 
     setError(issues.join(' '));
   }
 
-  async function confirm() {
-    if (blocked || submitting.current || !selected.length) return;
+  async function confirm(files = selected.map(({ file }) => file), clearError = true) {
+    if (blocked || submitting.current || !files.length) return;
     submitting.current = true;
     setProgress('Preparing upload…');
-    setError('');
+    if (clearError) setError('');
     try {
-      if (await onConfirm(selected.map(({ file }) => file), setProgress) !== false) setSelected([]);
+      if (await onConfirm(files, setProgress) !== false) setSelected([]);
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not upload the selected photos.'); }
     finally { setProgress(''); submitting.current = false; }
   }

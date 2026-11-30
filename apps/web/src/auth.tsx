@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { MeResponse, Role } from '@the-pocket/shared';
+import { startPracticeVisit } from './onboarding/storage';
 
 const MOCK_KEY = 'the-pocket-mock-role';
 
@@ -161,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       signInMock(role) {
         if (!__MOCK_AUTH__) return; // compiled out of production builds
+        startPracticeVisit();
         sessionStorage.setItem(MOCK_KEY, role);
         void loadMe();
       },

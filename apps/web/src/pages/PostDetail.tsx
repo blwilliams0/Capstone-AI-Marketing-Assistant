@@ -86,6 +86,9 @@ export function PostDetail() {
   const latest = post.versions[0]!;
   const open = post.openApproval;
   const locked = post.status === 'posted' || post.status === 'archived';
+  const withdrawAndArchive = open?.status === 'pending';
+  const canArchive = can('content.draft') && (post.createdBy.id === me.userId || can('post.approve')) &&
+    post.status !== 'approved' && (!withdrawAndArchive || open.requestedBy.id === me.userId || me.role === 'admin');
   // Same rule as the server: you count as "self" if you submitted it, started it, or wrote any version.
   const isSelf = !!open && (open.requestedBy.id === me.userId || post.createdBy.id === me.userId || post.versions.some((v) => v.createdBy.id === me.userId));
 
@@ -195,15 +198,18 @@ export function PostDetail() {
                     Submit for approval
                   </button>
                 )}
-                {can('content.draft') && (
+                {canArchive && (
                   <button
                     className={secondaryButtonClass}
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm('Archive this post? It stays in the history but cannot be submitted or posted.')) void act(`/api/posts/${post.id}/archive`, {}, 'Archived.');
+                      const prompt = withdrawAndArchive
+                        ? 'Withdraw the approval request and archive this draft? The draft and its review history will be kept.'
+                        : 'Archive this draft? The draft and its history will be kept.';
+                      if (window.confirm(prompt)) void act(`/api/posts/${post.id}/archive`, { withdrawPending: withdrawAndArchive }, 'Archived.');
                     }}
                   >
-                    Archive
+                    {withdrawAndArchive ? 'Withdraw and archive draft' : 'Archive draft'}
                   </button>
                 )}
               </div>

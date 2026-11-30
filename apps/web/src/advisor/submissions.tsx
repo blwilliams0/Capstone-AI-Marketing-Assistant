@@ -34,6 +34,8 @@ export interface AdvisorDraft {
   documents?: DocumentAttachment[];
   recovered?: Failure;
   previousText?: string;
+  failedFiles?: { file: File; uploadId: string }[];
+  attachmentHashes?: Map<string, string>;
 }
 
 interface AdvisorNavigation {

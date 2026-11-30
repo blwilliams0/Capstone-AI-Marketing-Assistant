@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   AUDIENCES,
@@ -13,7 +13,9 @@ import {
   type PostSummary,
 } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
+import { PhotoAttachment } from '../advisor/Composer';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { LibraryPhotoPicker, LocalPreview, PhotoIntake, photoLabel } from '../visual/PhotoIntake';
 
 const STATUS_STYLES: Record<PostStatus, string> = {
   draft: 'bg-stone-100 text-stone-700',
@@ -37,27 +39,48 @@ const FILTERS: { key: string; label: string; match: (s: PostStatus) => boolean }
   { key: 'posted', label: 'Posted', match: (s) => s === 'posted' },
 ];
 
-function WriteYourOwn({ day }: { day?: string }) {
+function WriteYourOwn({ day, onDiscard }: { day?: string; onDiscard: () => void }) {
   const { apiFetch } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState<CreatePostRequest>({ channel: 'instagram', audience: 'both', caption: '', angle: '' });
-  const [when, setWhen] = useState(day ? `${day}T09:00` : '');
+  const initialTime = day ? `${day}T09:00` : '';
+  const [when, setWhen] = useState(initialTime);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [photo, setPhoto] = useState<{ id: string; label: string; file?: File }>();
+  const saving = useRef(false);
+  const request = useRef<{ content: string; id: string } | undefined>(undefined);
+  const dirty = Boolean(form.caption.trim() || form.angle?.trim() || photo || when !== initialTime ||
+    form.channel !== 'instagram' || form.audience !== 'both');
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (saving.current) return;
     const scheduled = when ? pacificInstant(when.slice(0, 10), when.slice(11, 16)) : undefined;
     if (when && !scheduled) return setError('Choose a valid Pacific date and time.');
+    saving.current = true;
     setBusy(true);
     setError(null);
-    const res = await apiFetch('/api/posts', {
-      method: 'POST',
-      body: { ...form, origin: 'human', scheduledFor: scheduled?.toISOString() },
-    });
-    setBusy(false);
-    if (res.ok) navigate(`/posts/${((await res.json()) as { itemId: string }).itemId}`);
-    else setError(await readError(res));
+    try {
+      if (photo?.file) {
+        const uploaded = await apiFetch('/api/visual/assets', {
+          method: 'POST', body: photo.file,
+          headers: { 'X-Photo-Id': photo.id, 'X-Photo-Label': encodeURIComponent(photo.label) },
+        });
+        if (!uploaded.ok) throw new Error(await readError(uploaded));
+      }
+      const body = { ...form, origin: 'human', scheduledFor: scheduled?.toISOString(), photoAssetId: photo?.id };
+      const content = JSON.stringify(body);
+      if (request.current?.content !== content) request.current = { content, id: crypto.randomUUID() };
+      const res = await apiFetch('/api/posts', { method: 'POST', body: { ...body, creationId: request.current.id } });
+      if (!res.ok) throw new Error(await readError(res));
+      navigate(`/posts/${((await res.json()) as { itemId: string }).itemId}`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save the draft. Your changes are still here.');
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -96,10 +119,30 @@ function WriteYourOwn({ day }: { day?: string }) {
         When should it go out? (optional, Pacific time)
         <input type="datetime-local" className={inputClass} value={when} onChange={(e) => setWhen(e.target.value)} />
       </label>
+      <fieldset disabled={busy} className="space-y-2">
+        <legend className="mb-1 text-sm font-medium">Photo (optional)</legend>
+        {photo ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {photo.file ? <LocalPreview file={photo.file} /> : <ul><PhotoAttachment photo={photo} index={0} /></ul>}
+            {photo.file && <span className="text-sm">{photo.file.name}</span>}
+            <button type="button" className={secondaryButtonClass} onClick={() => setPhoto(undefined)}>Remove photo</button>
+          </div>
+        ) : (
+          <>
+            <PhotoIntake auto onConfirm={([file]) => {
+              if (file) setPhoto({ id: crypto.randomUUID(), label: photoLabel(file), file });
+            }} />
+            <LibraryPhotoPicker onChoose={({ id, label }) => setPhoto({ id, label })} />
+          </>
+        )}
+      </fieldset>
       {error && <Alert kind="error">{error}</Alert>}
-      <button className={buttonClass} disabled={busy}>
-        {busy ? 'Saving…' : 'Save draft'}
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button className={buttonClass} disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</button>
+        <button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => {
+          if (!dirty || window.confirm('Discard this unsaved draft and its changes?')) onDiscard();
+        }}>Discard draft</button>
+      </div>
     </form>
   );
 }
@@ -141,16 +184,21 @@ export function Posts() {
             <Link to="/create" className={secondaryButtonClass}>
               Draft with the assistant
             </Link>
-            <button className={secondaryButtonClass} onClick={() => setWriting((w) => !w)}>
-              {writing ? 'Close' : 'Write one yourself'}
-            </button>
+            {!writing && <button className={secondaryButtonClass} onClick={() => setWriting(true)}>Write one yourself</button>}
           </div>
         )}
       </div>
 
       {canDraft && writing && (
         <Card title="Write a post yourself">
-          <WriteYourOwn key={day} day={day} />
+          <WriteYourOwn key={day} day={day} onDiscard={() => {
+            setWriting(false);
+            if (params.has('day')) {
+              const next = new URLSearchParams(params);
+              next.delete('day');
+              setParams(next, { replace: true });
+            }
+          }} />
         </Card>
       )}
 
@@ -162,7 +210,12 @@ export function Posts() {
               key={f.key}
               role="tab"
               aria-selected={filter === f.key}
-              onClick={() => setParams(f.key === 'all' ? {} : { filter: f.key })}
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                if (f.key === 'all') next.delete('filter');
+                else next.set('filter', f.key);
+                setParams(next);
+              }}
               className={`rounded-md border px-3 py-1 text-sm ${filter === f.key ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white hover:bg-stone-100'}`}
             >
               {f.label} ({n})

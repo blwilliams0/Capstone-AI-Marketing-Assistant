@@ -604,7 +604,7 @@ export function Assistant() {
             style={{ animationDelay: `${index * 55}ms` }} onMouseDown={(event) => event.preventDefault()}
             onClick={() => { setQuestion(prompt); workspace.current?.querySelector('textarea')?.focus(); }}>{chip}</button>)}
         </div>}
-        <div className="advisor-composer-scroll max-h-[min(47dvh,22rem)] overflow-auto rounded-[1.45rem]">
+        <div className="advisor-composer-scroll max-h-[min(47dvh,22rem)] overflow-auto px-px py-0.5">
         {draft.previousText && <p className="px-3 py-1 text-xs">A previous draft is available.
           <button type="button" className="ml-2 underline" onClick={() => {
             const previous = draft.previousText!;

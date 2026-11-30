@@ -5,7 +5,7 @@ import type { Db } from '@the-pocket/db';
 import { editPost } from '../content/service.js';
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
-import { MEDIA_BUCKET, MEDIA_MAX_BYTES, MEDIA_TYPES, sha256Hex, sniffImageType, type MediaStore, type MediaType } from './store.js';
+import { MEDIA_BUCKET, MEDIA_MAX_BYTES, MEDIA_TYPES, pinnedPhotoId, readPinnedPhoto, sha256Hex, sniffImageType, type MediaStore, type MediaType } from './store.js';
 import { normalizePracticePhoto, practicePhotoType } from './local.js';
 import { rateLimit } from '../middleware.js';
 
@@ -150,12 +150,20 @@ export function addMediaRoutes(r: PolicyRouter, db: Db, media: MediaStore | unde
     if (!p.success) return badRequest(res, p.error);
     const q = viewQuery.safeParse(req.query);
     if (!q.success) return badRequest(res, q.error);
-    if (!media) return unavailable(res);
     const [v] = await db.query<{ media_path: string | null; media_sha256: string | null }>(
       `SELECT media_path, media_sha256 FROM content_versions WHERE id = $1 AND item_id = $2 AND restaurant_id = $3`,
       [q.data.versionId, p.data.itemId, req.auth!.restaurantId],
     );
     if (!v?.media_path) return fail(res, 404, 'No photo for that version.', 'not_found');
+    const libraryId = pinnedPhotoId(v.media_path);
+    if (libraryId) {
+      const photo = await readPinnedPhoto(db, req.auth!.restaurantId, libraryId, v.media_sha256);
+      if (!photo) return fail(res, 404, 'Photo unavailable.', 'not_found');
+      if (q.data.download === '1') res.attachment(`pocket-photo.${MEDIA_TYPES[photo.type]}`);
+      res.set('Cache-Control', 'private, no-store').type(photo.type).send(photo.bytes);
+      return;
+    }
+    if (!media) return unavailable(res);
     if (media.storePracticePhoto) {
       const bytes = await media.download(v.media_path, MEDIA_MAX_BYTES);
       const type = practicePhotoType(v.media_path);

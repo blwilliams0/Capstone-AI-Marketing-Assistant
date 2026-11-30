@@ -85,6 +85,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const uploading = useRef(false);
+  const [failedFiles, setFailedFiles] = useStagedList(draft?.failedFiles, (value) => { if (draft) draft.failedFiles = value; });
+  const hashes = useRef(draft?.attachmentHashes ?? new Map<string, string>());
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +104,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     textarea.current?.focus();
   }, [recovered]);
   const hasAttachments = Boolean(attachedPhotos.length || documents.length);
-  useEffect(() => onAttachmentsChange?.(hasAttachments || loading), [hasAttachments, loading, onAttachmentsChange]);
+  const hasStagedFiles = hasAttachments || loading || failedFiles.length > 0;
+  useEffect(() => onAttachmentsChange?.(hasStagedFiles), [hasStagedFiles, onAttachmentsChange]);
   async function choosePhotos() {
     setPicker('photos');
     setLoading(true);
@@ -140,43 +143,74 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     };
   }, []);
 
-  async function receive(files: File[]) {
+  async function receive(files: File[], retry?: { file: File; uploadId: string }) {
     if (!files.length) return;
     if (disabled || pending || loading || uploading.current) {
       setError('Wait for the current request or attachment to finish before adding files.');
       return;
     }
-    const { accepted, errors } = prepareAttachments(files,
-      { photo: attachedPhotos.length, document: documents.length }, Boolean(attachmentTools));
-    setError(errors.join(' '));
-    if (!accepted.length) return;
     uploading.current = true;
     setLoading(true);
-    setPicker(undefined);
+    setError('');
     try {
+      const selectedIds = new Set([...attachedPhotos, ...documents].map(({ id }) => id));
+      for (const [hash, id] of hashes.current) if (!selectedIds.has(id)) hashes.current.delete(hash);
+      const unique = new Map<File, string>();
+      const seen = new Set(hashes.current.keys());
+      const errors: string[] = [];
+      for (const file of files.slice(0, 12)) {
+        const check = prepareAttachments([file], { photo: 0, document: 0 }, Boolean(attachmentTools));
+        errors.push(...check.errors);
+        if (!check.accepted.length) continue;
+        const bytes = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        const hash = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        if (seen.has(hash)) {
+          errors.push(`${file.name || 'Pasted photo'} is already attached.`);
+          continue;
+        }
+        seen.add(hash);
+        unique.set(file, hash);
+      }
+      if (files.length > 12) errors.push('Choose up to 12 files at a time. Each message can have three photos and three documents.');
+      const { accepted, errors: limitErrors } = prepareAttachments([...unique.keys()],
+        { photo: attachedPhotos.length, document: documents.length }, Boolean(attachmentTools));
+      errors.push(...limitErrors);
+      setError(errors.join(' '));
+      if (accepted.length) setPicker(undefined);
       for (const [index, { file, kind }] of accepted.entries()) {
         const name = file.name || 'Pasted photo';
+        const uploadId = retry?.uploadId ?? crypto.randomUUID();
         setProgress(`Uploading and processing ${name} (${index + 1} of ${accepted.length})…`);
         try {
+          let attachedId: string;
           if (kind === 'photo') {
             const label = [...name.replace(/\.[^.]+$/, '')].slice(0, 95).join('') || 'Photo';
             const response = await apiFetch('/api/visual/assets', { method: 'POST', body: file,
-              headers: { 'X-Photo-Id': crypto.randomUUID(), 'X-Photo-Label': encodeURIComponent(label) } });
+              headers: { 'X-Photo-Id': uploadId, 'X-Photo-Label': encodeURIComponent(label) } });
             if (!response.ok) throw new Error(await readError(response));
-            attach(await response.json() as VisualAsset);
+            const asset = await response.json() as VisualAsset;
+            attachedId = asset.id;
+            attach(asset);
           } else {
             const response = await apiFetch('/api/assistant/documents', { method: 'POST',
               headers: { 'X-Document-Name': encodeURIComponent(name) }, body: file.slice(0, file.size, 'application/octet-stream') });
             if (!response.ok) throw new Error(await readError(response));
             const attachment = await response.json() as DocumentAttachment;
+            attachedId = attachment.id;
             setDocuments((existing) => [...existing, attachment]);
             setDocumentConsent(false);
           }
+          hashes.current.set(unique.get(file)!, attachedId);
+          if (draft) draft.attachmentHashes = hashes.current;
+          if (retry) setFailedFiles((current) => current.filter((entry) => entry.uploadId !== retry.uploadId));
         } catch (failure) {
+          if (!retry) setFailedFiles((current) => [...current, { file, uploadId }]);
           errors.push(`${name}: ${failure instanceof Error ? failure.message : 'Could not attach this file.'}`);
           setError(errors.join(' '));
         }
       }
+    } catch {
+      setError('Could not read the selected files. Choose them again to retry.');
     } finally {
       uploading.current = false;
       setLoading(false);
@@ -194,7 +228,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const messageIssue = advisorMessageIssue(value, hasAttachments);
   const showCounter = value.length >= ADVISOR_COUNTER_START;
   const showMessageIssue = Boolean(messageIssue && (value.trim() || showCounter));
-  const blocked = disabled || pending || loading || Boolean(messageIssue) || (attachedPhotos.length > 0 && !attachmentTools)
+  const blocked = disabled || pending || loading || failedFiles.length > 0 || Boolean(messageIssue) || (attachedPhotos.length > 0 && !attachmentTools)
     || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent && !remembered);
   const activeAlbum = albums.find((entry) => entry.id === album);
   const send = () => {
@@ -205,12 +239,13 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     setConfirmed(false);
     setDocuments([]);
     setDocumentConsent(false);
+    hashes.current.clear();
     setPicker(undefined);
     textarea.current?.focus();
   };
 
   const tool = 'grid size-11 place-items-center rounded-full border border-studio-linen text-studio-olive hover:bg-studio-linen disabled:opacity-50';
-  return <form data-tour="composer" className={`relative ${home || conversational ? 'editorial-frame' : 'rounded-xl border border-studio-ivory bg-studio-pearl'} p-4 sm:p-5 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
+  return <form data-tour="composer" className={`relative ${home || conversational ? 'editorial-frame studio-composer-frame' : 'rounded-xl border border-studio-ivory bg-studio-pearl'} p-4 sm:p-5 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
     onDragEnter={(event) => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -280,6 +315,13 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     {documentAction && <button type="button" className="mb-2 text-sm underline underline-offset-4"
       disabled={disabled || pending || loading || documents.length >= 3} onClick={() => documentInput.current?.click()}>Upload documents</button>}
     {error && <p role="alert" className="my-2 text-sm text-studio-ink">{error}</p>}
+    {failedFiles.length > 0 && <ul className="my-2 space-y-1 text-sm" aria-label="Attachments that could not be added">
+      {failedFiles.map((entry) => <li className="flex flex-wrap items-center gap-2" key={entry.uploadId}>
+        <span>{entry.file.name || 'Pasted photo'} could not be added.</span>
+        <button type="button" className="underline" disabled={loading || pending} onClick={() => void receive([entry.file], entry)}>Retry</button>
+        <button type="button" className="underline" disabled={loading} onClick={() => setFailedFiles((current) => current.filter((file) => file !== entry))}>Remove</button>
+      </li>)}
+    </ul>}
     {loading && <p role="status" className="text-sm text-studio-muted">{progress || 'Preparing attachments'}</p>}
     <div className="relative mt-2 flex items-center gap-1">
       <input ref={documentInput} type="file" hidden multiple accept=".pdf,.docx,.xlsx,.txt,.csv"
@@ -298,8 +340,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     {picker && <div className="mt-2 space-y-2 rounded-xl border border-studio-ivory p-3 text-sm">
       {picker === 'actions' && <button type="button" className={secondaryButtonClass} disabled={loading}
         onClick={() => documentInput.current?.click()}>Upload documents</button>}
-      {attachmentTools && <PhotoIntake limit={3 - attachedPhotos.length} disabled={disabled || pending || loading}
-        label="Attach selected photos" onConfirm={(files) => receive(files)} />}
+      {attachmentTools && <PhotoIntake auto limit={3 - attachedPhotos.length} disabled={disabled || pending || loading}
+        onConfirm={(files) => receive(files)} />}
       {picker === 'actions' ? attachmentTools && <button type="button" className={`${secondaryButtonClass} ml-2`} disabled={loading} onClick={() => void choosePhotos()}>Choose from Media Library</button> :
         <>
           <label className="block">Album <select className="ml-2 max-w-full rounded border border-studio-ivory p-1" value={album} onChange={(event) => setAlbum(event.target.value)}>

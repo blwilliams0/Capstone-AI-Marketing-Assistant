@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { MeResponse } from '@the-pocket/shared';
+import { useAuth } from '../auth';
 import { ResponsibleUse } from '../advisor/ResponsibleUse';
 import { NotificationSettings } from '../NotificationSettings';
 import { AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Alert, buttonClass, secondaryButtonClass, type PreferenceSaveHandle } from '../ui';
 import { PipaAura } from './PipaAura';
 import { PipaGlass, PipaHandoff } from './pipa-orb/PipaGlass';
-import { readProgress, saveProgress, steps, tourEvent, type TourStep } from './tour';
+import { readProgress, saveProgress, steps, tourEvent, type Progress, type TourStep } from './tour';
 
 const opening = "Welcome to The Pocket's Marketing Studio.";
 const introduction = 'My name is P.I.P.A.';
@@ -136,14 +137,49 @@ function TourPanel({ step, index, count, back, next, skip, exit, show, onRoute }
 }
 
 export function GuidedOnboarding({ me }: { me: MeResponse }) {
-  const [progress, setProgress] = useState(() => readProgress(me));
+  const { apiFetch } = useAuth();
+  const [progress, setProgress] = useState<Progress | undefined>(() => __MOCK_AUTH__ ? readProgress(me) : undefined);
+  const entry = useRef<Promise<Progress | undefined> | undefined>(undefined);
+  const saveQueue = useRef(Promise.resolve());
   const [active, setActive] = useState(false);
   const [personalizing, setPersonalizing] = useState(false);
   const navigation = useNavigate();
   const location = useLocation();
   const available = steps.filter((step) => !step.needs || me.capabilities.includes(step.needs));
-  const index = Math.max(0, available.findIndex((step) => step.id === progress.step));
+  const index = Math.max(0, available.findIndex((step) => step.id === progress?.step));
   const current = available[index]!;
+
+  useEffect(() => {
+    const previous = readProgress(me);
+    if (__MOCK_AUTH__) {
+      if (previous.state === 'welcome') saveProgress(me, { state: 'paused', step: 'today' });
+      return;
+    }
+    let currentEntry = true;
+    entry.current ??= apiFetch('/api/onboarding', {
+      method: 'POST', body: { action: 'enter', previous: previous.state !== 'welcome' ? previous : undefined },
+    }).then(async (response) => response.ok ? await response.json() as Progress : undefined).catch(() => undefined);
+    void entry.current.then((registered) => {
+      if (!currentEntry) return;
+      const next = registered ?? (previous.state !== 'welcome' ? previous : undefined);
+      if (!next) return;
+      saveProgress(me, next.state === 'welcome' ? { state: 'paused', step: 'today' } : next);
+      setProgress(next);
+      window.dispatchEvent(new Event('studio-onboarding-updated'));
+    });
+    return () => { currentEntry = false; };
+  }, [me, apiFetch]);
+
+  function persist(next: Progress) {
+    const saved = readProgress(me);
+    if (saved.state === 'done' && next.state !== 'done') return;
+    saveProgress(me, next);
+    if (!__MOCK_AUTH__) {
+      saveQueue.current = saveQueue.current.then(async () => {
+        await apiFetch('/api/onboarding', { method: 'POST', body: { action: 'save', progress: next } });
+      }).catch(() => {});
+    }
+  }
 
   useEffect(() => {
     function receive(event: Event) {
@@ -153,7 +189,7 @@ export function GuidedOnboarding({ me }: { me: MeResponse }) {
         const stored = readProgress(me);
         const step = available.find((item) => item.id === stored.step) ?? available[0]!;
         const resumed = { state: 'paused' as const, step: step.id };
-        saveProgress(me, resumed); setProgress(resumed); setActive(true);
+        setProgress(resumed); setActive(true);
         navigation(step.route);
       }
     }
@@ -163,17 +199,18 @@ export function GuidedOnboarding({ me }: { me: MeResponse }) {
 
   function go(step: TourStep) {
     const next = { state: 'paused' as const, step: step.id };
-    saveProgress(me, next); setProgress(next); setActive(true);
+    persist(next); setProgress(next); setActive(true);
     const route = location.pathname + location.search + location.hash;
     if (route !== step.route) navigation(step.route);
   }
 
   function complete() {
     const next = { state: 'done' as const };
-    saveProgress(me, next); setProgress(next); setActive(false); setPersonalizing(false);
+    persist(next); setProgress(next); setActive(false); setPersonalizing(false);
     window.dispatchEvent(new Event('studio-onboarding-updated'));
   }
 
+  if (!progress) return null;
   if (progress.state === 'welcome') return <Welcome skip={complete} begin={() => go(available[0]!)} />;
   if (personalizing) return <Personalization advisor={me.capabilities.includes('assistant.use')} complete={complete} />;
   if (!active || progress.state === 'done') return null;

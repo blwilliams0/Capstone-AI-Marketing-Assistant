@@ -42,9 +42,14 @@ const formatDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, 
 export function Home() {
   const { me, apiFetch } = useAuth();
   const navigate = useNavigate();
-  const { active, send } = useAdvisorSubmissions();
+  const { active, navigation, send } = useAdvisorSubmissions();
   const photoAdvice = usePhotoAdviceAvailable();
-  const [question, setQuestion] = useState('');
+  const [draft] = useState(() => {
+    const current = navigation.drafts.get('overview') ?? { text: '' };
+    navigation.drafts.set('overview', current);
+    return current;
+  });
+  const [question, setQuestion] = useState(draft.text);
   const [state, setState] = useState<{ data?: OverviewData; error?: boolean }>({});
   const [attempt, setAttempt] = useState(0);
   const canRead = me?.capabilities.includes('content.view') ?? false;
@@ -109,7 +114,7 @@ export function Home() {
         {can('content.draft') && <Link data-tour="quick-capture" to="/visual?capture=1" className={`${secondaryButtonClass} inline-flex items-center gap-2`}><StudioIcon name="photo" />Quick Capture</Link>}
       </header>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(17rem,1fr)]">
-        {can('assistant.use') && <Composer home value={question} onChange={setQuestion} pending={Boolean(active)}
+        {can('assistant.use') && <Composer home value={question} draft={draft} onChange={(value) => { draft.text = value; setQuestion(value); }} pending={Boolean(active)}
           attachmentTools={photoAdvice && can('content.draft')}
           onSend={(input) => {
             if (!send({ ...input, structuredReview: true })) return false;

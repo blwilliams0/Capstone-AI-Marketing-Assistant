@@ -34,7 +34,7 @@ async function enter(viewport) {
   const page = await browser.newPage({ viewport });
   await page.addInitScript(() => {
     sessionStorage.setItem('the-pocket-mock-role', 'admin');
-    localStorage.setItem('pocket.pipa.onboarding.v1.00000000-0000-0000-0000-00000000d3a0.00000000-0000-0000-0000-000000000001', '{"state":"done"}');
+    sessionStorage.setItem('pocket.pipa.onboarding.v1.00000000-0000-0000-0000-00000000d3a0.00000000-0000-0000-0000-000000000001', '{"state":"done"}');
   });
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   return page;

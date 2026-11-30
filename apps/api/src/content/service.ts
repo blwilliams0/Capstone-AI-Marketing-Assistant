@@ -1,3 +1,4 @@
+import { visibleAsset } from '../media/collections.js';
 import { MOCK_RESTAURANT_ID } from '../auth/authenticator.js';
 import type { Db } from '@the-pocket/db';
 import type {
@@ -388,11 +389,13 @@ export interface CreatePostInput {
   caption: string;
   photoPlan?: string;
   scheduledFor?: string;
+  photoAssetId?: string;
+  creationId?: string;
   sourceVersionIds: string[];
   origin: PostVersionView['origin'];
 }
 
-export async function createPost(db: Db, actor: AuthContext, input: CreatePostInput, requestId?: string): Promise<{ itemId: string; versionId: string } | 'invalid_sources'> {
+export async function createPost(db: Db, actor: AuthContext, input: CreatePostInput, requestId?: string): Promise<{ itemId: string; versionId: string } | 'invalid_sources' | 'photo_unavailable' | 'creation_conflict'> {
   return db.transaction(async (tx) => {
     const ids = [...new Set(input.sourceVersionIds)];
     if (ids.length > 0) {
@@ -404,16 +407,35 @@ export async function createPost(db: Db, actor: AuthContext, input: CreatePostIn
       if (ok.length !== ids.length) return 'invalid_sources' as const;
     }
     const title = (input.title || input.angle || input.caption.split('\n')[0] || 'Untitled post').slice(0, 120);
-    const [item] = await tx.query<{ id: string }>(`INSERT INTO content_items (restaurant_id, title, created_by, is_demonstration) VALUES ($1, $2, $3, $4) RETURNING id`, [
-      actor.restaurantId,
-      title,
-      actor.userId,
-      actor.restaurantId === MOCK_RESTAURANT_ID || /^demo/i.test(title),
+    const photoPath = input.photoAssetId ? `visual-assets/${input.photoAssetId}` : null;
+    const [photo] = input.photoAssetId ? await tx.query<{ sha256: string }>(
+      `SELECT a.sha256 FROM visual_assets a WHERE ${visibleAsset} AND a.id=$4`,
+      [actor.restaurantId, actor.userId, actor.role === 'admin', input.photoAssetId],
+    ) : [];
+    const [item] = await tx.query<{ id: string }>(`INSERT INTO content_items (id, restaurant_id, title, created_by, is_demonstration)
+      SELECT coalesce($5::uuid, gen_random_uuid()), $1, $2, $3, $4 WHERE $6::boolean
+      ON CONFLICT (id) DO NOTHING RETURNING id`, [actor.restaurantId, title, actor.userId,
+      actor.restaurantId === MOCK_RESTAURANT_ID || /^demo/i.test(title), input.creationId ?? null, !input.photoAssetId || Boolean(photo),
     ]);
+    if (!item) {
+      const [saved] = input.creationId ? await tx.query<{ id: string; versionId: string }>(`
+        SELECT i.id, v.id AS "versionId" FROM content_items i
+        JOIN content_versions v ON v.item_id=i.id AND v.restaurant_id=i.restaurant_id AND v.version=1
+        WHERE i.id=$1 AND i.restaurant_id=$2 AND i.created_by=$3 AND i.title=$4
+          AND v.channel=$5 AND v.audience=$6 AND v.angle=$7 AND v.caption=$8 AND v.photo_plan=$9
+          AND v.scheduled_for IS NOT DISTINCT FROM $10::timestamptz AND v.knowledge_version_ids=$11::uuid[]
+          AND v.origin=$12 AND v.media_path IS NOT DISTINCT FROM $13::text`,
+        [input.creationId, actor.restaurantId, actor.userId, title, input.channel, input.audience, input.angle ?? '',
+          input.caption, input.photoPlan ?? '', input.scheduledFor ?? null, ids, input.origin, photoPath]) : [];
+      if (saved) return { itemId: saved.id, versionId: saved.versionId };
+      return input.photoAssetId && !photo ? 'photo_unavailable' as const : 'creation_conflict' as const;
+    }
     const [v] = await tx.query<{ id: string; digest: string }>(
-      `INSERT INTO content_versions (item_id, restaurant_id, version, channel, audience, angle, caption, photo_plan, scheduled_for, knowledge_version_ids, origin, created_by)
-       VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9::uuid[], $10, $11) RETURNING id, digest`,
-      [item!.id, actor.restaurantId, input.channel, input.audience, input.angle ?? '', input.caption, input.photoPlan ?? '', input.scheduledFor ?? null, ids, input.origin, actor.userId],
+      `INSERT INTO content_versions (item_id, restaurant_id, version, channel, audience, angle, caption, photo_plan, scheduled_for,
+           knowledge_version_ids, origin, created_by, media_path, media_sha256)
+       VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9::uuid[], $10, $11, $12, $13) RETURNING id, digest`,
+      [item.id, actor.restaurantId, input.channel, input.audience, input.angle ?? '', input.caption, input.photoPlan ?? '',
+        input.scheduledFor ?? null, ids, input.origin, actor.userId, photoPath, photo?.sha256 ?? null],
     );
     await recordAudit(tx, {
       restaurantId: actor.restaurantId,
@@ -615,7 +637,8 @@ export async function archivePost(
   actor: AuthContext,
   itemId: string,
   requestId?: string,
-): Promise<'archived' | 'not_found' | 'already_archived' | 'posted' | 'not_allowed'> {
+  withdrawPending = false,
+): Promise<'archived' | 'not_found' | 'already_archived' | 'posted' | 'not_allowed' | 'approval_changed' | 'confirm_withdrawal'> {
   return db.transaction(async (tx) => {
     const [item] = await tx.query<{ archived_at: unknown; created_by: string }>(
       `SELECT archived_at, created_by FROM content_items WHERE id = $1 AND restaurant_id = $2 FOR UPDATE`,
@@ -625,14 +648,18 @@ export async function archivePost(
     if (item.created_by !== actor.userId && !actor.capabilities.includes('post.approve')) return 'not_allowed' as const;
     if (item.archived_at) return 'already_archived' as const;
     if ((await tx.query(`SELECT 1 FROM post_records WHERE item_id = $1`, [itemId])).length) return 'posted' as const;
-    await tx.query(`UPDATE approval_requests SET status = 'withdrawn', closed_by = $2, closed_at = now() WHERE item_id = $1 AND status = 'pending'`, [
-      itemId,
-      actor.userId,
-    ]);
-    await tx.query(`UPDATE approval_requests SET status = 'superseded', closed_by = $2, closed_at = now() WHERE item_id = $1 AND status = 'approved'`, [
-      itemId,
-      actor.userId,
-    ]);
+    const [approval] = await tx.query<{ id: string; status: string; requested_by: string }>(
+      `SELECT id, status, requested_by FROM approval_requests WHERE item_id=$1 AND restaurant_id=$2
+       AND status IN ('pending','approved') FOR UPDATE`, [itemId, actor.restaurantId],
+    );
+    if (approval?.status === 'approved' || (withdrawPending && !approval)) return 'approval_changed' as const;
+    if (approval) {
+      if (!withdrawPending) return 'confirm_withdrawal' as const;
+      if (approval.requested_by !== actor.userId && actor.role !== 'admin') return 'not_allowed' as const;
+      await tx.query(`UPDATE approval_requests SET status='withdrawn', closed_by=$2, closed_at=now() WHERE id=$1`, [approval.id, actor.userId]);
+      await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, action: 'post.withdrawn',
+        targetType: 'approval_request', targetId: approval.id, details: { itemId }, requestId });
+    }
     await tx.query(`UPDATE content_items SET archived_at = now(), archived_by = $2 WHERE id = $1`, [itemId, actor.userId]);
     await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, action: 'post.archived', targetType: 'content_item', targetId: itemId, requestId });
     return 'archived' as const;

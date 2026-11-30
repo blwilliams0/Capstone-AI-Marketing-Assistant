@@ -1,4 +1,5 @@
 import type { Capability, MeResponse } from '@the-pocket/shared';
+import { onboardingStoragePrefix } from './storage';
 
 export interface TourStep {
   id: string;
@@ -33,13 +34,12 @@ export const steps: readonly TourStep[] = [
 export const tourEvent = 'studio-onboarding';
 export type Progress = { state: 'welcome' | 'done' | 'paused'; step?: string };
 
-function key(me: MeResponse) {
-  return `pocket.pipa.onboarding.v1.${me.restaurantId}.${me.userId}`;
-}
+const key = (me: MeResponse) => `${onboardingStoragePrefix}${me.restaurantId}.${me.userId}`;
+const storage = () => __MOCK_AUTH__ ? sessionStorage : localStorage;
 
 export function readProgress(me: MeResponse): Progress {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(key(me)) ?? 'null');
+    const raw: unknown = JSON.parse(storage().getItem(key(me)) ?? 'null');
     if (raw && typeof raw === 'object' && 'state' in raw) {
       if (raw.state === 'done') return { state: 'done' };
       if (raw.state === 'paused' && 'step' in raw && typeof raw.step === 'string') return { state: 'paused', step: raw.step };
@@ -49,5 +49,5 @@ export function readProgress(me: MeResponse): Progress {
 }
 
 export function saveProgress(me: MeResponse, progress: Progress) {
-  try { localStorage.setItem(key(me), JSON.stringify(progress)); } catch { /* This visit keeps its in-memory progress. */ }
+  try { storage().setItem(key(me), JSON.stringify(progress)); } catch { /* This visit keeps its in-memory progress. */ }
 }

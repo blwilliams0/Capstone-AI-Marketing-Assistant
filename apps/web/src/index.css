@@ -77,6 +77,7 @@
     background: var(--color-studio-pearl);
     box-shadow: inset 0 0 0 3px var(--color-studio-pearl), inset 0 0 0 4px rgb(130 110 85 / 15%), 0 9px 26px rgb(39 31 19 / 5%);
   }
+  .studio-composer-frame { border-radius: 1.35rem; }
   .studio-nav-group + .studio-nav-group { border-top: 1px solid rgb(214 199 170 / 26%); }
 }
 @keyframes studio-stir {

@@ -159,7 +159,7 @@ export function Layout() {
           onClick={() => changeMode('expanded')}><StudioIcon name="right" /></button>}
         <Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}><Outlet /></Suspense>
       </main>
-      <Suspense fallback={null}><GuidedOnboarding me={me} /></Suspense>
+      <Suspense fallback={null}><GuidedOnboarding key={me.restaurantId + me.userId} me={me} /></Suspense>
     </div>
   );
 }
