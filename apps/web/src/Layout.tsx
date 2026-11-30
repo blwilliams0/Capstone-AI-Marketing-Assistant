@@ -4,6 +4,7 @@ import type { Capability } from '@the-pocket/shared';
 import { StudioIcon, iconPaths } from './advisor/Composer';
 import { InstallGuidance, StudioIdentity } from './ui';
 import { useAuth } from './auth';
+import { freshAdvisorConversation } from './advisor/submissions';
 
 const GuidedOnboarding = lazy(() => import('./onboarding/GuidedOnboarding').then((module) => ({ default: module.GuidedOnboarding })));
 
@@ -127,7 +128,8 @@ export function Layout() {
                           || (path !== '/' && pathname.startsWith(`${path}/`));
                       return (
                         <li key={to}>
-                          <Link to={to} title={label} aria-label={label} aria-current={active ? 'page' : false} onClick={closeMenu}
+                          <Link to={to} state={to === '/assistant' && pathname === to ? freshAdvisorConversation : undefined}
+                            title={label} aria-label={label} aria-current={active ? 'page' : false} onClick={closeMenu}
                             className={`relative flex min-h-10 items-center gap-2 rounded-md px-3 py-1 text-[0.82rem] ${mode === 'rail' ? 'lg:justify-center' : ''} ${active ? 'bg-studio-black-olive font-bold text-white ring-1 ring-studio-ivory/65' : 'hover:bg-studio-french'}`}>
                             <StudioIcon name={icon} /><span className={mode === 'rail' ? 'lg:sr-only' : ''}>{label}</span>
                           </Link>

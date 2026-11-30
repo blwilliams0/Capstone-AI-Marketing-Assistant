@@ -14,6 +14,12 @@ export interface ContextLimits {
 
 export const DEFAULT_LIMITS: ContextLimits = { maxSections: 8, sectionTokenBudget: 6000 };
 
+const brandQueries = {
+  creative: 'photography imagery framing lighting composition editorial instagram visual identity',
+  copy: 'brand voice tone messaging captions editorial writing copywriting',
+};
+export type BrandContextPurpose = keyof typeof brandQueries;
+
 /** The brand core only (approved, current brand rules and facts), keyed D1, D2... in a stable order. */
 export async function brandCoreDocuments(db: Db, restaurantId: string): Promise<AiDocument[]> {
   const core = await getBrandCore(db, restaurantId);
@@ -40,6 +46,7 @@ export async function buildContext(
   query: string,
   limits: ContextLimits = DEFAULT_LIMITS,
   previousQuestion?: string,
+  brandPurpose?: BrandContextPurpose,
 ): Promise<AiDocument[]> {
   const docs = await brandCoreDocuments(db, restaurantId);
   const included = new Set(docs.map((d) => d.versionId));
@@ -48,6 +55,13 @@ export async function buildContext(
     const fallback = await searchSections(db, restaurantId, previousQuestion, 3);
     const primary = new Set(hits.map((hit) => hit.versionId + ':' + hit.heading));
     hits.push(...fallback.filter((hit) => !primary.has(hit.versionId + ':' + hit.heading)));
+  }
+  if (brandPurpose) {
+    // A long instruction or indirect visual request can miss a standing brand rule in free-text search.
+    const search = await searchSections(db, restaurantId, brandQueries[brandPurpose], 6, ['brand_rule']);
+    const primary = new Set(hits.map(hit => hit.sectionId));
+    const guidance = search.filter(hit => !primary.has(hit.sectionId) && !included.has(hit.versionId)).slice(0, 2);
+    hits.splice(Math.floor(limits.maxSections / 2), 0, ...guidance);
   }
   let used = 0;
   let added = 0;

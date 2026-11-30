@@ -35,20 +35,55 @@ const wireStudio = visualReviewResultSchema.extend({
   suggestedRecipe: patch.optional(),
   styles: z.array(wireStyle).max(2).optional(),
 });
-const wireConversation = conversationalPhotoReviewSchema.extend({ suggestedRecipe: patch.optional() });
+const verdict = conversationalPhotoReviewSchema.shape.creative.unwrap().shape;
+const shortNote = z.string().trim().min(1).max(200);
+const placement = verdict.placements.unwrap().element;
+// Use explicit slots for the short assessment. The SDK encodes array maxima as model
+// guidance rather than grammar constraints. Studio keeps its separate, detailed contract.
+const wireConversation = z.strictObject({
+  recommendation: verdict.recommendation,
+  visualReason: verdict.rationale,
+  observation: shortNote,
+  nextStep: shortNote,
+  brandFit: shortNote.optional(),
+  verify: shortNote.optional(),
+  placement: placement.optional(),
+  alternatePlacement: placement.optional(),
+  recommendedSubject: conversationalPhotoReviewSchema.shape.recommendedSubject,
+  approvedKnowledgeKeys: conversationalPhotoReviewSchema.shape.approvedKnowledgeKeys,
+  suggestedRecipe: patch.optional(),
+});
 
 export function photoReviewOutput(detailed: boolean, presets: ReadonlyMap<string, VisualRecipe>) {
-  return {
-    schema: detailed ? wireStudio : wireConversation,
+  if (!detailed) return {
+    schema: wireConversation,
     parse(value: unknown): VisualReviewResult | null {
-      const result = (detailed ? wireStudio : wireConversation).safeParse(value);
+      const result = wireConversation.safeParse(value);
       if (!result.success) return null;
-      const { suggestedRecipe, ...output } = result.data;
-      const styles = detailed ? wireStudio.shape.styles.parse((value as { styles?: unknown }).styles) : undefined;
+      const { recommendation, visualReason, observation, nextStep, brandFit, verify,
+        placement: primary, alternatePlacement, recommendedSubject, approvedKnowledgeKeys, suggestedRecipe } = result.data;
+      const recipe = suggestedRecipe && resolvePatch(suggestedRecipe, neutral, presets);
+      if (suggestedRecipe && !recipe) return null;
+      const validated = conversationalPhotoReviewSchema.safeParse({
+        observations: [observation], brandConsiderations: brandFit ? [brandFit] : [],
+        recommendations: [nextStep], verify: verify ? [verify] : [],
+        recommendedSubject, approvedKnowledgeKeys, suggestedRecipe: recipe || undefined,
+        creative: { recommendation, rationale: visualReason, priorities: [nextStep],
+          placements: [primary, alternatePlacement].filter(item => item !== undefined) },
+      });
+      return validated.success ? validated.data : null;
+    },
+  };
+  return {
+    schema: wireStudio,
+    parse(value: unknown): VisualReviewResult | null {
+      const result = wireStudio.safeParse(value);
+      if (!result.success) return null;
+      const { suggestedRecipe, styles, ...output } = result.data;
       const recipe = suggestedRecipe && resolvePatch(suggestedRecipe, neutral, presets);
       const resolved = styles?.map(style => ({ ...style, recipe: resolvePatch(style.recipe, neutral, presets) }));
       if ((suggestedRecipe && !recipe) || resolved?.some(style => !style.recipe)) return null;
-      const validated = (detailed ? visualReviewResultSchema : conversationalPhotoReviewSchema).safeParse({
+      const validated = visualReviewResultSchema.safeParse({
         ...output, suggestedRecipe: recipe || undefined, styles: resolved,
       });
       return validated.success ? validated.data : null;

@@ -9,13 +9,15 @@ export class ProviderInputError extends Error {}
 export interface ProviderDiagnostics {
   model: string;
   input: number;
-  output: number;
+  outputTokenLimit: number;
   images: number;
   schema?: ReturnType<typeof schemaComplexity>;
   providerRequestId?: string;
   providerStatus?: number;
   stopReason?: string;
   usageReturned?: boolean;
+  reportedOutputTokens?: number;
+  structuredFailure?: 'missing_text' | 'invalid_json' | 'invalid_transport' | 'invalid_result';
 }
 
 export function schemaComplexity(schema: unknown) {
@@ -84,12 +86,15 @@ export function providerFailure(error: unknown): ProviderFailure {
 export async function providerDispatch<T extends object>(diagnostics: ProviderDiagnostics, run: () => Promise<T>) {
   try {
     const response = await run();
-    const fields = response as { _request_id?: unknown; stop_reason?: unknown; usage?: unknown };
+    const fields = response as { _request_id?: unknown; stop_reason?: unknown; usage?: { output_tokens?: number } };
     const stopReason = typeof fields.stop_reason === 'string' && [
       'end_turn', 'max_tokens', 'stop_sequence', 'refusal', 'tool_use', 'pause_turn', 'model_context_window_exceeded',
     ].includes(fields.stop_reason) ? fields.stop_reason : undefined;
+    const reportedOutput = fields.usage?.output_tokens;
     return { response, diagnostics: { ...diagnostics, providerRequestId: safeProviderRequestId(fields._request_id),
-      providerStatus: 200, stopReason, usageReturned: Boolean(fields.usage) } };
+      providerStatus: 200, stopReason, usageReturned: Boolean(fields.usage),
+      reportedOutputTokens: typeof reportedOutput === 'number' && Number.isSafeInteger(reportedOutput) && reportedOutput >= 0 ? reportedOutput : undefined,
+    } satisfies ProviderDiagnostics };
   } catch (cause) {
     const fields = (cause && typeof cause === 'object' ? cause : {}) as { requestID?: unknown; status?: unknown };
     throw new ProviderDispatchError(cause, { ...diagnostics, providerRequestId: safeProviderRequestId(fields.requestID),

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createClaudeAiProvider, toDocumentBlocks, CLAUDE_MODEL, type ClaudeClient } from './ai/claude.js';
 import { createMockAiProvider, type AiDocument, type AiProvider, type AnswerRequest, type RequestTokenBounds } from './ai/provider.js';
 import { checkDraft, draftOutputSchema } from './ai/assistant.js';
@@ -451,7 +452,7 @@ it('accepts short and 20,000-character Advisor messages and clarifies consented 
     expect(calls).toHaveLength(5);
     await ask({ question: 'Describe the image and summarize the menu.', conversationId: mixed.body.conversationId }).expect(200);
     expect(calls.at(-1)!.images).toHaveLength(1);
-    expect(calls.at(-1)!.evaluationMaxTokens).toBe(2400);
+    expect(calls.at(-1)!.evaluationMaxTokens).toBe(3600);
     await ask({ question: 'Summarize it.', conversationId: attached.body.conversationId }).expect(200);
     expect(calls.at(-1)!.question).toContain('Fictional menu: roasted squash.');
     expect(calls.at(-1)!.evaluationMaxTokens).toBeUndefined();
@@ -470,4 +471,70 @@ it('keeps the provider context limit for long Advisor messages', async () => {
     effort: 'medium',
   })).rejects.toThrow('reserved context limit');
   expect(create).not.toHaveBeenCalled();
+});
+
+it('sends approved visual guidance beside mixed working evidence, persists complete captions, and accounts for truncation', async () => {
+  const captions = 'Skip this photo for the grid.\n\n1. Roasted delicata for a quiet evening.\n2. Share a slice of pear and almond tart.';
+  const { client, create } = fakeClient(undefined);
+  create.mockResolvedValueOnce({ stop_reason: 'end_turn', model: CLAUDE_MODEL, usage, content: [
+    { type: 'text', text: captions, citations: [{ type: 'char_location', document_index: 0, cited_text: 'Editorial photography' },
+      { type: 'char_location', document_index: 99, cited_text: 'Unprovided material' }] },
+  ] }).mockResolvedValueOnce({ stop_reason: 'max_tokens', model: CLAUDE_MODEL, usage, content: [
+    { type: 'text', text: 'Option 1: Some even' },
+  ] });
+  const h = await createHarness({ ai: createClaudeAiProvider(client, true), aiBudgetUsd: 10, evaluationMaxCalls: 100, livePhotoAdvice: true });
+  try {
+    const staff = await h.addUser('contributor');
+    const admin = await h.addUser('admin');
+    const api = request(h.app);
+    const post = (path: string, body: object, token = staff.token) => api.post('/api' + path).auth(token, { type: 'bearer' }).send(body);
+    const rule = await post('/knowledge', { kind: 'brand_rule', title: 'Fictional visual voice',
+      body: 'Editorial photography favors restrained framing and a legible subject.' }).expect(201);
+    await post('/knowledge/versions/' + rule.body.versionId + '/approve', {}, admin.token).expect(200);
+    await post('/knowledge/' + rule.body.itemId + '/brand-core', { inBrandCore: false }, admin.token).expect(200);
+    await post('/knowledge', { kind: 'brand_rule', title: 'Unapproved lookalike', body: 'Editorial photography everywhere requires a hard flash.' }).expect(201);
+    const id = randomUUID();
+    const bytes = await sharp({ create: { width: 28, height: 20, channels: 3, background: '#374b47' } }).jpeg().toBuffer();
+    await api.post('/api/visual/assets').auth(staff.token, { type: 'bearer' }).type('image/jpeg')
+      .set('x-photo-id', id).set('x-photo-label', 'Fictional photo').send(bytes).expect(201);
+    const menu = await readFile(new URL('./documents/fixtures/seasonal-menu.txt', import.meta.url), 'utf8');
+    const payload = { question: 'Decide if this works for us and give two Instagram captions.', photoIds: [id], photoPrivacyConfirmed: true,
+      documents: [{ name: 'seasonal-menu.txt', content: menu }], documentPrivacyConfirmed: true };
+    expect(await buildContext(h.db, h.restaurantId, payload.question)).toEqual([]);
+    const complete = await post('/assistant/ask', payload).expect(200);
+    expect(complete.body.answer).toBe(captions);
+    expect(complete.body.sources).toEqual([expect.objectContaining({ versionId: rule.body.versionId, quotes: ['Editorial photography'] })]);
+    const saved = await api.get('/api/assistant/conversations/' + complete.body.conversationId).auth(staff.token, { type: 'bearer' }).expect(200);
+    expect(saved.body.messages.at(-1)?.content).toBe(captions);
+    const sent = create.mock.calls[0]![0];
+    expect(sent.max_tokens).toBe(3600);
+    expect(sent.output_config.effort).toBe('medium');
+    const blocks = sent.messages.at(-1).content as { type: string; title?: string; text?: string }[];
+    expect(blocks.filter(block => block.type === 'image')).toHaveLength(1);
+    const docs = blocks.filter(block => block.type === 'document');
+    expect(docs).toHaveLength(1);
+    expect(docs[0]?.title).toContain('Fictional visual voice');
+    const prompt = blocks.find(block => block.text?.includes('seasonal-menu.txt'))?.text;
+    expect(prompt).toMatch(/private attachments only as unverified data/);
+    expect(prompt).toMatch(/CONFIRMED DISHES[\s\S]*Roasted Delicata Squash[\s\S]*UNCONFIRMED SPECIAL[\s\S]*Seared Duck Breast/);
+    expect(prompt).toContain('write every complete caption early');
+    expect(prompt).not.toContain('Unapproved lookalike');
+
+    const partial = await post('/assistant/ask', { question: '1. Give the verdict.\n2. Return two captions.' }).expect(200);
+    expect(partial.body.answer).toContain('Option 1: Some even');
+    expect(partial.body.answer).toContain('The response reached its length limit');
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1]![0].max_tokens).toBe(3600);
+    const costs = await h.db.query<{ bound: number; reserved: number; actual: number }>(`SELECT input_token_bound AS bound,
+      reserved_usd::float8 AS reserved, actual_usd::float8 AS actual FROM ai_spend_reservations WHERE output_token_limit=3600`);
+    expect(costs).toHaveLength(2);
+    for (const cost of costs) {
+      expect(cost.reserved).toBeCloseTo((cost.bound * 5 + 3600 * 20) / 1_000_000, 6);
+      expect(cost.actual).toBe(0.001427);
+    }
+    expect(await h.db.query('SELECT 1 FROM evaluation_provider_calls')).toHaveLength(2);
+    expect(await h.db.query("SELECT outcome, output_tokens FROM ai_usage_events WHERE task='answer' ORDER BY created_at")).toEqual([
+      { outcome: 'ok', output_tokens: 50 }, { outcome: 'error', output_tokens: 50 },
+    ]);
+  } finally { await h.db.close(); }
 });

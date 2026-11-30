@@ -5,7 +5,7 @@ import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
 import { PipaResponse } from '../advisor/PipaResponse';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
 import { Composer, PhotoAttachment, ThinkingBowl } from '../advisor/Composer';
-import { advisorResumeMs, submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
+import { advisorResumeMs, freshAdvisorConversation, submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -84,7 +84,7 @@ export function Assistant() {
   const navigate = useNavigate();
   const handoff = location.state as {
     question?: string; draftQuestion?: string; assetId?: string; conversationId?: string; feedEvaluationId?: string;
-    startedFromOverview?: boolean;
+    startedFromOverview?: boolean; freshConversation?: boolean; failedStartId?: string;
   } | null;
   const params = new URLSearchParams(location.search);
   const conversationId = params.get('conversation') ?? undefined;
@@ -96,7 +96,7 @@ export function Assistant() {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [loaded, setLoaded] = useState<{ id: string; receiptId?: string; details: ConversationDetails }>();
   const [revision, setRevision] = useState(0);
-  const draftKey = conversationId ?? '';
+  const draftKey = conversationId ?? navigation.startId;
   if (!navigation.drafts.has(draftKey)) navigation.drafts.set(draftKey, { text: '' });
   const draft = navigation.drafts.get(draftKey)!;
   const { text: question, recovered } = draft;
@@ -134,8 +134,10 @@ export function Assistant() {
   const [renaming, setRenaming] = useState(false);
   const [moreLoading, setMoreLoading] = useState(false);
   const [preference, setPreference] = useState<AdvisorPreference>();
+  const matchesSelection = (attempt: { conversationId?: string; startId?: string }) =>
+    attempt.conversationId === conversationId && (conversationId !== undefined || attempt.startId === draftKey);
   const receipt = saved && (saved.result.conversationId === conversationId ||
-    (saved.conversationId === undefined && conversationId === undefined)) ? saved : undefined;
+    matchesSelection(saved)) ? saved : undefined;
   const receiptId = receipt?.id;
   const current = loaded?.id === conversationId ? loaded : undefined;
   const details = current?.details;
@@ -149,8 +151,10 @@ export function Assistant() {
   const creativeEvents = (details?.creativeEvents ?? []).filter((event) => event.kind !== 'review');
   const feed = details?.feed;
   const busy = Boolean(active);
-  const pending = active && active.conversationId === conversationId ? active : undefined;
-  const relevantFailures = failures.filter((failure) => failure.conversationId === conversationId && failure.id !== recovered?.id);
+  const pending = active && matchesSelection(active) ? active : undefined;
+  const relevantFailures = failures.filter((failure) => matchesSelection(failure) && failure.id !== recovered?.id);
+  const failedStarts = [...new Map(failures.flatMap(failure => failure.startId && failure.startId !== draftKey
+    ? [[failure.startId, failure] as const] : [])).values()].reverse();
   const turns = conversationTurns(details);
   if (receipt && !receipt.reconciled && current?.receiptId !== receipt.id) {
     const turn = savedTurn(receipt);
@@ -272,11 +276,29 @@ export function Assistant() {
     next.set('conversation', receipt.result.conversationId);
     if (!navigation.drafts.has(receipt.result.conversationId)) {
       navigation.drafts.set(receipt.result.conversationId, draft);
-      navigation.drafts.delete('');
+      navigation.drafts.delete(draftKey);
     }
     acknowledgeStart();
     navigate(`/assistant?${next}`, { replace: true });
-  }, [receipt, conversationId, handoff, location.search, acknowledgeStart, navigate, navigation, draft]);
+  }, [receipt, conversationId, handoff, location.search, acknowledgeStart, navigate, navigation, draft, draftKey]);
+
+  const freshAction = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if ((!handoff?.freshConversation && !handoff?.failedStartId) || freshAction.current === location.key) return;
+    freshAction.current = location.key;
+    navigation.recent = undefined;
+    navigation.drafts.delete(navigation.startId);
+    navigation.startId = handoff.failedStartId ?? crypto.randomUUID();
+    restored.current = undefined;
+    pipaOrigin.current = undefined;
+    setError(null);
+    setLoaded(undefined);
+    setAttachmentPreview(undefined);
+    setPhotoTask(undefined);
+    setDraftAttachments(false);
+    if (panel.current) panel.current.open = false;
+    navigate('/assistant', { replace: true, state: null });
+  }, [handoff, location.key, navigate, navigation]);
 
   useEffect(() => {
     if (typeof handoff?.draftQuestion === 'string' && consumed.current !== location.key) {
@@ -303,7 +325,7 @@ export function Assistant() {
     ...(pending ? [{ kind: 'pending' as const, turn: pending }] : []),
   ].sort((left, right) => Date.parse(left.turn.createdAt) - Date.parse(right.turn.createdAt));
   const latestId = timeline.at(-1)?.turn.id;
-  useLayoutEffect(() => { nearBottom.current = true; }, [conversationId]);
+  useLayoutEffect(() => { nearBottom.current = true; }, [draftKey]);
   useLayoutEffect(() => {
     if (latestId && nearBottom.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [latestId, conversationId]);
@@ -371,22 +393,6 @@ export function Assistant() {
     finally { setRenaming(false); }
   }
 
-  function newConversation() {
-    if (busy || opening || (!conversationId && draftAttachments)) return;
-    navigation.recent = undefined;
-    if (!conversationId) setQuestion('');
-    setError(null);
-    setLoaded(undefined);
-    setAttachmentPreview(undefined);
-    setPhotoTask(undefined);
-    setRecovered(undefined);
-    if (conversationId || mode) {
-      restored.current = undefined;
-      navigate('/assistant', { replace: true });
-    }
-    if (panel.current) panel.current.open = false;
-  }
-
   return <div ref={workspace} className="advisor-workspace mx-auto flex min-w-0 max-w-5xl flex-col gap-2">
       <div className="relative z-30 flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-studio-ivory/65 pb-2">
         {!landing ? <h1 data-tour="advisor" className="text-2xl leading-tight">{title}</h1> : <span />}
@@ -412,9 +418,9 @@ export function Assistant() {
               <details className="rounded-md border border-studio-ivory/45">
                 <summary className="min-h-10 cursor-pointer px-2 py-2 text-sm font-bold">Recent Chats</summary>
                 <div className="space-y-2 bg-studio-black-olive p-2">
-                  <button type="button" className="min-h-9 w-full rounded bg-studio-pearl text-center text-sm font-bold text-studio-olive disabled:opacity-45"
-                    disabled={busy || opening || (!conversationId && draftAttachments)} onClick={newConversation}>New conversation</button>
-                  {!history.length && <p className="px-1 text-xs">No conversations yet.</p>}
+                  <button type="button" className="min-h-9 w-full rounded bg-studio-pearl text-center text-sm font-bold text-studio-olive"
+                    onClick={() => navigate('/assistant', { replace: true, state: freshAdvisorConversation })}>New conversation</button>
+                  {!history.length && !failedStarts.length && <p className="px-1 text-xs">No conversations yet.</p>}
                   {history.length > 0 && <input type="search" aria-label="Filter loaded conversations" placeholder="Find loaded chats"
                     className="w-full rounded bg-studio-pearl p-1.5 text-sm" value={chatFilter} onChange={(event) => setChatFilter(event.target.value)} />}
                   {rename && <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void saveDescription(); }}>
@@ -427,6 +433,13 @@ export function Assistant() {
                     <p className="text-xs">Leave blank to use the automatic description.</p>
                   </form>}
                   <ul className="max-h-45 space-y-1 overflow-auto">
+                    {failedStarts.map((failure) => <li key={failure.startId}>
+                      <button type="button" className="min-h-9 w-full break-words rounded px-2 text-left text-sm hover:bg-studio-olive"
+                        onClick={() => navigate('/assistant', { state: { failedStartId: failure.startId } })}>
+                        <span className="block">Unfinished conversation</span>
+                        <span className="block text-xs">{submittedText(failure).slice(0, 80)}</span>
+                      </button>
+                    </li>)}
                     {history.filter(chat => !chatFilter.trim() || chat.description?.toLowerCase().includes(chatFilter.trim().toLowerCase()))
                       .map((chat) => <li key={chat.id} className="flex items-center"><button type="button" aria-current={chat.id === conversationId ? 'true' : undefined}
                       className={`min-h-9 w-full rounded px-2 text-left text-sm hover:bg-studio-olive ${chat.id === conversationId ? 'bg-studio-olive font-bold' : ''}`}

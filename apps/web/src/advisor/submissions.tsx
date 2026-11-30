@@ -22,6 +22,7 @@ export interface AdvisorSubmission extends AdvisorInput {
 interface Attempt extends AdvisorSubmission {
   id: string;
   createdAt: string;
+  startId?: string;
 }
 
 type InFlight = Attempt & { stopped?: boolean };
@@ -36,10 +37,12 @@ export interface AdvisorDraft {
 
 interface AdvisorNavigation {
   recent?: { search: string; time: number };
+  startId: string;
   drafts: Map<string, AdvisorDraft>;
   revealed: Set<string>;
 }
 export const advisorResumeMs = 30 * 60_000;
+export const freshAdvisorConversation = { freshConversation: true } as const;
 
 interface Submissions {
   navigation: AdvisorNavigation;
@@ -67,7 +70,7 @@ interface ReviewResponse {
 
 export function AdvisorSubmissions({ children }: { children: ReactNode }) {
   const { apiFetch } = useAuth();
-  const navigation = useRef<AdvisorNavigation>({ drafts: new Map(), revealed: new Set() }).current;
+  const [navigation] = useState<AdvisorNavigation>(() => ({ startId: crypto.randomUUID(), drafts: new Map(), revealed: new Set() }));
   const controller = useRef<AbortController | null>(null);
   const [active, setActive] = useState<InFlight>();
   const [failures, setFailures] = useState<Failure[]>([]);
@@ -84,7 +87,8 @@ export function AdvisorSubmissions({ children }: { children: ReactNode }) {
 
   function send(input: AdvisorSubmission, retryId?: string) {
     if (controller.current || advisorMessageIssue(input.text, Boolean(input.photos?.length || input.documents?.length))) return false;
-    const attempt = { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    const attempt = { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString(),
+      startId: input.conversationId ? undefined : navigation.startId };
     const request = new AbortController();
     controller.current = request;
     if (retryId) discardFailure(retryId);

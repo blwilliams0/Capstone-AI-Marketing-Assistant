@@ -81,7 +81,11 @@ it('counts resubmission and revisions separately from distinct content and forma
 it('exports approved text and safe general measurements and revokes corrected KPI context', async () => {
   const mock = createMockAiProvider();
   const calls: AnswerRequest[] = [];
-  const h = await createHarness({ ai: { ...mock, answer(input) { calls.push(input); return mock.answer(input); } } });
+  const priorities = '1. Track repeat reservations consistently.\n2. Review how inquiries are captured.\n3. Establish an event booking baseline.';
+  const h = await createHarness({ ai: { ...mock, async answer(input) {
+    calls.push(input);
+    return { ...await mock.answer(input), text: priorities };
+  } } });
   try {
     const admin = await h.addUser('admin');
     const contributor = await h.addUser('contributor');
@@ -117,13 +121,16 @@ it('exports approved text and safe general measurements and revokes corrected KP
     expect(csv.text).toContain('"event_inquiries","actual","0","measured"');
     expect(csv.text).toContain('"event_bookings","actual","","unknown"');
     expect(csvCell('  =2+3')).toBe('"\'  =2+3"');
-    const ask = { mode: 'strategy', question: 'How could we measure event inquiries?', performanceWindow: window };
+    const ask = { mode: 'strategy', question: 'Summarize the verified results and give me three priorities, each with one next step.', performanceWindow: window };
     const answer = await post(contributor.token, '/assistant/ask', ask).expect(200);
+    expect(answer.body.answer).toBe(priorities);
     expect(calls[0]!.question).toContain('"metric":"event_inquiries"');
     expect(calls[0]!.question).toContain('"value":null');
     expect(calls[0]!.question).toContain('"coverage":"unknown"');
     expect(calls[0]!.supportingContext).toContain('Repeat reservation share is not customer retention');
     expect(calls[0]!.effort).toBe('low');
+    expect(calls[0]!.evaluationMaxTokens).toBe(3600);
+    expect(calls[0]!.supportingContext).toContain('finish each requested artifact or recommendation');
     expect(calls[0]!.question).toContain('"value":80');
     expect(calls[0]!.question).toContain('"value":120');
     expect(answer.body.performanceEvidence).toEqual(expect.arrayContaining([
@@ -134,6 +141,7 @@ it('exports approved text and safe general measurements and revokes corrected KP
     const historyUrl = '/assistant/conversations/' + answer.body.conversationId;
     const initial = (await get(contributor.token, historyUrl).expect(200)).body.messages;
     expect(initial.at(-1).performanceEvidence).toHaveLength(4);
+    expect(initial.at(-1).content).toBe(priorities);
     expect(calls[0]!.question).not.toMatch(/5319|total_reservations|Private operational notes/);
     await post(admin.token, '/performance/measurements/' + zero.body.id + '/correct', { ...evidence, revision: 1, value: 9 }).expect(201);
     await post(contributor.token, '/assistant/ask', { ...ask, conversationId: answer.body.conversationId }).expect(200);

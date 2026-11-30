@@ -11,16 +11,19 @@ import { providerFailure, schemaComplexity, ProviderDispatchError } from './prov
 const recipe = { exposure: .2, warmth: .1, shadows: -.21, highlights: .15, saturation: .08, contrast: .1, sharpness: .1,
   crop: 'custom' as const, cropX: .12, cropScale: .72, customRatio: 1.5, rotation: 90 as const, version: 2 as const, tint: .2 };
 const evidence = { observations: ['Visible tones differ.'], brandConsiderations: [], recommendations: [], verify: [] };
+const conversationEvidence = { recommendation: 'minor_edits', visualReason: 'Warm highlights draw attention to the subject.',
+  observation: 'The lower left falls into shadow.', nextStep: 'Open the lower shadows slightly.', verify: 'Confirm image rights.',
+  placement: { placement: 'instagram_grid', suitability: 'possible', evidence: 'The subject remains legible.' } };
 const complexity = (schema: z.ZodType) => schemaComplexity(betaZodOutputFormat(schema).schema);
 
-function intercepted(reply: unknown, status = 200, stopReason = 'end_turn') {
+function intercepted(reply: unknown, status = 200, stopReason = 'end_turn', blocks?: { type: string; text?: string; thinking?: string }[]) {
   const captured: Record<string, unknown>[] = [];
   const client = new Anthropic({ apiKey: 'fixture-only', baseURL: 'https://fixture.invalid', maxRetries: 0,
     fetch: async (_url, options) => {
       captured.push(JSON.parse(String(options?.body)));
       return new Response(JSON.stringify(status >= 400 ? reply : {
         id: 'msg_fixture', type: 'message', role: 'assistant', model: CLAUDE_MODEL, stop_reason: stopReason,
-        stop_sequence: null, content: [{ type: 'text', text: JSON.stringify(reply) }],
+        stop_sequence: null, content: blocks ?? [{ type: 'text', text: JSON.stringify(reply) }],
         usage: { input_tokens: 100, output_tokens: 23 },
       }), { status, headers: { 'Content-Type': 'application/json', 'request-id': 'req_fixture' } });
     },
@@ -39,7 +42,7 @@ describe('installed Anthropic SDK structured transport', () => {
     for (const detailed of variants) {
       const schema = detailed ? visualReviewResultSchema : conversationalPhotoReviewSchema;
       const transport = photoReviewOutput(detailed, presets);
-      const fixture = intercepted({ ...evidence, suggestedRecipe: { adjustments: [{ field: 'rolloff', value: .2 }] } });
+      const fixture = intercepted({ ...(detailed ? evidence : conversationEvidence), suggestedRecipe: { adjustments: [{ field: 'rolloff', value: .2 }] } });
       const result = await fixture.provider.structured({ ...request, schema, transport, mock: () => evidence,
         maxTokens: detailed ? 2350 : 2400, images: [{ mediaType: 'image/jpeg', bytes: image }] });
       const body = fixture.captured[0] as { max_tokens: number; output_config: { effort: string; format: { schema: unknown } };
@@ -52,6 +55,8 @@ describe('installed Anthropic SDK structured transport', () => {
       expect(body.max_tokens).toBe(detailed ? 2350 : 2400);
       expect(body.messages[0].content[0]).toMatchObject({ type: 'image', source: { media_type: 'image/jpeg', data: image.toString('base64') } });
       expect(result.data?.suggestedRecipe).toMatchObject({ rolloff: .2, version: 2 });
+      if (!detailed) expect(result.data).toMatchObject({ recommendations: [conversationEvidence.nextStep],
+        creative: { recommendation: 'minor_edits', placements: [conversationEvidence.placement] } });
       expect(result.diagnostics?.providerRequestId).toBe('req_fixture');
       expect(fixture.bounds).toMatchObject({ output: body.max_tokens });
       expect(fixture.captured).toHaveLength(1);
@@ -67,6 +72,38 @@ describe('installed Anthropic SDK structured transport', () => {
     expect(complexity(visualEditResultSchema).optional).toBeGreaterThan(24);
     expect(complexity(transport.schema)).toMatchObject({ optional: 3, unions: 0 });
     expect(complexity(feedReviewResultSchema)).toMatchObject({ optional: 4, unions: 0 });
+  });
+
+  it('assembles the compact assessment from text blocks and records actual usage separately from the requested limit', async () => {
+    const json = JSON.stringify({ ...conversationEvidence, observation: '   The lower left falls into shadow.  ' });
+    const wire = intercepted(null, 200, 'end_turn', [
+      { type: 'thinking', thinking: 'Not part of the assessment.' },
+      { type: 'text', text: json.slice(0, 40) }, { type: 'text', text: json.slice(40) },
+    ]);
+    const result = await wire.provider.structured({ ...request, schema: conversationalPhotoReviewSchema,
+      transport: photoReviewOutput(false, new Map()), maxTokens: 2400, mock: () => evidence });
+    expect(result.data?.observations).toEqual(['The lower left falls into shadow.']);
+    expect(result.truncated).toBe(false);
+    expect(result.diagnostics).toMatchObject({ outputTokenLimit: 2400, reportedOutputTokens: 23, stopReason: 'end_turn' });
+    expect(wire.captured).toHaveLength(1);
+  });
+
+  it.each([
+    ['end_turn', [{ type: 'text', text: '{"recommendation":' }], 'invalid_json'],
+    ['end_turn', [], 'missing_text'],
+    ['end_turn', [{ type: 'text', text: JSON.stringify({ ...conversationEvidence, nextStep: ' '.repeat(5) }) }], 'invalid_transport'],
+    ['end_turn', [{ type: 'text', text: JSON.stringify({ ...conversationEvidence, alternatePlacement: conversationEvidence.placement }) }], 'invalid_transport'],
+    ['max_tokens', [{ type: 'text', text: JSON.stringify(conversationEvidence) }], undefined],
+    ['model_context_window_exceeded', [{ type: 'text', text: '{"recommendation":' }], undefined],
+  ] as const)('rejects incomplete photographic output with the correct stage (%s, %j)', async (stop, blocks, failure) => {
+    const wire = intercepted(null, 200, stop, [...blocks]);
+    const result = await wire.provider.structured({ ...request, schema: conversationalPhotoReviewSchema,
+      transport: photoReviewOutput(false, new Map()), maxTokens: 2400, mock: () => evidence });
+    expect(result.data).toBeNull();
+    expect(result.truncated).toBe(stop !== 'end_turn');
+    expect(result.diagnostics?.structuredFailure).toBe(failure);
+    expect(result.usage.outputTokens).toBe(23);
+    expect(wire.captured).toHaveLength(1);
   });
 
   it.each([
@@ -144,7 +181,7 @@ it.each([false, true])('distinguishes transport interruption or deadline without
 });
 
 it('authorizes the same output bound sent for complex isolated answers without changing simple answers', async () => {
-  for (const allowance of [undefined, 2400] as const) {
+  for (const allowance of [undefined, 2400, 3600] as const) {
     const wire = intercepted('Completed fixture answer');
     await wire.provider.answer({ system: 'Fixture system', documents: [], question: 'Fixture', history: [],
       evaluationMaxTokens: allowance, effort: 'medium' });

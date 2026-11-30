@@ -1,5 +1,13 @@
 # Test Log
 
+## November 30, 2026 release stabilization
+
+- Build, typecheck, ESLint and the 55-file production bundle check passed. The production build also passed with `AUTH_MODE=mock` set. The compiled evaluation configuration accepts 100 calls. Vite retains its large main-chunk warning.
+- The forced suite passed 327 tests (7 shared, 63 database, 11 worker, 242 API and 4 web). The five affected API test files passed 62 tests in a final one-worker rerun, and all three launcher tests passed. An earlier parallel focused run lost a test process to the environment's memory limit. The serialized rerun completed with zero failures.
+- The installed Anthropic SDK fixtures confirmed the compact Advisor schema, response extraction from multiple text blocks, stage-specific rejection and the distinction between `end_turn`, `max_tokens` and context-window limits. API regression tests checked exact photo evidence across turns, prevention of temporary-render substitution, approved non-core guidance versus working evidence, complete captions, three performance priorities, actual usage settlement and one dispatch per explicit request.
+- The new Chromium regression reproduced the stuck photo failure on `c272329` and passed on the candidate. It verified both fresh navigation actions, recovery and editing, a late successful response, a delayed history load and exact refresh restoration. The existing remediation, demo reliability and collaboration suites also passed on disposable desktop and mobile Chromium, including mock sign-in, reduced motion, staged attachments, Studio review, relative editing, Feed Planner, Calendar and exact-version approvals.
+- Disposable PostgreSQL 17.11 applied all 40 existing migrations and applied zero on a second run. Browser verification recorded ten mock usage events, zero Anthropic events and zero isolated live dispatches. The original evaluation DB and its financial records were outside the test harness. Native-device, Safari, authorized live AI and hosted acceptance remain open. [Investigation and exact retest checklist](ACCEPTANCE_REMEDIATION.md#final-release-stabilization)
+
 ## November 30, 2026 controlled release candidate
 
 - Fresh lockfile installation, build, typecheck and ESLint passed. The forced full suite passed 318 tests (7 shared, 63 database, 11 worker, 233 API and 4 web). Coverage includes installed-SDK transport, photo contracts, explicit retry, cumulative evaluation and spending safeguards, workspace roles, RLS, notification worker and permissions. The production bundle check passed across 55 files, including install metadata and the network-only service worker. Vite retains its large main-chunk warning.

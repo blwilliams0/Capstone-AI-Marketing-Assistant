@@ -1,5 +1,9 @@
 # Development Status
 
+## Release stabilization
+
+Draft PR #8 carries the bounded Advisor photo contract, explicit fresh-conversation selection, approved guidance retrieval, and larger isolated response allocations for mixed evidence, selected-window performance and numbered multi-part requests. The existing on-screen experience, Studio rubric, migration sequence and evaluation authorization carry forward. [Findings and exact retest checklist](ACCEPTANCE_REMEDIATION.md#final-release-stabilization)
+
 ## Controlled release candidate
 
 The candidate uses Studio checkpoint `63b030e`, which already includes the current main baseline. Studio remains authoritative for prompts, provider contracts, spending, permissions, design and workflows. Its existing renderer supersedes Blake's older Ask formatting. The candidate adapts his Render proposal to protected staging with web, API and worker services, and adds the Windows PostgreSQL launcher correction. Migrations and the lockfile carry forward. [Inventory, conflict register and acceptance setup](RELEASE_CANDIDATE.md)

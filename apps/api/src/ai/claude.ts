@@ -4,7 +4,7 @@ import type { AiDocument, AiProvider, AiUsage, AnswerRequest, RequestTokenBounds
 
 import sharp from 'sharp';
 import { PRICED_MODEL } from './usage.js';
-import { ProviderInputError, providerDispatch, schemaComplexity } from './provider-errors.js';
+import { ProviderInputError, providerDispatch, schemaComplexity, type ProviderDiagnostics } from './provider-errors.js';
 
 export const CLAUDE_MODEL = PRICED_MODEL;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -47,6 +47,8 @@ function usageOf(u: Anthropic.Beta.Messages.BetaUsage | undefined): AiUsage {
     cacheWriteTokens: u?.cache_creation_input_tokens ?? 0,
   };
 }
+
+const hitResponseLimit = (stop: string | null) => stop === 'max_tokens' || stop === 'model_context_window_exceeded';
 
 function earlierMessages(history: AnswerRequest['history']): Anthropic.Beta.Messages.BetaMessageParam[] {
   return history.flatMap(({ question, answer }) => [
@@ -111,7 +113,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         }],
       } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
       if (authorize) await authorize({ input, output });
-      const { response, diagnostics } = await providerDispatch({ model: CLAUDE_MODEL, input, output, images: req.images?.length ?? 0 },
+      const { response, diagnostics } = await providerDispatch({ model: CLAUDE_MODEL, input, outputTokenLimit: output, images: req.images?.length ?? 0 },
         () => client.beta.messages.create(params));
 
       if (response.stop_reason === 'refusal') {
@@ -129,7 +131,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
           }
         }
       }
-      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false, truncated: response.stop_reason === 'max_tokens', diagnostics };
+      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false, truncated: hitResponseLimit(response.stop_reason), diagnostics };
     },
 
     async structured<T>(req: StructuredRequest<T>) {
@@ -157,29 +159,38 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         ] }],
       } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
       if (authorize) await authorize({ input, output });
-      const report = { model: CLAUDE_MODEL, input, output, images: req.images?.length ?? 0, schema: schemaComplexity(format.schema) };
+      const report = { model: CLAUDE_MODEL, input, outputTokenLimit: output, images: req.images?.length ?? 0, schema: schemaComplexity(format.schema) };
       if (req.inspectStructuredResponse || req.transport) {
         const { response, diagnostics } = await providerDispatch(report, () => client.beta.messages.create(params));
         const refused = response.stop_reason === 'refusal';
-        const truncated = response.stop_reason === 'max_tokens';
+        const truncated = hitResponseLimit(response.stop_reason);
         let data: T | null = null;
+        let structuredFailure: ProviderDiagnostics['structuredFailure'];
         if (!refused && !truncated) {
-          const text = response.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('');
-          try {
-            const value: unknown = JSON.parse(text);
-            const parsed = req.schema.safeParse(req.transport ? req.transport.parse(value) : value);
-            if (parsed.success) data = parsed.data;
-          } catch (error) {
-            if (!(error instanceof SyntaxError)) throw error;
+          const text = response.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('').trim();
+          if (!text) structuredFailure = 'missing_text';
+          else {
+            let value: unknown;
+            try { value = JSON.parse(text); }
+            catch { structuredFailure = 'invalid_json'; }
+            if (!structuredFailure) {
+              const normalized = req.transport ? req.transport.parse(value) : value;
+              if (req.transport && normalized === null) structuredFailure = 'invalid_transport';
+              else {
+                const parsed = req.schema.safeParse(normalized);
+                if (parsed.success) data = parsed.data;
+                else structuredFailure = 'invalid_result';
+              }
+            }
           }
         }
-        return { data, usage: usageOf(response.usage), model: response.model, refused, truncated, diagnostics };
+        return { data, usage: usageOf(response.usage), model: response.model, refused, truncated, diagnostics: { ...diagnostics, structuredFailure } };
       }
       const { response, diagnostics } = await providerDispatch(report, () => client.beta.messages.parse(params,
         long && !evaluation ? { timeout: 300_000, maxRetries: 0 } : undefined,
       ));
       const refused = response.stop_reason === 'refusal';
-      const truncated = response.stop_reason === 'max_tokens';
+      const truncated = hitResponseLimit(response.stop_reason);
       return {
         data: refused || truncated ? null : ((response.parsed_output as T | null) ?? null),
         usage: usageOf(response.usage),
