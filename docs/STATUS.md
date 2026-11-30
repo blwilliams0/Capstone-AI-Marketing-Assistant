@@ -1,8 +1,12 @@
 # Development Status
 
-## P.I.P.A. and conversation polish
+## P.I.P.A. luminous glass artwork
 
-P.I.P.A. uses shared layered vector artwork with a welcome wave, an armless Advisor idle pose, and the existing guided-tour orb. Advisor has separate landing and conversation layouts, a bottom composer, deterministic suggestions, and an olive menu for preferences, history, modes and disclosure. Visible conversation names use Pacific submission timestamps. Visual Studio opens photo intake and browsing in dialogs and protects unsaved work when switching photos. Migration 037 adds versioned, independently revocable remembered consent for eligible private Advisor documents. Native device checks and the authorized repeat of live Test 04C remain open. [Baseline audit](PIPA_POLISH_AUDIT.md) · [Developer handoff](DEVELOPER_HANDOFF.md) · [Verification](TEST_LOG.md)
+Welcome and Advisor use the supplied portrait with transparent head, shoulder, highlights and twelve separately animated aura layers. Welcome follows the existing typed introduction and plays a clockwise twist, inward contraction and shrink before handing off to the existing tour orb. The Advisor landing uses a 36-second idle, and the artwork docks in the active header when the first message is accepted. The mixing bowl remains the request indicator.
+
+## Earlier P.I.P.A. and conversation polish
+
+The earlier P.I.P.A. used layered vector artwork with a welcome wave and an armless Advisor idle pose. Advisor has separate landing and conversation layouts, a bottom composer, deterministic suggestions, and an olive menu for preferences, history, modes and disclosure. Visible conversation names use Pacific submission timestamps. Visual Studio opens photo intake and browsing in dialogs and protects unsaved work when switching photos. Migration 037 adds versioned, independently revocable remembered consent for eligible private Advisor documents. Native device checks and the authorized repeat of live Test 04C remain open. [Baseline audit](PIPA_POLISH_AUDIT.md) · [Developer handoff](DEVELOPER_HANDOFF.md) · [Verification](TEST_LOG.md)
 
 ## Premium interface, creative workspace and P.I.P.A.
 

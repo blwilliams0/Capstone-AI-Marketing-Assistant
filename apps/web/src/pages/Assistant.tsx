@@ -1,4 +1,6 @@
-import { PipaAura } from '../onboarding/PipaAura';
+import { artwork, assetUrl } from '../onboarding/layered-pipa/artwork';
+import { captureDockOrigin, dockArtwork } from '../onboarding/layered-pipa/dock-motion';
+import { LayeredPipa } from '../onboarding/layered-pipa/LayeredPipa';
 import { advisorSuggestions, conversationLabel } from '../advisor/conversationPresentation';
 import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
@@ -97,6 +99,8 @@ export function Assistant() {
   const workspace = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDetailsElement>(null);
+  const pipaAvatar = useRef<HTMLImageElement>(null);
+  const pipaOrigin = useRef<ReturnType<typeof captureDockOrigin>>(undefined);
   const nearBottom = useRef(true);
   const nextPage = useRef<AbortController | null>(null);
   const [opening, setOpening] = useState(false);
@@ -301,6 +305,13 @@ export function Assistant() {
   };
 
   const landing = !conversationId && !timeline.length && !photoTask;
+  useLayoutEffect(() => {
+    if (landing || !pipaAvatar.current || !pipaOrigin.current) return;
+    const origin = pipaOrigin.current;
+    pipaOrigin.current = undefined;
+    return dockArtwork(origin, pipaAvatar.current);
+  }, [landing]);
+
   const started = details?.conversation?.created_at ?? history.find(({ id }) => id === conversationId)?.created_at ?? timeline[0]?.turn.createdAt;
   const title = started ? conversationLabel(started) : 'Conversation';
   const suggestions = landing && question.trim() ? advisorSuggestions(question, canDraft, preference) : [];
@@ -321,7 +332,10 @@ export function Assistant() {
       <div className="relative z-30 flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-studio-ivory/65 pb-2">
         {!landing ? <h1 data-tour="advisor" className="text-2xl leading-tight">{title}</h1> : <span />}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {!landing && <span className="font-serif text-xl italic text-studio-olive">P.I.P.A.</span>}
+          {!landing && <span className="flex items-center gap-1 font-serif text-xl italic text-studio-olive">
+            <img ref={pipaAvatar} src={assetUrl(artwork.avatar)} width="36" height="36" alt="" className="pipa-chat-avatar" />
+            P.I.P.A.
+          </span>}
           <details ref={panel} className="relative" onKeyDown={(event) => {
             if (event.key === 'Escape' && panel.current?.open) {
               panel.current.open = false;
@@ -382,7 +396,7 @@ export function Assistant() {
           to={active.conversationId ? `/assistant?conversation=${active.conversationId}` : '/assistant'}>another conversation</Link>.</p>}
 
         {landing && <div className="advisor-welcome grid min-h-[75%] place-content-center justify-items-center text-center">
-          <PipaAura form="idle" />
+          <LayeredPipa art={artwork} mode="advisor" />
           <h1 data-tour="advisor" className="-mt-4 font-serif text-6xl leading-none italic text-studio-midnight sm:text-7xl">P.I.P.A.</h1>
           <p className="mt-2 text-[0.65rem] font-bold tracking-[0.29em] text-studio-olive">AI ADVISOR</p>
         </div>}
@@ -522,7 +536,11 @@ export function Assistant() {
             const accepted = send({ ...input, conversationId, mode, feedEvaluationId: recovered?.feedEvaluationId,
               performanceWindow: mode === 'strategy' && from ? { from, through: through ?? '' } : undefined,
               structuredReview: !attachments.some((file) => file.state === 'active') }, recovered?.id);
-            if (accepted) { nearBottom.current = true; setRecovered(undefined); }
+            if (accepted) {
+              if (landing) pipaOrigin.current = captureDockOrigin(workspace.current?.querySelector('.advisor-welcome .pipa-layered') ?? null);
+              nearBottom.current = true;
+              setRecovered(undefined);
+            }
             return accepted;
           }} />
         </div>

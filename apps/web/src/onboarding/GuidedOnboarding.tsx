@@ -6,6 +6,9 @@ import { NotificationSettings } from '../NotificationSettings';
 import { AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Alert, buttonClass, secondaryButtonClass, type PreferenceSaveHandle } from '../ui';
 import { PipaAura } from './PipaAura';
+import { artwork } from './layered-pipa/artwork';
+import { LayeredPipa } from './layered-pipa/LayeredPipa';
+import { PipaTransition } from './layered-pipa/PipaTransition';
 import { readProgress, saveProgress, steps, tourEvent, type TourStep } from './tour';
 
 const opening = "Welcome to The Pocket's Marketing Studio.";
@@ -41,16 +44,19 @@ function Welcome({ skip, begin }: { skip: () => void; begin: () => void }) {
     if (shown === total && revealedByUser.current) startButton.current?.focus();
   }, [shown]);
   useEffect(() => {
-    if (!leaving) return;
-    const timer = window.setTimeout(begin, 820);
-    return () => window.clearTimeout(timer);
-  }, [leaving, begin]);
+    const query = matchMedia('(prefers-reduced-motion: reduce)');
+    const reveal = () => { if (query.matches) setShown(total); };
+    query.addEventListener('change', reveal);
+    return () => query.removeEventListener('change', reveal);
+  }, []);
   return <Modal title="pipa-welcome-heading" cancel={skip}>
     <div className="text-center">
       <h2 id="pipa-welcome-heading" className="min-h-[4.4rem] font-serif text-3xl leading-tight sm:text-5xl">
         <span className="sr-only">{opening}</span><span aria-hidden="true">{opening.slice(0, shown)}</span>
       </h2>
-      <div className="mx-auto grid w-full max-w-[min(27rem,53dvh)] place-items-center"><PipaAura form={leaving ? 'leaving' : 'human'} /></div>
+      <PipaTransition art={artwork} active={leaving} onDone={begin}>
+        <LayeredPipa art={artwork} mode="welcome" progress={{ shown, openingLength: opening.length, nameLength: introduction.length, total }} />
+      </PipaTransition>
       <p className="min-h-9 font-serif text-3xl text-studio-midnight"><span className="sr-only">{introduction}</span><span aria-hidden="true">{introduction.slice(0, Math.max(0, shown - opening.length))}</span></p>
       <p className="mt-1 text-xs font-semibold text-studio-muted"><span className="sr-only">{description}</span><span aria-hidden="true">{description.slice(0, Math.max(0, shown - opening.length - introduction.length))}</span></p>
     </div>

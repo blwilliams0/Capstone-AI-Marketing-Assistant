@@ -1,0 +1,51 @@
+body { margin: 0; background: #eee7d9; }
+.pipa-review {
+  color: #282d28;
+  width: min(1090px, 100% - 44px);
+  margin: 29px auto;
+  font: 600 13px Manrope, system-ui, sans-serif;
+}
+.pipa-review header { border-bottom: 1px solid #d6c7aa; padding: 0 0 17px; }
+.pipa-review-brand { color:#515c3c; text-transform:uppercase; letter-spacing:.14em; font-size:.72rem; margin:0 0 8px; }
+.pipa-review h1 { color:#354b60; font:400 clamp(3.1rem, 8vw, 5rem)/.92 'Instrument Serif', Georgia, serif; margin:0; }
+.pipa-review-controls,.pipa-review-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:14px 0; }
+.pipa-review-actions { justify-content:center; margin-bottom:0; }
+.pipa-review-controls label { display:flex; align-items:center; gap:4px; }
+.pipa-review button,.pipa-review select {
+  padding:.56rem .72rem;
+  border:1px solid #d6c7aa;
+  border-radius:2rem;
+  color:#354b60;
+  background:#fcf8ef;
+  cursor:pointer;
+  font-weight:720;
+}
+.pipa-review button[aria-pressed="true"],.pipa-review button.pipa-review-primary { color:#fff; background:#515c3c; border-color:#515c3c; }
+.pipa-review button:disabled { opacity:.60; cursor:auto; }
+.pipa-review button:focus-visible,.pipa-review select:focus-visible,.pipa-review input:focus-visible { outline:2px solid #405b70; outline-offset:2px; }
+.pipa-review input { accent-color:#515c3c; }
+.pipa-review-stage {
+  min-height:440px;
+  display:grid;
+  place-items:center;
+  border:1px solid #d6c7aa;
+  border-radius:18px 5px 18px 5px;
+}
+.pipa-review-stage--cream { background:#f7f1e1; }
+.pipa-review-stage--pearl { background:#fcf8ef; }
+.pipa-review-stage--linen { background:#e3dac8; }
+.pipa-review-welcome { width:min(100%,590px); text-align:center; padding:18px 16px; }
+.pipa-review-welcome h2 { font:400 clamp(2rem, 5vw, 3.1rem)/1.05 'Instrument Serif', Georgia, serif; min-height:2.15em; margin:0; }
+.pipa-review-name { font:400 2rem/1.05 'Instrument Serif', Georgia, serif; color:#354b60; min-height:1.1em; margin:0; }
+.pipa-review-description { min-height:1.4em; margin:4px 0 0; color:#655644; font-size:.74rem; }
+.pipa-review-advisor,.pipa-review-detail { width:min(100%,800px); text-align:center; }
+.pipa-review-advisor h2 { color:#354b60; font:italic 400 4.25rem/.9 'Instrument Serif', Georgia, serif; margin:0; }
+.pipa-review-advisor p { margin:.6em 0 0; color:#515c3c; letter-spacing:.28em; font-size:.66rem; }
+.pipa-review-detail .pipa-layered { width:min(100%,770px); }
+.pipa-review-stage--mobile > div { max-width:325px; }
+.pipa-review-finished { min-height:min(31dvh, 14.6rem); display:grid; place-items:center; }
+@media(max-width:580px) {
+  .pipa-review { width:calc(100% - 22px); margin:20px auto; }
+  .pipa-review-stage { min-height:335px; }
+  .pipa-review-welcome { padding:12px 7px; }
+}

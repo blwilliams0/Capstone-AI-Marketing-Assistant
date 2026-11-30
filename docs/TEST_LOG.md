@@ -673,3 +673,9 @@ Chromium verified topic-based suggestions appearing while typing, a fixed compos
 Desktop and mobile-sized browser checks exercised equal-width collapsed photo controls, camera input attributes, staged file previews, search persistence, retained unsaved edits after canceling a photo switch, and opening the new photo after explicit confirmation. The existing editor regression verified preset navigation, crop controls, JPEG download, duplicate-save protection, creative review loading, and exact derivative preselection in Feed Planner and a content draft.
 
 Build, typecheck, lint, the 39-file bundle scan and 293 automated tests passed, including the 14 migration and security tests. Isolated PostgreSQL applied migration 037 and reported row-level security and the paged-history index. The main bundle is about 531 kB, with Vite's existing large-chunk warning. Physical mobile keyboards, native camera behavior, installed PWA behavior and the authorized live repeat of Test 04C remain separate acceptance steps. [Live acceptance plan](AI_EVALUATION.md)
+
+## P.I.P.A. luminous glass portrait replacement
+
+The 293 application regressions, build, typecheck, lint, bundle and PWA checks, and two focused motion tests passed. The web build and web tests also ran after the docking visibility cleanup.
+
+Chromium verified the welcome reveal and focus, distinct aura timing, 36-second idle and both head positions, clockwise prepared playback, the original live orb, missing-frame fallback, Skip, and hidden-tab and offscreen pauses. The first accepted test message moved the artwork to the upper-right header while the existing bowl handled pending state. The browser intercepted the request. The 390 px Advisor view and system reduced-motion welcome rendered successfully. Native device and Safari checks remain open.
