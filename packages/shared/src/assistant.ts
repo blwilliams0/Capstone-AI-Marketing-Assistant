@@ -21,6 +21,11 @@ export function advisorAttachmentLabel(hasDocuments: boolean, hasPhotos: boolean
     : hasPhotos ? 'Photos attached' : 'Documents attached';
 }
 
+// The remembered confirmation applies only to ordinary, privately staged Advisor documents.
+export const ROUTINE_DOCUMENT_POLICY = 'advisor-private-documents-v1';
+export const routineConsentSchema = z.object({ enabled: z.boolean(), policyVersion: z.literal(ROUTINE_DOCUMENT_POLICY) }).strict();
+export type RoutineConsent = { enabled: boolean; policyVersion: typeof ROUTINE_DOCUMENT_POLICY; confirmedAt: string | null };
+
 export const askSchema = z.object({
   question: z.string().default(''),
   conversationId: z.string().uuid().optional(),
@@ -30,13 +35,14 @@ export const askSchema = z.object({
   photoIds: z.array(z.uuid()).min(1).max(3).refine((ids) => new Set(ids).size === ids.length).optional(),
   photoPrivacyConfirmed: z.literal(true).optional(),
   documentPrivacyConfirmed: z.literal(true).optional(),
+  routineDocumentPolicy: z.literal(ROUTINE_DOCUMENT_POLICY).optional(),
   mode: z.enum(['brand_consistency', 'strategy']).optional(),
   performanceWindow: z.object({ from: z.iso.date(), through: z.iso.date() }).optional(),
 }).superRefine((request, ctx) => {
   const issue = advisorMessageIssue(request.question, Boolean(request.documents?.length || request.documentIds?.length || request.photoIds?.length));
   if (issue) ctx.addIssue({ code: 'custom', path: ['question'], message: issue });
 }).refine((request) => ((request.documents?.length ?? 0) + (request.documentIds?.length ?? 0) <= 3)
-  && ((!request.documents?.length && !request.documentIds?.length) || request.documentPrivacyConfirmed === true), {
+  && ((!request.documents?.length && !request.documentIds?.length) || request.documentPrivacyConfirmed === true || (request.routineDocumentPolicy && request.documentIds?.length && !request.documents?.length && !request.mode && !request.feedEvaluationId)), {
   message: 'Confirm that you are allowed to use these documents and they contain no private guest or employee information.',
 }).refine(({ photoIds, photoPrivacyConfirmed }) => !photoIds || photoPrivacyConfirmed === true, {
   message: 'Confirm that the photographs are appropriate to use.',

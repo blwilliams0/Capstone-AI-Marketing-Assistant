@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createItemTx } from '../knowledge/service.js';
-import { advisorFeedbackSchema, advisorPreferenceSchema, defaultAdvisorPreference, type AdvisorPreference } from '@the-pocket/shared';
+import { advisorFeedbackSchema, advisorPreferenceSchema, defaultAdvisorPreference, ROUTINE_DOCUMENT_POLICY, routineConsentSchema, type RoutineConsent, type AdvisorPreference } from '@the-pocket/shared';
 import type { Db } from '@the-pocket/db';
 import type { AuthContext } from '../types.js';
 import type { PolicyRouter } from '../policy.js';
@@ -14,7 +14,39 @@ export async function readAdvisorPreference(db: Db, actor: AuthContext): Promise
   return row ?? defaultAdvisorPreference;
 }
 
+export async function readRoutineConsent(db: Db, actor: AuthContext): Promise<RoutineConsent> {
+  const [row] = await db.query<{ confirmedAt: string }>(
+    'SELECT confirmed_at AS "confirmedAt" FROM advisor_routine_consent WHERE restaurant_id=$1 AND user_id=$2 AND policy_version=$3',
+    [actor.restaurantId, actor.userId, ROUTINE_DOCUMENT_POLICY],
+  );
+  return { enabled: Boolean(row), policyVersion: ROUTINE_DOCUMENT_POLICY, confirmedAt: row?.confirmedAt ?? null };
+}
+
 export function addMemoryRoutes(router: PolicyRouter, db: Db) {
+  router.get('/assistant/responsible-use', 'assistant.use', async (req, res) => {
+    res.json(await readRoutineConsent(db, req.auth!));
+  });
+
+  router.post('/assistant/responsible-use', 'assistant.use', async (req, res) => {
+    const parsed = routineConsentSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Confirm the current responsible-use preference.' });
+    const actor = req.auth!;
+    const { enabled, policyVersion } = parsed.data;
+    const consent = await db.transaction(async (tx) => {
+      const keys = [actor.restaurantId, actor.userId];
+      const changed = enabled ? await tx.query(`
+        INSERT INTO advisor_routine_consent (restaurant_id,user_id,policy_version) VALUES ($1,$2,$3)
+        ON CONFLICT (restaurant_id,user_id) DO UPDATE SET policy_version=EXCLUDED.policy_version, confirmed_at=now()
+        WHERE advisor_routine_consent.policy_version <> EXCLUDED.policy_version RETURNING user_id`, [...keys, policyVersion])
+        : await tx.query('DELETE FROM advisor_routine_consent WHERE restaurant_id=$1 AND user_id=$2 RETURNING user_id', keys);
+      if (changed.length) await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, requestId: req.requestId,
+        action: enabled ? 'advisor.routine_consent_enabled' : 'advisor.routine_consent_revoked',
+        targetType: 'advisor_routine_consent', targetId: actor.userId, details: { policyVersion, scope: 'private_advisor_documents' } });
+      return readRoutineConsent(tx, actor);
+    });
+    return res.json(consent);
+  });
+
   router.get('/assistant/preferences', 'assistant.use', async (req, res) => {
     return res.json({ preference: await readAdvisorPreference(db, req.auth!) });
   });

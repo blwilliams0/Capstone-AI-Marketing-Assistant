@@ -57,16 +57,18 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
   });
 
   r.post('/assistant/ask', 'assistant.use', aiLimit, async (req, res) => {
+    const receivedAt = new Date();
     const b = askSchema.safeParse(req.body);
     if (!b.success) return badRequest(res, b.error);
     if (b.data.performanceWindow && (b.data.mode !== 'strategy' || !reportingWindow.safeParse(b.data.performanceWindow).success)) {
       return res.status(400).json({ error: 'Choose a valid Strategy reporting period.' });
     }
     try {
-      const out = await ask(deps, req.auth!, b.data);
+      const out = await ask(deps, req.auth!, b.data, receivedAt);
       if (out === 'not_found') res.status(404).json({ error: 'Conversation not found.' });
       else if (out === 'photo_disabled') res.status(403).json({ error: 'Photo analysis is unavailable for this account or environment.' });
       else if (out === 'photo_unavailable') res.status(409).json({ error: 'A photo is no longer available. Update the attachments and try again.' });
+      else if (out === 'document_consent_required') res.status(409).json({ error: 'Confirm permission for these files before sending. Your remembered confirmation is unavailable.' });
       else if (out === 'document_unavailable') res.status(409).json({ error: 'An attachment is unavailable. Remove it and upload it again.' });
       else if (out === 'document_private_data') res.status(422).json({ error: 'An attachment appears to contain private contact or identity information. Remove it and upload a redacted copy.' });
       else res.json(out);
@@ -112,20 +114,24 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
   });
 
   r.get('/assistant/conversations', 'assistant.use', async (req, res) => {
+    const cursor = z.uuid().optional().safeParse(req.query.before);
+    if (!cursor.success) return res.status(400).json({ error: 'Invalid conversation cursor.' });
     const a = req.auth!;
-    const rows = await db.query(
-      `SELECT id, title, created_at, feed_evaluation_id AS "feedEvaluationId" FROM conversations WHERE restaurant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 50`,
-      [a.restaurantId, a.userId],
-    );
-    res.json({ conversations: rows });
+    const rows = await db.query<{ id: string }>(`
+      SELECT id, title, created_at, feed_evaluation_id AS "feedEvaluationId" FROM conversations
+      WHERE restaurant_id=$1 AND user_id=$2 AND ($3::uuid IS NULL OR (created_at,id) < (
+        SELECT created_at,id FROM conversations WHERE restaurant_id=$1 AND user_id=$2 AND id=$3))
+      ORDER BY created_at DESC,id DESC LIMIT 51`, [a.restaurantId, a.userId, cursor.data ?? null]);
+    const conversations = rows.slice(0, 50);
+    return res.json({ conversations, next: rows.length > conversations.length ? conversations.at(-1)?.id : undefined });
   });
 
   r.get('/assistant/conversations/:conversationId', 'assistant.use', async (req, res) => {
     const p = convParam.safeParse(req.params);
     if (!p.success) return badRequest(res, p.error);
     const a = req.auth!;
-    const [conv] = await db.query<{ id: string; title: string; feedEvaluationId: string | null }>(
-      `SELECT id, title, feed_evaluation_id AS "feedEvaluationId" FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3`,
+    const [conv] = await db.query<{ id: string; title: string; created_at: string; feedEvaluationId: string | null }>(
+      `SELECT id, title, created_at, feed_evaluation_id AS "feedEvaluationId" FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3`,
       [p.data.conversationId, a.restaurantId, a.userId],
     );
     if (!conv) {
@@ -150,7 +156,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
       [a.restaurantId, a.userId, a.role === 'admin', conv.id, !creative.replay, !performanceAllowed, a.capabilities.includes('content.draft')],
     );
     const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
-    res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, title: conv.title }, messages,
+    res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, title: conv.title, created_at: conv.created_at }, messages,
       feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: creative.events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
   });
 

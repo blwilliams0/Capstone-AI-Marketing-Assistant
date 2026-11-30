@@ -3,7 +3,7 @@ import { defaultAdvisorPreference, type AdvisorPreference } from '@the-pocket/sh
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass, type PreferenceSaveHandle } from '../ui';
 
-export function AdvisorPreferences({ saveRef }: { saveRef?: Ref<PreferenceSaveHandle> } = {}) {
+export function AdvisorPreferences({ saveRef, compact }: { saveRef?: Ref<PreferenceSaveHandle>; compact?: boolean } = {}) {
   const { apiFetch } = useAuth();
   const [preference, setPreference] = useState<AdvisorPreference>();
   const [original, setOriginal] = useState<AdvisorPreference>();
@@ -32,6 +32,7 @@ export function AdvisorPreferences({ saveRef }: { saveRef?: Ref<PreferenceSaveHa
       setPreference(saved);
       setOriginal(saved);
       setMessage(value.enabled ? 'Preferences saved.' : 'Personalization is off.');
+      window.dispatchEvent(new Event('advisor-preferences-changed'));
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save preferences.');
@@ -42,8 +43,8 @@ export function AdvisorPreferences({ saveRef }: { saveRef?: Ref<PreferenceSaveHa
     saveChanges: async () => !preference || JSON.stringify(preference) === JSON.stringify(original) || await save(preference),
   }));
 
-  return <details className="rounded-lg border border-studio-linen bg-studio-pearl p-3">
-    <summary className="cursor-pointer font-semibold">Personal working preferences</summary>
+  return <details className={compact ? "rounded-md border border-studio-ivory/45 p-2 [&[open]]:bg-studio-pearl [&[open]]:text-studio-ink" : "rounded-lg border border-studio-linen bg-studio-pearl p-3"}>
+    <summary className="cursor-pointer text-sm font-bold">{compact ? "Personal Preferences" : "Personal working preferences"}</summary>
     <p className="mt-2 text-sm text-studio-muted">Your selections are private and can shape Advisor replies, photo guidance, and feed reviews when relevant. Choose No preference to remove an individual setting. Approved restaurant standards take priority.</p>
     {error && <Alert kind="error">{error}</Alert>}
     {message && <Alert kind="success">{message}</Alert>}

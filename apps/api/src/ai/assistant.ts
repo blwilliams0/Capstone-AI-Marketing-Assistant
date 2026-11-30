@@ -22,7 +22,7 @@ import { selectDocumentExcerpts, type IndexedDocument } from './document-context
 import type { AuthContext } from '../types.js';
 import { BRAND_REVIEW_SYSTEM, brandReviewSchema, formatBrandReview, validateBrandReview } from './brand-review.js';
 import { buildContext } from './context.js';
-import { readAdvisorPreference } from './memory.js';
+import { readAdvisorPreference, readRoutineConsent } from './memory.js';
 import { STRATEGY_GUIDANCE, strategyActivity } from './strategy.js';
 import { ANSWER_SYSTEM, DRAFT_SYSTEM, PIPA_IDENTITY } from './prompts.js';
 import type { AiDocument, AiProvider, AnswerResult, RequestTokenBounds } from './provider.js';
@@ -131,7 +131,8 @@ export async function ask(
   deps: AiDeps,
   actor: AuthContext,
   input: AskRequest,
-): Promise<AskResponse | 'not_found' | 'document_unavailable' | 'document_private_data' | 'photo_unavailable' | 'photo_disabled'> {
+  receivedAt = new Date(),
+): Promise<AskResponse | 'not_found' | 'document_unavailable' | 'document_private_data' | 'photo_unavailable' | 'photo_disabled' | 'document_consent_required'> {
   const { db } = deps;
   const attachmentOnly = !input.question;
   let evaluationId = input.feedEvaluationId;
@@ -174,6 +175,9 @@ export async function ask(
   if (photos.length !== photoIds.length) return 'photo_unavailable';
 
   const newIds = input.documentIds ?? [];
+  if (newIds.length && !input.documentPrivacyConfirmed && (!input.routineDocumentPolicy || input.mode || input.feedEvaluationId || input.documents?.length || !(await readRoutineConsent(db, actor)).enabled)) {
+    return 'document_consent_required';
+  }
   const staged = newIds.length
     ? await db.query<AdvisorDocument & { blocks: DocumentBlock[] }>(`SELECT name, content, blocks, created_at::text AS "uploadedAt" FROM advisor_documents
         WHERE id = ANY($1::uuid[]) AND restaurant_id = $2 AND owner_id = $3 AND conversation_id IS NULL
@@ -284,8 +288,8 @@ export async function ask(
     let id = input.conversationId;
     if (!id) {
       const [c] = await tx.query<{ id: string }>(
-        `INSERT INTO conversations (restaurant_id, user_id, title) VALUES ($1, $2, $3) RETURNING id`,
-        [actor.restaurantId, actor.userId, message.slice(0, 80)],
+        `INSERT INTO conversations (restaurant_id, user_id, title, created_at) VALUES ($1, $2, $3, $4) RETURNING id`,
+        [actor.restaurantId, actor.userId, message.slice(0, 80), receivedAt.toISOString()],
       );
       id = c!.id;
     }

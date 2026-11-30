@@ -8,6 +8,7 @@ export interface AdvisorInput {
   text: string;
   photos?: AdvisorPhoto[];
   documents?: DocumentAttachment[];
+  routineDocumentPolicy?: AskRequest['routineDocumentPolicy'];
 }
 
 export interface AdvisorSubmission extends AdvisorInput {
@@ -91,7 +92,7 @@ export function AdvisorSubmissions({ children }: { children: ReactNode }) {
         body: structured
           ? { ids, request: text, conversationId, startConversation: !conversationId, privacyConfirmed: true, mode: reviewMode }
           : { question: text, conversationId, feedEvaluationId, performanceWindow, mode, photoIds: ids, documentIds,
-            photoPrivacyConfirmed: ids?.length ? true : undefined, documentPrivacyConfirmed: documentIds?.length ? true : undefined },
+            photoPrivacyConfirmed: ids?.length ? true : undefined, documentPrivacyConfirmed: documentIds?.length && !attempt.routineDocumentPolicy ? true : undefined, routineDocumentPolicy: attempt.routineDocumentPolicy },
       });
       if (!response.ok) {
         const { reason } = await response.clone().json().catch(() => ({})) as { reason?: string };

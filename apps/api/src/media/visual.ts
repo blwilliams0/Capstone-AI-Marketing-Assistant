@@ -164,6 +164,7 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
   });
 
   router.post('/visual/review', 'assistant.use', aiLimit, parseReview, async (req, res) => {
+    const receivedAt = new Date();
     const parsed = visualReviewSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Choose one to three photos and confirm the privacy check.' });
     if (!deps.ai || (deps.ai.name !== 'mock' && !liveEnabled)) return res.status(503).json({ error: 'Photo review is unavailable in this environment.' });
@@ -263,8 +264,8 @@ export function addVisualRoutes(router: PolicyRouter, deps: AiDeps, aiLimit: Req
           [review!.id, actor.restaurantId, parsed.data.ids]);
         let thread = conversationId;
         if (!thread && saveInConversation) {
-          const [created] = await tx.query<{ id: string }>(`INSERT INTO conversations (restaurant_id,user_id,title)
-            VALUES ($1,$2,$3) RETURNING id`, [actor.restaurantId, actor.userId, request.slice(0, 80)]);
+          const [created] = await tx.query<{ id: string }>(`INSERT INTO conversations (restaurant_id,user_id,title,created_at)
+            VALUES ($1,$2,$3,$4) RETURNING id`, [actor.restaurantId, actor.userId, request.slice(0, 80), receivedAt.toISOString()]);
           thread = created!.id;
         }
         const eventId = thread ? await recordCreativeEvent(tx, actor, thread, 'review', ids,

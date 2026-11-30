@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { MeResponse } from '@the-pocket/shared';
+import { ResponsibleUse } from '../advisor/ResponsibleUse';
 import { NotificationSettings } from '../NotificationSettings';
 import { AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Alert, buttonClass, secondaryButtonClass, type PreferenceSaveHandle } from '../ui';
@@ -183,6 +184,7 @@ export function GuidedOnboarding({ me }: { me: MeResponse }) {
 function Personalization({ advisor, complete }: { advisor: boolean; complete: () => void }) {
   const notifications = useRef<PreferenceSaveHandle>(null);
   const preferences = useRef<PreferenceSaveHandle>(null);
+  const responsibleUse = useRef<PreferenceSaveHandle>(null);
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -193,7 +195,7 @@ function Personalization({ advisor, complete }: { advisor: boolean; complete: ()
     setBusy(true);
     setError(false);
     try {
-      const result = await Promise.all([notifications.current?.saveChanges(), preferences.current?.saveChanges()]);
+      const result = await Promise.all([notifications.current?.saveChanges(), preferences.current?.saveChanges(), responsibleUse.current?.saveChanges()]);
       if (result.includes(false)) setError(true);
       else complete();
     } finally { saving.current = false; setBusy(false); }
@@ -202,10 +204,10 @@ function Personalization({ advisor, complete }: { advisor: boolean; complete: ()
 
   return <Modal title="pipa-personalization" cancel={skip}>
     <div className="flex items-center justify-between gap-3"><h2 id="pipa-personalization" className="font-serif text-4xl leading-tight">Make this workspace yours</h2><PipaAura form="finish" /></div>
-    <p className="my-3 text-sm text-studio-muted">These choices are optional. Finish to save the settings you change. You can revisit both sections in Settings.</p>
+    <p className="my-3 text-sm text-studio-muted">These choices are optional. Finish to save the settings you change. You can review these choices anytime in Settings.</p>
     <div className="space-y-3">
       <NotificationSettings saveRef={notifications} />
-      {advisor && <AdvisorPreferences saveRef={preferences} />}
+      {advisor && <><AdvisorPreferences saveRef={preferences} /><ResponsibleUse saveRef={responsibleUse} /></>}
     </div>
     {error && <Alert kind="error">Some changes could not be saved. Check the settings above, then try again or skip.</Alert>}
     <div className="mt-4 flex flex-wrap items-center gap-3">

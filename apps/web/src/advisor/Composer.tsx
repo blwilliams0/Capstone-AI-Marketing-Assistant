@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ADVISOR_COUNTER_START, ADVISOR_MESSAGE_MAX, advisorMessageIssue, type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
+import { useRoutineConsent } from './ResponsibleUse';
 import { pastedImages, prepareAttachments } from './attachment-files';
 import { PhotoIntake } from '../visual/PhotoIntake';
 import { secondaryButtonClass } from '../ui';
@@ -51,12 +52,15 @@ export function usePhotoAdviceAvailable() {
   return Boolean(canAsk && available);
 }
 
-export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, recovered, onAttachmentsChange, children }: {
+export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, recovered, onAttachmentsChange, ordinaryDocuments = false, conversational = false, children }: {
   value: string; onChange: (value: string) => void; onSend: (input: AdvisorInput) => boolean;
   home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean;
+  ordinaryDocuments?: boolean; conversational?: boolean;
   recovered?: AdvisorInput; onAttachmentsChange?: (present: boolean) => void; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
+  const { consent } = useRoutineConsent();
+  const remembered = ordinaryDocuments && !recovered && consent?.enabled ? consent.policyVersion : undefined;
   const [picker, setPicker] = useState<'actions' | 'photos'>();
   const [photos, setPhotos] = useState<VisualAsset[]>([]);
   const [albums, setAlbums] = useState<VisualCollection[]>([]);
@@ -180,11 +184,11 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const showCounter = value.length >= ADVISOR_COUNTER_START;
   const showMessageIssue = Boolean(messageIssue && (value.trim() || showCounter));
   const blocked = disabled || pending || loading || Boolean(messageIssue) || (attachedPhotos.length > 0 && !attachmentTools)
-    || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent);
+    || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent && !remembered);
   const activeAlbum = albums.find((entry) => entry.id === album);
   const send = () => {
     if (blocked || !onSend({ text: value.trim(), photos: attachedPhotos.length ? attachedPhotos : undefined,
-      documents: documents.length ? documents : undefined })) return;
+      documents: documents.length ? documents : undefined, routineDocumentPolicy: documents.length && !documentConsent ? remembered : undefined })) return;
     onChange('');
     setAttachedPhotos([]);
     setConfirmed(false);
@@ -195,7 +199,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   };
 
   const tool = 'grid size-11 place-items-center rounded-full border border-studio-linen text-studio-olive hover:bg-studio-linen disabled:opacity-50';
-  return <form data-tour="composer" className={`relative ${home ? 'editorial-frame' : 'rounded-xl border border-studio-ivory bg-studio-pearl'} p-4 sm:p-5 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
+  return <form data-tour="composer" className={`relative ${home || conversational ? 'editorial-frame' : 'rounded-xl border border-studio-ivory bg-studio-pearl'} p-4 sm:p-5 ${dragging ? 'ring-2 ring-studio-taupe' : ''}`}
     onDragEnter={(event) => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -242,11 +246,12 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
         <StudioIcon name="file" /><span className="break-all">{file.name} · {file.format?.toUpperCase()} · {Math.max(1, Math.ceil((file.sizeBytes ?? 0) / 1024))} KB</span>
         <button type="button" className="underline" aria-label={`Remove ${file.name}`} disabled={loading || pending} onClick={() => void discard(file)}>Remove</button>
       </li>)}</ul>
-      <label className="flex items-start gap-2"><input type="checkbox" checked={documentConsent} onChange={(event) => setDocumentConsent(event.target.checked)} /> I may use these files and they contain no private guest or employee information.</label>
+      {remembered ? <details className="text-xs text-studio-muted"><summary className="cursor-pointer">Send shares the selected documents with the configured AI service when needed.</summary><p className="mt-1">Submit only authorized documents without private guest or employee information. Manage this confirmation in Settings.</p></details>
+        : <label className="flex items-start gap-2"><input type="checkbox" checked={documentConsent} onChange={(event) => setDocumentConsent(event.target.checked)} /> I may use these files, and they contain no private guest or employee information.</label>}
     </div>}
     <div className="relative">
-      {home && !value && <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 text-base text-studio-muted sm:text-lg">What are we <em className="font-serif text-[1.4em] leading-none">cookin'</em> up today?</span>}
-      <textarea ref={textarea} aria-label="Ask AI Advisor" placeholder={home ? undefined : 'Ask a marketing question…'}
+      {(home || conversational) && !value && <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 text-base text-studio-muted sm:text-lg">What are we <em className="font-serif text-[1.4em] leading-none">cookin'</em> up today?</span>}
+      <textarea ref={textarea} aria-label={home || conversational ? "What are we cookin' up today?" : 'Ask AI Advisor'} placeholder={home || conversational ? undefined : 'Ask a marketing question…'}
         rows={home ? 3 : 2} aria-describedby={showCounter || showMessageIssue ? 'advisor-message-limit' : undefined}
         aria-invalid={showMessageIssue} value={value} onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
@@ -276,7 +281,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       </>}
       {children}
       <span className="ml-auto text-xs font-bold tracking-[0.14em] text-studio-olive">P.I.P.A.</span>
-      <button type="submit" aria-label="Send to AI Advisor" disabled={blocked}
+      <button type="submit" aria-label={documents.length && remembered ? 'Send message and authorized documents to AI Advisor' : 'Send to AI Advisor'} disabled={blocked}
         className="grid size-11 place-items-center rounded-full bg-studio-olive text-studio-pearl hover:bg-studio-black-olive disabled:cursor-not-allowed disabled:opacity-50"><StudioIcon name="send" /></button>
     </div>
     {picker && <div className="mt-2 space-y-2 rounded-xl border border-studio-ivory p-3 text-sm">
