@@ -29,7 +29,7 @@ it('retains selective older context and links ordered photo evidence, recommenda
     const ask = (question: string, conversationId?: string) => post('/assistant/ask').send({ question, conversationId });
     const hello = await ask('How are you today?');
     expect(hello.status).toBe(200);
-    expect(answers[0]?.question).toBe('How are you today?');
+    expect(answers[0]?.displayQuestion).toBe('How are you today?');
     const id = hello.body.conversationId;
     expect((await ask('Use candlelight as the winter campaign objective.', id)).status).toBe(200);
     for (const question of ['Should we use wine?', 'Let us discuss bookings.', 'What is an audience?', 'Thank you for your help.']) {

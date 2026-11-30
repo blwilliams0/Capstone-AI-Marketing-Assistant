@@ -1,5 +1,6 @@
+import { conversationDescription } from './conversation-description.js';
 import { recordAudit } from '../audit.js';
-import { canReplayPerformance } from '../performance/context.js';
+import { canReplayPerformance, historyPerformanceEvidence } from '../performance/context.js';
 import { ownedFeedEvaluations } from '../media/feed-access.js';
 import { visibleAsset } from '../media/collections.js';
 import { creativeContext } from './creative.js';
@@ -10,7 +11,7 @@ import { askSchema, draftRequestSchema, reportingWindow, type AssistantStatus } 
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
 import { AiUnavailableError, ask, draft, guard, callProvider, type AiDeps } from './assistant.js';
-import { budgetLimit, recordUsage, usageSummary } from './usage.js';
+import { budgetLimit, recordUsage, usageSummary, unsettledReservationDiagnostics } from './usage.js';
 
 const convParam = z.object({ conversationId: z.string().uuid() });
 
@@ -27,13 +28,16 @@ const UNAVAILABLE: Record<AiUnavailableError['reason'], [number, string]> = {
   provider_connection: [502, 'The server could not reach the AI provider. Ask an administrator to check connectivity.'],
   provider_model: [503, 'The configured AI resource is unavailable. Ask an administrator to check model availability.'],
   provider_input: [400, 'This request exceeds the AI context or image limits. Shorten the message or reduce the attachments and try again.'],
+  provider_schema: [502, 'The AI service rejected this request format. Share the request ID with an administrator.'],
+  provider_invalid_request: [502, 'The AI service rejected this request. Share the request ID with an administrator before retrying.'],
+  provider_unavailable: [502, 'The AI provider is temporarily unavailable. Check the previous request before retrying.'],
   provider_error: [502, 'The assistant is not responding right now. Please try again in a minute.'],
 };
 
 export function handleAiError(err: unknown, res: Response): boolean {
   if (err instanceof AiUnavailableError) {
     const [status, message] = UNAVAILABLE[err.reason];
-    res.status(status).json({ error: message, reason: err.reason });
+    res.status(status).json({ error: message, reason: err.reason, requestId: res.getHeader('X-Request-Id') });
     return true;
   }
   return false;
@@ -117,13 +121,31 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     const cursor = z.uuid().optional().safeParse(req.query.before);
     if (!cursor.success) return res.status(400).json({ error: 'Invalid conversation cursor.' });
     const a = req.auth!;
-    const rows = await db.query<{ id: string }>(`
-      SELECT id, title, created_at, feed_evaluation_id AS "feedEvaluationId" FROM conversations
-      WHERE restaurant_id=$1 AND user_id=$2 AND ($3::uuid IS NULL OR (created_at,id) < (
+    const rows = await db.query<{ id: string; created_at: string; feedEvaluationId: string | null; description: string | null; prompts: string[] }>(`
+      SELECT c.id,c.created_at,c.feed_evaluation_id AS "feedEvaluationId",c.description,
+        ARRAY(SELECT content FROM conversation_messages WHERE conversation_id=c.id AND restaurant_id=$1
+          AND role='user' AND cardinality(submitted_document_ids)=0 AND cardinality(submitted_photo_ids)=0 ORDER BY seq LIMIT 10) AS prompts
+      FROM conversations c
+      WHERE c.restaurant_id=$1 AND c.user_id=$2 AND ($3::uuid IS NULL OR (created_at,id) < (
         SELECT created_at,id FROM conversations WHERE restaurant_id=$1 AND user_id=$2 AND id=$3))
       ORDER BY created_at DESC,id DESC LIMIT 51`, [a.restaurantId, a.userId, cursor.data ?? null]);
-    const conversations = rows.slice(0, 50);
+    const conversations = rows.slice(0, 50).map(({ prompts, description, ...row }) => {
+      const label = description ?? conversationDescription(prompts);
+      return { ...row, description: label, title: label, customDescription: description };
+    });
     return res.json({ conversations, next: rows.length > conversations.length ? conversations.at(-1)?.id : undefined });
+  });
+
+  r.post('/assistant/conversations/:conversationId/description', 'assistant.use', async (req, res) => {
+    const params = convParam.safeParse(req.params);
+    const body = z.object({ description: z.string().trim().min(1).max(80).regex(/^[^\p{C}]+$/u).nullable() }).strict().safeParse(req.body);
+    if (!params.success || !body.success) return res.status(400).json({ error: 'Enter a description of 1 to 80 characters.' });
+    const actor = req.auth!;
+    const [saved] = await db.query<{ id: string }>(`UPDATE conversations SET description=$4
+      WHERE id=$1 AND restaurant_id=$2 AND user_id=$3 RETURNING id`,
+      [params.data.conversationId, actor.restaurantId, actor.userId, body.data.description]);
+    if (!saved) return res.status(404).json({ error: 'Conversation not found.' });
+    return res.json({ customDescription: body.data.description });
   });
 
   r.get('/assistant/conversations/:conversationId', 'assistant.use', async (req, res) => {
@@ -140,7 +162,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     }
     const creative = await creativeContext(db, a, conv.id);
     const performanceAllowed = await canReplayPerformance(db, a, conv.id);
-    const messages = await db.query(
+    const messages = await db.query<{ id: string }>(
       `SELECT id, role,
         CASE WHEN $5 AND role = 'assistant' AND (has_brand_review OR $6) THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
         CASE WHEN $5 AND (has_brand_review OR $6) THEN '[]'::jsonb ELSE sources END AS sources,
@@ -156,7 +178,9 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
       [a.restaurantId, a.userId, a.role === 'admin', conv.id, !creative.replay, !performanceAllowed, a.capabilities.includes('content.draft')],
     );
     const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
-    res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, title: conv.title, created_at: conv.created_at }, messages,
+    const performance = creative.replay && performanceAllowed ? await historyPerformanceEvidence(db, a, conv.id) : undefined;
+    res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, created_at: conv.created_at },
+      messages: messages.map(message => ({ ...message, performanceEvidence: performance?.get(message.id) })),
       feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: creative.events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
   });
 
@@ -174,9 +198,10 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     const restaurantId = req.auth!.restaurantId;
     const isolated = deps.evaluationMaxCalls !== undefined;
     const summary = await usageSummary(db, restaurantId, deps.budgetUsd, deps.ai?.name ?? 'disabled', isolated);
+    const unsettled = await unsettledReservationDiagnostics(db, restaurantId);
     const [counter] = deps.evaluationMaxCalls === undefined ? [] : await db.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM evaluation_provider_calls WHERE restaurant_id=$1', [restaurantId]);
-    res.set('Cache-Control', 'no-store').json({ ...summary, requestSpecificReservations: isolated && !!deps.ai?.withDispatchAuthorization, ...(counter && { evaluation: {
+    res.set('Cache-Control', 'no-store').json({ ...summary, unsettled, requestSpecificReservations: isolated && !!deps.ai?.withDispatchAuthorization, ...(counter && { evaluation: {
       recordedCalls: counter.count, maxCalls: deps.evaluationMaxCalls,
     } }) });
   });

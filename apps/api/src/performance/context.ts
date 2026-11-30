@@ -1,5 +1,5 @@
 import type { Db } from '@the-pocket/db';
-import { METRICS, reportingWindow, type ReportingWindow } from '@the-pocket/shared';
+import { METRICS, reportingWindow, type ReportingWindow, type PerformanceEvidence } from '@the-pocket/shared';
 import { MOCK_RESTAURANT_ID } from '../auth/authenticator.js';
 import type { AuthContext } from '../types.js';
 import { activityReport } from './activity.js';
@@ -49,4 +49,29 @@ export async function canReplayPerformance(db: Db, actor: AuthContext, conversat
       )
     ) AS allowed`, [conversation, actor.restaurantId, actor.capabilities.includes('analytics.view_sensitive'), sensitive]);
   return row?.allowed === true;
+}
+
+/** Exact verified revisions for the authorized history view. */
+export async function historyPerformanceEvidence(db: Db, actor: AuthContext, conversationId: string) {
+  if (!actor.capabilities.includes('analytics.view')) return new Map<string, PerformanceEvidence[]>();
+  const rows = await db.query<Omit<PerformanceEvidence, 'unit' | 'verification'> & { message: string; metric: keyof typeof METRICS }>(
+    `SELECT msg.id AS message, m.metric, m.period_start::text AS "from", m.period_end::text AS "through",
+       v.evidence_source AS source, v.evidence_owner AS "evidenceOwner", v.coverage
+     FROM conversation_messages msg
+     CROSS JOIN LATERAL jsonb_to_recordset(msg.performance_dependencies) AS dep(id uuid, revision integer)
+     JOIN performance_measurements m ON m.id=dep.id AND m.restaurant_id=$2
+     JOIN performance_measurement_versions v ON v.measurement_id=m.id AND v.revision=dep.revision
+     JOIN performance_measurement_decisions d ON d.measurement_id=m.id AND d.revision=v.revision AND d.decision='verified'
+     WHERE msg.conversation_id=$1 AND msg.restaurant_id=$2 AND ($3::boolean OR m.metric <> ALL($4::text[]))
+       AND NOT EXISTS (SELECT 1 FROM performance_measurement_versions later WHERE later.measurement_id=m.id AND later.revision>v.revision)
+     ORDER BY msg.seq,m.period_end DESC,m.id`,
+    [conversationId, actor.restaurantId, actor.capabilities.includes('analytics.view_sensitive'), sensitive]);
+  const byMessage = new Map<string, PerformanceEvidence[]>();
+  for (const { message, ...row } of rows) {
+    const entry = { ...row, metric: METRICS[row.metric][0], unit: METRICS[row.metric][1], verification: 'verified' as const };
+    const list = byMessage.get(message) ?? [];
+    list.push(entry);
+    byMessage.set(message, list);
+  }
+  return byMessage;
 }

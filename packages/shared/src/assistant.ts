@@ -57,11 +57,23 @@ export interface SourceRef {
   quotes: string[];
 }
 
+export interface PerformanceEvidence {
+  metric: string;
+  from: string;
+  through: string;
+  unit: string;
+  coverage: string;
+  source: string;
+  evidenceOwner: string;
+  verification: 'verified';
+}
+
 export interface AskResponse {
   conversationId: string;
   messageId: string;
   answer: string;
   sources: SourceRef[];
+  performanceEvidence?: PerformanceEvidence[];
   /** Everything the assistant was given for this question (brand core first, then relevant sections). */
   consulted: { title: string; kind: string; core: boolean }[];
   refused: boolean;

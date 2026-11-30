@@ -88,7 +88,7 @@ it('exports approved text and safe general measurements and revokes corrected KP
     const api = request(h.app);
     const post = (token: string, path: string, body: object = {}) => api.post('/api' + path).auth(token, { type: 'bearer' }).send(body);
     const get = (token: string, path: string) => api.get('/api' + path).auth(token, { type: 'bearer' });
-    const from = '2026-11-01', through = '2026-11-28';
+    const from = '2026-11-01', through = '2026-11-30';
     const window = { from, through };
     const proposed = await post(contributor.token, '/knowledge', { kind: 'fact', title: 'Approved fixture', body: 'Fictional approved fact.' }).expect(201);
     await post(admin.token, '/knowledge/versions/' + proposed.body.versionId + '/approve').expect(200);
@@ -98,12 +98,15 @@ it('exports approved text and safe general measurements and revokes corrected KP
     await get(contributor.token, '/performance/export/brand').expect(403);
     const evidence = { collectedOn: through, source: 'event_summary', evidenceOwner: 'events', coverage: 'partial', notes: 'Private operational notes' };
     const input = { kind: 'actual', ...window, channel: 'all', audience: 'all', ...evidence };
-    const add = (metric: string, value: number | null) => post(admin.token, '/performance/measurements', { ...input, metric, value }).expect(201);
+    const add = (metric: string, value: number | null, coverage = 'complete') =>
+      post(admin.token, '/performance/measurements', { ...input, metric, value, coverage }).expect(201);
     const zero = await add('event_inquiries', 0);
-    const unknown = await add('event_bookings', null);
+    const unknown = await add('event_bookings', null, 'unknown');
+    const first = await add('first_reservations', 80);
+    const repeat = await add('repeat_reservations', 120);
     const financial = await add('event_revenue', 5319);
     await add('total_reservations', 84);
-    for (const item of [zero, unknown, financial]) {
+    for (const item of [zero, unknown, financial, first, repeat]) {
       await post(admin.token, '/performance/measurements/' + item.body.id + '/decision', { revision: 1, decision: 'verified' }).expect(200);
     }
     const report = await get(admin.token, '/performance/export/report').query(window).expect(200);
@@ -118,10 +121,25 @@ it('exports approved text and safe general measurements and revokes corrected KP
     const answer = await post(contributor.token, '/assistant/ask', ask).expect(200);
     expect(calls[0]!.question).toContain('"metric":"event_inquiries"');
     expect(calls[0]!.question).toContain('"value":null');
-    expect(calls[0]!.question).toContain('"coverage":"partial"');
+    expect(calls[0]!.question).toContain('"coverage":"unknown"');
+    expect(calls[0]!.supportingContext).toContain('Repeat reservation share is not customer retention');
+    expect(calls[0]!.effort).toBe('low');
+    expect(calls[0]!.question).toContain('"value":80');
+    expect(calls[0]!.question).toContain('"value":120');
+    expect(answer.body.performanceEvidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({ metric: 'First-time reservations', verification: 'verified', unit: 'count', from, through }),
+      expect.objectContaining({ metric: 'Confirmed private-event bookings', coverage: 'unknown', verification: 'verified' }),
+    ]));
+    expect(JSON.stringify(answer.body.performanceEvidence)).not.toContain('Private-event revenue');
+    const historyUrl = '/assistant/conversations/' + answer.body.conversationId;
+    const initial = (await get(contributor.token, historyUrl).expect(200)).body.messages;
+    expect(initial.at(-1).performanceEvidence).toHaveLength(4);
     expect(calls[0]!.question).not.toMatch(/5319|total_reservations|Private operational notes/);
     await post(admin.token, '/performance/measurements/' + zero.body.id + '/correct', { ...evidence, revision: 1, value: 9 }).expect(201);
     await post(contributor.token, '/assistant/ask', { ...ask, conversationId: answer.body.conversationId }).expect(200);
+    const revised = (await get(contributor.token, historyUrl).expect(200)).body.messages;
+    expect(revised[1].performanceEvidence).toBeUndefined();
+    expect(calls[1]?.supportingContext).toContain('Earlier material is unavailable as eligible evidence');
     expect(calls[1]?.history).toEqual([]);
     expect(calls[1]?.question).not.toContain('"metric":"event_inquiries"');
   } finally { await h.db.close(); }

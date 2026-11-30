@@ -4,7 +4,7 @@ import type { AiDocument, AiProvider, AiUsage, AnswerRequest, RequestTokenBounds
 
 import sharp from 'sharp';
 import { PRICED_MODEL } from './usage.js';
-import { ProviderInputError } from './provider-errors.js';
+import { ProviderInputError, providerDispatch, schemaComplexity } from './provider-errors.js';
 
 export const CLAUDE_MODEL = PRICED_MODEL;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -48,10 +48,11 @@ function usageOf(u: Anthropic.Beta.Messages.BetaUsage | undefined): AiUsage {
   };
 }
 
-function historyText(history: AnswerRequest['history']): ContentBlock[] {
-  if (history.length === 0) return [];
-  const text = history.map((h) => `Staff asked: ${h.question}\nYou answered: ${h.answer}`).join('\n\n');
-  return [{ type: 'text', text: `Earlier in this conversation (for context only):\n\n${text}` }];
+function earlierMessages(history: AnswerRequest['history']): Anthropic.Beta.Messages.BetaMessageParam[] {
+  return history.flatMap(({ question, answer }) => [
+    { role: 'user' as const, content: [{ type: 'text' as const, text: question }] },
+    { role: 'assistant' as const, content: [{ type: 'text' as const, text: answer }] },
+  ]);
 }
 
 function boundInput(text: string, documents: AiDocument[], imageAllowance = 0) {
@@ -83,9 +84,17 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
 
     async answer(req) {
       if (evaluation && !authorize) throw new Error('Isolated evaluation requires a spending reservation.');
-      const history = historyText(req.history);
+      const history = earlierMessages(req.history);
+      const documents = toDocumentBlocks(req.documents, true);
+      if (history.length) {
+        const first = history[0]!;
+        first.content = [...documents, ...(first.content as ContentBlock[])];
+      }
+      const context = req.supportingContext;
+      const latest = context === undefined ? req.question : req.displayQuestion ?? req.question;
       const output = evaluation ? 1800 : 4000;
-      const input = boundInput(req.system + req.question + JSON.stringify(evaluation ? history : req.history), req.documents, await imageAllowance(req.images ?? []));
+      const input = boundInput(req.system + latest + (context ?? '') + JSON.stringify(req.history),
+        req.documents, await imageAllowance(req.images ?? []));
       const params = {
         model: CLAUDE_MODEL,
         max_tokens: output,
@@ -93,20 +102,20 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         inference_geo: 'us',
         output_config: { effort: req.effort },
         system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
-        messages: [
-          {
-            role: 'user',
-            content: [...toDocumentBlocks(req.documents, true), ...history, ...(req.images ?? []).map(({ bytes, mediaType }) => ({
+        messages: [...history, {
+          role: 'user' as const,
+          content: [...(history.length ? [] : documents), ...(context ? [{ type: 'text' as const, text: context }] : []),
+            ...(req.images ?? []).map(({ bytes, mediaType }) => ({
               type: 'image' as const, source: { type: 'base64' as const, media_type: mediaType, data: Buffer.from(bytes).toString('base64') },
-            })), { type: 'text', text: req.question }],
-          },
-        ],
+            })), { type: 'text' as const, text: latest }],
+        }],
       } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
       if (authorize) await authorize({ input, output });
-      const response = await client.beta.messages.create(params);
+      const { response, diagnostics } = await providerDispatch({ model: CLAUDE_MODEL, input, output, images: req.images?.length ?? 0 },
+        () => client.beta.messages.create(params));
 
       if (response.stop_reason === 'refusal') {
-        return { text: '', citations: [], usage: usageOf(response.usage), model: response.model, refused: true };
+        return { text: '', citations: [], usage: usageOf(response.usage), model: response.model, refused: true, diagnostics };
       }
       let text = '';
       const citations: { documentKey: string; citedText: string }[] = [];
@@ -120,7 +129,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
           }
         }
       }
-      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false, truncated: response.stop_reason === 'max_tokens' };
+      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false, truncated: response.stop_reason === 'max_tokens', diagnostics };
     },
 
     async structured<T>(req: StructuredRequest<T>) {
@@ -128,7 +137,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
       // Long jobs (rule drafting from a whole interview) get more output room and more time, but
       // fewer retries, so a person is never left waiting many minutes.
       const long = (req.maxTokens ?? 8000) > 8000;
-      const format = betaZodOutputFormat(req.schema);
+      const format = betaZodOutputFormat(req.transport?.schema ?? req.schema);
       const input = boundInput(req.system + req.prompt + JSON.stringify(format), req.documents, await imageAllowance(req.images ?? []));
       const output = Math.min(req.maxTokens ?? (evaluation ? 2400 : 8000), evaluation ? 2400 : 32000);
       const params = {
@@ -148,25 +157,27 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         ] }],
       } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
       if (authorize) await authorize({ input, output });
-      if (req.inspectStructuredResponse) {
-        const response = await client.beta.messages.create(params);
+      const report = { model: CLAUDE_MODEL, input, output, images: req.images?.length ?? 0, schema: schemaComplexity(format.schema) };
+      if (req.inspectStructuredResponse || req.transport) {
+        const { response, diagnostics } = await providerDispatch(report, () => client.beta.messages.create(params));
         const refused = response.stop_reason === 'refusal';
         const truncated = response.stop_reason === 'max_tokens';
         let data: T | null = null;
         if (!refused && !truncated) {
           const text = response.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('');
           try {
-            const parsed = req.schema.safeParse(JSON.parse(text));
+            const value: unknown = JSON.parse(text);
+            const parsed = req.schema.safeParse(req.transport ? req.transport.parse(value) : value);
             if (parsed.success) data = parsed.data;
           } catch (error) {
             if (!(error instanceof SyntaxError)) throw error;
           }
         }
-        return { data, usage: usageOf(response.usage), model: response.model, refused, truncated };
+        return { data, usage: usageOf(response.usage), model: response.model, refused, truncated, diagnostics };
       }
-      const response = await client.beta.messages.parse(params,
+      const { response, diagnostics } = await providerDispatch(report, () => client.beta.messages.parse(params,
         long && !evaluation ? { timeout: 300_000, maxRetries: 0 } : undefined,
-      );
+      ));
       const refused = response.stop_reason === 'refusal';
       const truncated = response.stop_reason === 'max_tokens';
       return {
@@ -174,7 +185,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         usage: usageOf(response.usage),
         model: response.model,
         refused,
-        truncated,
+        truncated, diagnostics,
       };
     },
   };

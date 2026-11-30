@@ -49,14 +49,18 @@ it('passes a normalized grid in display order and never calls the provider for i
       title: 'Fictional photo standard', body: 'Use a restrained hue.' }).expect(201);
     await post(peer.token, '/api/knowledge/versions/' + standard.body.versionId + '/approve').send({}).expect(200);
     await post(peer.token, '/api/knowledge/' + standard.body.itemId + '/brand-core').send({ inBrandCore: true }).expect(200);
+    await post(owner.token, '/api/assistant/preferences').send({ enabled: true, detail: 'brief', workflow: 'writing', photography: 'warm' }).expect(200);
     const response = await post(owner.token, endpoint).send({ photos, privacyConfirmed: true });
     expect(response.status).toBe(200);
     expect(response.body.evaluation.photos).toEqual(photos);
     expect(response.body.story).toMatchObject({ subjects: [{ subject: 'hospitality', coverage: 'limited' }],
       adjustments: [{ action: 'replace', position: 2 }] });
+    expect(JSON.parse(calls[0]!.prompt).preferences).toMatchObject({ enabled: true, photography: 'warm' });
     expect(calls[0]?.system).toMatch(/adjacency.*approved standards/);
+    await post(owner.token, '/api/assistant/preferences').send({ enabled: false, detail: 'brief', workflow: 'writing', photography: 'warm' }).expect(200);
     invalidPublishedPosition = true;
     await post(owner.token, endpoint).send({ photos, privacyConfirmed: true }).expect(422);
+    expect(JSON.parse(calls[1]!.prompt).preferences).toBeUndefined();
     const history = (token: string) => request(h.app).get('/api/visual/feed-reviews').auth(token, { type: 'bearer' });
     expect((await history(owner.token)).body.evaluations[0].id).toBe(response.body.evaluation.id);
     expect((await history(peer.token)).body.evaluations).toEqual([]);

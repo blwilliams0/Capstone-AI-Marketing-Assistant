@@ -97,11 +97,13 @@ it('uses only eligible visual standards and preserves the current recipe in simu
     expect(pending.status).toBe(201);
     const input = { assetId: subject, request: 'Apply Window preset', currentRecipe: neutral, privacyConfirmed: true };
     expect((await post(outsider.token, '/visual/edit-advice').send(input)).status).toBe(404);
+    await post(employee.token, '/assistant/preferences').send({ enabled: true, detail: 'brief', workflow: 'writing', photography: 'warm' }).expect(200);
     const suggestion = await post(employee.token, '/visual/edit-advice').send(input);
     expect(suggestion.status).toBe(200);
     expect(suggestion.body).toMatchObject({ simulated: true, recipe: { warmth: 0.3, presetVersionId: first.body.versionId } });
     expect(requests[0]!.prompt).toContain('Use soft window light.');
     expect(requests[0]!.prompt).not.toContain('Unapproved stronger warmth.');
+    expect(JSON.parse(requests[0]!.prompt).preferences).toMatchObject({ enabled: true, photography: 'warm' });
     expect(requests[0]!.images).toHaveLength(2);
     expect(await sharp(requests[0]!.images![0]!.bytes).metadata()).toMatchObject({ format: 'jpeg', width: 31, height: 12 });
     expect(await sharp(requests[0]!.images![1]!.bytes).metadata()).toMatchObject({ format: 'jpeg', width: 34, height: 16 });
@@ -132,6 +134,7 @@ it('uses only eligible visual standards and preserves the current recipe in simu
     });
     expect(review.status).toBe(200);
     expect(review.body.simulated).toBe(false);
+    expect(JSON.parse(requests.at(-1)!.prompt).preferences).toMatchObject({ enabled: true, detail: 'brief' });
     expect(JSON.parse(requests.at(-1)!.prompt).referenceImageOrder).toEqual([proposed.body.versionId]);
     expect(await sharp(requests.at(-1)!.images![1]!.bytes).metadata()).toMatchObject({ format: 'jpeg', width: 34 });
     const readThread = () => request(h.app).get('/api/assistant/conversations/' + review.body.conversationId)
@@ -170,7 +173,8 @@ it('uses only opted-in personal preferences and accepts feedback solely for owne
     expect(first.status).toBe(200);
     expect(prompts[0]).toContain('detail=brief; workflow=photography');
     expect((await post(bob.token, '/assistant/ask').send({ question })).status).toBe(200);
-    expect(prompts[1]).toBe(question);
+    expect(prompts[1]).toMatch(/^What should we plan next\?/);
+    expect(prompts[1]).not.toContain('Enabled presentation preferences');
     expect(prompts[0]).toContain('photography=warm');
     const get = (token: string) => request(h.app).get('/api' + prefs).auth(token, { type: 'bearer' });
     expect((await get(alice.token)).body.preference).toMatchObject(preference);
@@ -183,7 +187,7 @@ it('uses only opted-in personal preferences and accepts feedback solely for owne
     expect(await h.db.query('SELECT note FROM advisor_feedback WHERE user_id = $1', [alice.userId])).toEqual([{ note: 'Use plain wording.' }]);
     expect((await post(alice.token, prefs).send({ enabled: false, detail: 'standard', workflow: 'none' })).status).toBe(200);
     expect((await post(alice.token, '/assistant/ask').send({ question })).status).toBe(200);
-    expect(prompts[2]).toBe(question);
+    expect(prompts[2]).not.toContain('Enabled presentation preferences');
     expect(await h.db.query('SELECT user_id FROM advisor_preferences')).toEqual([]);
   } finally { await h.db.close(); }
 });

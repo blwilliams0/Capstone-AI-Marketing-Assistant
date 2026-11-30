@@ -1,3 +1,4 @@
+import type { ProviderDiagnostics } from './provider-errors.js';
 import type { z } from 'zod';
 
 /** A piece of approved knowledge handed to the model. `key` (D1, D2, ...) is what the model sees. */
@@ -28,6 +29,8 @@ export interface AnswerRequest {
   images?: StructuredRequest<unknown>['images'];
   /** Original staff question for practice display. */
   displayQuestion?: string;
+  /** Supplemental evidence supplied separately from the latest employee request. */
+  supportingContext?: string;
   /** Selected earlier and recent turns, oldest first, as plain text. */
   history: { question: string; answer: string }[];
   effort: Effort;
@@ -41,6 +44,7 @@ export interface AnswerResult {
   model: string;
   refused: boolean;
   truncated?: boolean;
+  diagnostics?: ProviderDiagnostics;
 }
 
 export interface StructuredRequest<T> {
@@ -49,6 +53,8 @@ export interface StructuredRequest<T> {
   prompt: string;
   images?: { mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; bytes: Uint8Array }[];
   schema: z.ZodType<T>;
+  /** Compact wire contract with local conversion into the validated application result. */
+  transport?: { schema: z.ZodType; parse: (value: unknown) => T | null };
   effort: Effort;
   /** Output limit including thinking. Default 8000; long jobs ask for more. */
   maxTokens?: number;
@@ -65,6 +71,7 @@ export interface StructuredResult<T> {
   refused: boolean;
   /** The answer hit the output limit and was cut off (data is null). */
   truncated?: boolean;
+  diagnostics?: ProviderDiagnostics;
 }
 
 export interface RequestTokenBounds {

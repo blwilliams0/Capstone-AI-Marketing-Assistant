@@ -125,3 +125,11 @@ export async function usageSummary(db: Db, restaurantId: string, ceilingUsd: num
     remainingUsd: Math.max(0, budgetUsd - totals.known - totals.held), timezone: 'America/Los_Angeles', groups, history,
     requestsThisMonth: groups.filter((group) => group.outcome === 'ok').reduce((sum, group) => sum + group.requests, 0) };
 }
+
+export async function unsettledReservationDiagnostics(db: Db, restaurantId: string) {
+  return db.query(`SELECT id, task, reserved_usd::float8 AS "heldUsd",
+    input_token_bound AS "inputTokenBound", output_token_limit AS "outputTokenLimit",
+    started_at AS "startedAt", finished_at AS "finishedAt", failure_reason AS "failureReason"
+    FROM ai_spend_reservations WHERE restaurant_id=$1 AND actual_usd IS NULL
+    ORDER BY started_at DESC,id DESC LIMIT 30`, [restaurantId]);
+}

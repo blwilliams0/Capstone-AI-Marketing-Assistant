@@ -34,7 +34,9 @@ it('reserves across concurrent users, reconciles known usage, and keeps uncertai
     await active;
     try {
       const inFlight = await report().expect(200);
-      expect(inFlight.body).toMatchObject({ budgetUsd: 1.65, heldUsd: LIVE_RESERVATION_USD });
+      expect(inFlight.body).toMatchObject({ budgetUsd: 1.65, heldUsd: LIVE_RESERVATION_USD,
+        unsettled: [{ id: expect.any(String), task: 'answer', heldUsd: LIVE_RESERVATION_USD, startedAt: expect.any(String), finishedAt: null, failureReason: null }],
+      });
       await ask(contributor.token).expect(503);
       expect(calls).toBe(1);
     } finally { release(); }
@@ -43,7 +45,9 @@ it('reserves across concurrent users, reconciles known usage, and keeps uncertai
     expect(saved.body).toMatchObject({ monthToDateUsd: 0.001454, heldUsd: 0 });
     await ask(admin.token).expect(502);
     const timedOut = await report().expect(200);
-    expect(timedOut.body).toMatchObject({ monthToDateUsd: 0.001454, heldUsd: LIVE_RESERVATION_USD, uncertainReservations: 1 });
+    expect(timedOut.body).toMatchObject({ monthToDateUsd: 0.001454, heldUsd: LIVE_RESERVATION_USD, uncertainReservations: 1,
+      unsettled: [{ finishedAt: expect.any(String), failureReason: 'provider_error' }],
+    });
     expect(timedOut.body.groups).toEqual(expect.arrayContaining([
       expect.objectContaining({ provider: 'anthropic', outcome: 'error', cost: null, unknown: 1 }),
       expect.objectContaining({ feature: 'answer', model: PRICED_MODEL, input: 100, output: 50, cacheRead: 20, cacheWrite: 10 }),
