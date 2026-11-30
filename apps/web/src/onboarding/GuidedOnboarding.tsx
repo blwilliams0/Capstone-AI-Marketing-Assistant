@@ -6,9 +6,7 @@ import { NotificationSettings } from '../NotificationSettings';
 import { AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Alert, buttonClass, secondaryButtonClass, type PreferenceSaveHandle } from '../ui';
 import { PipaAura } from './PipaAura';
-import { artwork } from './layered-pipa/artwork';
-import { LayeredPipa } from './layered-pipa/LayeredPipa';
-import { PipaTransition } from './layered-pipa/PipaTransition';
+import { PipaGlass, PipaHandoff } from './pipa-orb/PipaGlass';
 import { readProgress, saveProgress, steps, tourEvent, type TourStep } from './tour';
 
 const opening = "Welcome to The Pocket's Marketing Studio.";
@@ -54,9 +52,9 @@ function Welcome({ skip, begin }: { skip: () => void; begin: () => void }) {
       <h2 id="pipa-welcome-heading" className="min-h-[4.4rem] font-serif text-3xl leading-tight sm:text-5xl">
         <span className="sr-only">{opening}</span><span aria-hidden="true">{opening.slice(0, shown)}</span>
       </h2>
-      <PipaTransition art={artwork} active={leaving} onDone={begin}>
-        <LayeredPipa art={artwork} mode="welcome" progress={{ shown, openingLength: opening.length, nameLength: introduction.length, total }} />
-      </PipaTransition>
+      <PipaHandoff active={leaving} onDone={begin}>
+        <PipaGlass mode="welcome" introducing={shown > opening.length && shown < opening.length + introduction.length} />
+      </PipaHandoff>
       <p className="min-h-9 font-serif text-3xl text-studio-midnight"><span className="sr-only">{introduction}</span><span aria-hidden="true">{introduction.slice(0, Math.max(0, shown - opening.length))}</span></p>
       <p className="mt-1 text-xs font-semibold text-studio-muted"><span className="sr-only">{description}</span><span aria-hidden="true">{description.slice(0, Math.max(0, shown - opening.length - introduction.length))}</span></p>
     </div>

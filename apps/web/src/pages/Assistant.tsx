@@ -1,6 +1,5 @@
-import { artwork, assetUrl } from '../onboarding/layered-pipa/artwork';
-import { captureDockOrigin, dockArtwork } from '../onboarding/layered-pipa/dock-motion';
-import { LayeredPipa } from '../onboarding/layered-pipa/LayeredPipa';
+import { captureDockOrigin, dockArtwork } from '../onboarding/pipa-orb/dock-motion';
+import { PipaGlass, orbAsset } from '../onboarding/pipa-orb/PipaGlass';
 import { advisorSuggestions, conversationLabel } from '../advisor/conversationPresentation';
 import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
@@ -333,7 +332,7 @@ export function Assistant() {
         {!landing ? <h1 data-tour="advisor" className="text-2xl leading-tight">{title}</h1> : <span />}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {!landing && <span className="flex items-center gap-1 font-serif text-xl italic text-studio-olive">
-            <img ref={pipaAvatar} src={assetUrl(artwork.avatar)} width="36" height="36" alt="" className="pipa-chat-avatar" />
+            <img ref={pipaAvatar} src={orbAsset('avatar')} width="36" height="36" alt="" className="pipa-chat-avatar" />
             P.I.P.A.
           </span>}
           <details ref={panel} className="relative" onKeyDown={(event) => {
@@ -396,7 +395,7 @@ export function Assistant() {
           to={active.conversationId ? `/assistant?conversation=${active.conversationId}` : '/assistant'}>another conversation</Link>.</p>}
 
         {landing && <div className="advisor-welcome grid min-h-[75%] place-content-center justify-items-center text-center">
-          <LayeredPipa art={artwork} mode="advisor" />
+          <PipaGlass mode="advisor" />
           <h1 data-tour="advisor" className="-mt-4 font-serif text-6xl leading-none italic text-studio-midnight sm:text-7xl">P.I.P.A.</h1>
           <p className="mt-2 text-[0.65rem] font-bold tracking-[0.29em] text-studio-olive">AI ADVISOR</p>
         </div>}
@@ -537,7 +536,7 @@ export function Assistant() {
               performanceWindow: mode === 'strategy' && from ? { from, through: through ?? '' } : undefined,
               structuredReview: !attachments.some((file) => file.state === 'active') }, recovered?.id);
             if (accepted) {
-              if (landing) pipaOrigin.current = captureDockOrigin(workspace.current?.querySelector('.advisor-welcome .pipa-layered') ?? null);
+              if (landing) pipaOrigin.current = captureDockOrigin(workspace.current?.querySelector('.advisor-welcome .pipa-glass') ?? null);
               nearBottom.current = true;
               setRecovered(undefined);
             }

@@ -9,8 +9,8 @@ export function captureDockOrigin(art: HTMLElement | null): DockOrigin | undefin
   if (!bounds.width || !bounds.height || bounds.bottom <= 0 || bounds.top >= innerHeight) return;
 
   const copy = art.cloneNode(true) as HTMLElement;
-  const layers = art.querySelectorAll<HTMLElement>('.pipa-layer, .pipa-layer-lights');
-  copy.querySelectorAll<HTMLElement>('.pipa-layer, .pipa-layer-lights').forEach((layer, index) => {
+  const layers = art.querySelectorAll<HTMLElement>('.pipa-glass-wisp, .pipa-glass-light, .pipa-glass-breath');
+  copy.querySelectorAll<HTMLElement>('.pipa-glass-wisp, .pipa-glass-light, .pipa-glass-breath').forEach((layer, index) => {
     const style = getComputedStyle(layers[index]!);
     Object.assign(layer.style, {
       animation: 'none', transition: 'none', opacity: style.opacity, transform: style.transform,
