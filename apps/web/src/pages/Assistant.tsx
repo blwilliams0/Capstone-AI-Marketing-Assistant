@@ -247,8 +247,8 @@ export function Assistant() {
   };
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
-      <div className="space-y-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
+      <div className="min-w-0 space-y-4">
         <div>
           <h1 data-tour="advisor" className="text-4xl">{mode === 'brand_consistency' ? 'Brand consistency review' : mode === 'strategy' ? 'Marketing strategy' : 'P.I.P.A. · AI Advisor'}</h1>
           <p className="text-sm text-stone-600">
