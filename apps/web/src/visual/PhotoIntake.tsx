@@ -123,7 +123,7 @@ export function LibraryPhotoPicker({ disabled, onChoose, preferredId }: { disabl
     {!photos ? <button type="button" className={secondaryButtonClass} disabled={disabled} onClick={() => void open()}>Choose from Media Library</button> :
       photos.length ? <div className="flex flex-wrap items-end gap-2">
         <label className="text-sm">Library photo
-          <select className={inputClass} value={selected} onChange={(event) => setSelected(event.target.value)}>
+          <select aria-label="Library photo" className={inputClass} value={selected} onChange={(event) => setSelected(event.target.value)}>
             <option value="">Select a photo</option>{photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.label}</option>)}
           </select>
         </label>

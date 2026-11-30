@@ -2,7 +2,9 @@ import { creativeDimensions, creativePlacements, creativeRatingLabels, creativeR
 
 const placements = { best_fit: 'Best fit', possible: 'Possible', avoid: 'Avoid' };
 
-export function CreativeAssessment({ review, compact = false }: { review: VisualReviewResult; compact?: boolean }) {
+export function CreativeAssessment({ review, compact = false, showChannels = false }: {
+  review: VisualReviewResult; compact?: boolean; showChannels?: boolean;
+}) {
   const { creative } = review;
   const notes = [...new Set([...review.observations, ...review.brandConsiderations, ...review.recommendations, ...review.verify])]
     .filter((note) => note !== creative?.rationale && !creative?.priorities.includes(note));
@@ -17,6 +19,11 @@ export function CreativeAssessment({ review, compact = false }: { review: Visual
         provisional: 'Provisional creative guidance pending approved references.',
       }[creative.grounding]}</p>}
     </> : compact && notes[0] && <p>{notes[0]}</p>}
+    {showChannels && !!creative?.placements?.length && <ul aria-label="Channel suitability" className="flex flex-wrap gap-2 py-1">
+      {creative.placements.map(({ placement, suitability }) => <li key={placement} className="rounded-full border border-studio-linen px-2 py-1 text-xs">
+        {creativePlacements[placement]} · {placements[suitability]}
+      </li>)}
+    </ul>}
     {Boolean(notes.length > (compact && !creative ? 1 : 0) || review.findings?.length || creative?.dimensions?.length || creative?.placements?.length) &&
       <details open={compact ? undefined : true} className="space-y-2">
         <summary className="cursor-pointer font-semibold">Assessment details</summary>

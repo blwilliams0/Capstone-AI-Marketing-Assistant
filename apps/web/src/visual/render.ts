@@ -10,9 +10,8 @@ const ratios = { square: 1, portrait: 4 / 5, landscape: 3 / 2, story: 9 / 16, wi
 const framing = new Set(['crop', 'rotation', 'presetVersionId', 'version', 'cropX', 'cropY', 'cropScale', 'customRatio', 'straighten']);
 const clamp = (value: number) => Math.max(0, Math.min(255, value));
 
-export function renderPhoto(canvas: HTMLCanvasElement | OffscreenCanvas, image: HTMLImageElement | ImageBitmap, recipe: VisualRecipe, limit: number) {
-  const width = 'naturalWidth' in image ? image.naturalWidth : image.width;
-  const height = 'naturalHeight' in image ? image.naturalHeight : image.height;
+/** Crop rectangle in the coordinate space of the right-angle-rotated source. */
+export function photoGeometry(width: number, height: number, recipe: VisualRecipe) {
   const rotation = recipe.rotation ?? 0;
   const sideways = rotation === 90 || rotation === 270;
   const naturalWidth = sideways ? height : width;
@@ -29,6 +28,14 @@ export function renderPhoto(canvas: HTMLCanvasElement | OffscreenCanvas, image: 
   sh *= crop;
   const panX = (recipe.cropX ?? 0) * Math.max(0, naturalWidth - sw * cosine - sh * sine) / 2;
   const panY = (recipe.cropY ?? 0) * Math.max(0, naturalHeight - sw * sine - sh * cosine) / 2;
+  return { width: naturalWidth, height: naturalHeight, sw, sh, panX, panY, angle };
+}
+
+export function renderPhoto(canvas: HTMLCanvasElement | OffscreenCanvas, image: HTMLImageElement | ImageBitmap, recipe: VisualRecipe, limit: number) {
+  const width = 'naturalWidth' in image ? image.naturalWidth : image.width;
+  const height = 'naturalHeight' in image ? image.naturalHeight : image.height;
+  const { sw, sh, panX, panY, angle } = photoGeometry(width, height, recipe);
+  const rotation = recipe.rotation ?? 0;
   const scale = Math.min(1, limit / Math.max(sw, sh));
   canvas.width = Math.max(1, Math.round(sw * scale));
   canvas.height = Math.max(1, Math.round(sh * scale));

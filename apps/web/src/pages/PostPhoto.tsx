@@ -63,6 +63,12 @@ export function PostPhoto({
     };
   }, [apiFetch, itemId, versionId, sha256, refresh]);
 
+  useEffect(() => {
+    if (preferredPhotoId && window.location.hash === '#post-photo') {
+      document.getElementById('post-photo')?.scrollIntoView({ block: 'start' });
+    }
+  }, [preferredPhotoId]);
+
   async function downloadPhoto() {
     const res = await apiFetch(`/api/posts/${itemId}/media?versionId=${versionId}&download=1`);
     if (!res.ok) return setError(await readError(res));
@@ -123,7 +129,7 @@ export function PostPhoto({
   }
 
   return (
-    <div className="space-y-2">
+    <div id="post-photo" className="space-y-2">
       <h3 className="text-sm font-medium">Photo</h3>
       {sha256 ? (
         url ? (
@@ -146,7 +152,7 @@ export function PostPhoto({
       )}
       {canEdit && (
         <div className="space-y-2">
-          <details open={preferredPhotoId && !sha256 ? true : undefined}>
+          <details open={preferredPhotoId ? true : undefined}>
             <summary className="cursor-pointer text-sm font-semibold">{sha256 ? 'Replace photo' : 'Add a photo'}</summary>
             <div className="mt-2 space-y-2">
               <PhotoIntake disabled={busy} label={sha256 ? 'Replace with selected photo' : 'Attach selected photo'}

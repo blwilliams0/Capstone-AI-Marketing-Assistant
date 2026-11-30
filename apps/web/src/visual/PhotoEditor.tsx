@@ -1,18 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { advancedPhotoControls, proposedPhotoLooks, type RenderedPhotoEvidence, type VisualRecipe,
   type VisualEditResult, type VisualReviewResult, type VisualStandard } from '@the-pocket/shared';
 import { Link } from 'react-router';
-import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
+import { StudioIcon, ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 import { neutralRecipe, presets } from './render';
 import { closePhotoFrame, photoRenderer, type PhotoFormat } from './photo-renderer';
 import { CreativeAssessment } from './CreativeAssessment';
+import { CropFrame } from './CropFrame';
 
 const controls = [
-  ['exposure', 'Exposure'], ['warmth', 'Warmth'], ['contrast', 'Contrast'], ['saturation', 'Saturation'],
-  ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['sharpness', 'Sharpness'],
+  ['exposure', 'Exposure', -1], ['warmth', 'Warmth', -1], ['contrast', 'Contrast', -1], ['saturation', 'Saturation', -1],
+  ['highlights', 'Highlights', -1], ['shadows', 'Shadows', -1], ['sharpness', 'Sharpness', 0],
 ] as const;
+const adjustmentControls = [...controls, ...advancedPhotoControls];
+type AdjustmentKey = typeof adjustmentControls[number][0];
+const groups: Record<string, AdjustmentKey[]> = {
+  Light: ['exposure', 'brilliance', 'highlights', 'shadows', 'contrast', 'blackPoint', 'whitePoint'],
+  Color: ['saturation', 'vibrance', 'warmth', 'tint'],
+  Detail: ['sharpness', 'definition', 'noiseReduction'],
+  'Film and Finish': ['grain', 'fade', 'rolloff', 'vignette'],
+  'Color Grading': ['curveShadows', 'curveMidtones', 'curveHighlights', 'redSaturation', 'amberSaturation', 'greenSaturation', 'blueSaturation'],
+};
+
+function resetCrop(recipe: VisualRecipe): VisualRecipe {
+  return { ...recipe, crop: 'original', cropX: undefined, cropY: undefined, cropScale: undefined,
+    customRatio: undefined, rotation: undefined, straighten: undefined };
+}
 
 function blendLook(current: VisualRecipe, look: Partial<VisualRecipe>, amount: number): VisualRecipe {
   const grade = Object.fromEntries([...controls, ...advancedPhotoControls].flatMap(([key]) => {
@@ -33,9 +48,14 @@ function encodedJpeg(blob: Blob) {
   });
 }
 
-export function PhotoEditor({ source, save, assetId, initialRecipe, initialPrompt, conversationId }: {
+export function PhotoEditor({ source, save, assetId, label, initialRecipe, initialPrompt, conversationId, handoffs, unsavedInitial, savedReview, savedReviewPending }: {
   source: Blob;
   assetId: string;
+  label: string;
+  handoffs?: ReactNode;
+  unsavedInitial?: boolean;
+  savedReview?: ReactNode;
+  savedReviewPending?: boolean;
   initialRecipe?: VisualRecipe;
   initialPrompt?: string;
   conversationId?: string;
@@ -43,7 +63,9 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
 }) {
   const { apiFetch } = useAuth();
   const photoAdvice = usePhotoAdviceAvailable();
-  const [recipe, setRecipe] = useState<VisualRecipe>(initialRecipe ?? { ...neutralRecipe, version: 2 });
+  const [baseline] = useState<VisualRecipe>(initialRecipe ?? { ...neutralRecipe, version: 2 });
+  const [recipe, setRecipe] = useState(baseline);
+  const dirty = Boolean(unsavedInitial || JSON.stringify(recipe) !== JSON.stringify(baseline));
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [previousRequests, setPreviousRequests] = useState<string[]>([]);
   const [privacy, setPrivacy] = useState(false);
@@ -59,12 +81,24 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
     recipe: VisualRecipe; review: VisualReviewResult & { renderedEvidence?: RenderedPhotoEvidence };
     conversationId?: string; simulated: boolean;
   }>();
-  const [section, setSection] = useState<'Adjust' | 'Filters' | 'Crop'>('Adjust');
+  const [cropDraft, setCropDraft] = useState<VisualRecipe>();
+  const [guides, setGuides] = useState(true);
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [frameSize, setFrameSize] = useState({ width: 1, height: 1 });
+  const [reviewMode, setReviewMode] = useState<'saved' | 'rendered'>(savedReview ? 'saved' : 'rendered');
+  const [reviewError, setReviewError] = useState('');
+  const [reviewPhase, setReviewPhase] = useState<'prepare' | 'request'>();
+  const [editingReview, setEditingReview] = useState(true);
+  const [reviewRequest, setReviewRequest] = useState('');
+  const [before, setBefore] = useState(false);
+  const cropRotation = cropDraft?.rotation;
+  const cropMode = Boolean(cropDraft);
+  const previewRecipe = useMemo(() => cropMode ? { ...resetCrop(recipe), rotation: cropRotation }
+    : before ? neutralRecipe : recipe, [recipe, cropMode, cropRotation, before]);
   const [format, setFormat] = useState<PhotoFormat>('image/png');
   const [approved, setApproved] = useState<VisualStandard[]>([]);
-  const [preset, setPreset] = useState('');
+  const [preset, setPreset] = useState<string | null>(initialRecipe ? null : '');
   const [intensity, setIntensity] = useState(100);
-  const [before, setBefore] = useState(false);
   const [renderer, setRenderer] = useState<ReturnType<typeof photoRenderer>>();
   const [ready, setReady] = useState(false);
   const [previewing, setPreviewing] = useState(true);
@@ -72,9 +106,18 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
   const [error, setError] = useState('');
   const [prepared, setPrepared] = useState<{ url: string; recipe: VisualRecipe; format: string }>();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
   const finishing = useRef<AbortController | null>(null);
   const miniature = useRef(new Map<string, HTMLCanvasElement>());
+  const carousel = useRef<HTMLDivElement>(null);
+  const looks = useMemo(() => [
+    { id: '', name: 'Original', type: '', edits: {} as Partial<VisualRecipe> },
+    ...proposedPhotoLooks.map((look) => ({ ...look, type: 'Proposed' })),
+    ...presets.map((look) => ({ id: look.name, name: look.name, type: 'Legacy', edits: look.edits })),
+    ...approved.flatMap((look) => look.recipe ? [{
+      id: look.versionId, name: look.title, type: `Approved · v${look.version}`,
+      edits: { ...look.recipe, presetVersionId: look.versionId },
+    }] : []),
+  ], [approved]);
 
   useEffect(() => {
     const service = photoRenderer(source);
@@ -90,13 +133,14 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
     if (!renderer) return;
     const controller = new AbortController();
     setPreviewing(true);
-    void renderer.frame(before ? neutralRecipe : recipe, 900, controller.signal).then((frame) => {
+    void renderer.frame(previewRecipe, 900, controller.signal).then((frame) => {
       try {
         const target = canvas.current;
         if (!target || controller.signal.aborted) return;
         target.width = frame.width;
         target.height = frame.height;
         target.getContext('2d')?.drawImage(frame, 0, 0);
+        setFrameSize({ width: frame.width, height: frame.height });
         setReady(true);
       } finally { closePhotoFrame(frame); }
     }).catch((failure: Error) => {
@@ -105,15 +149,15 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
       if (!controller.signal.aborted) setPreviewing(false);
     });
     return () => controller.abort();
-  }, [renderer, recipe, before]);
+  }, [renderer, previewRecipe]);
 
   useEffect(() => {
-    if (!renderer || section !== 'Filters') return;
+    if (!renderer) return;
     const controller = new AbortController();
     async function drawLooks(service: ReturnType<typeof photoRenderer>) {
-      for (const look of proposedPhotoLooks) {
+      for (const look of looks) {
         if (controller.signal.aborted) return;
-        const frame = await service.frame({ ...neutralRecipe, ...look.edits }, 144, controller.signal);
+        const frame = await service.frame(blendLook(neutralRecipe, look.edits, 1), Math.min(288, Math.ceil(108 * (window.devicePixelRatio || 1))), controller.signal);
         try {
           const target = miniature.current.get(look.id);
           if (target && !controller.signal.aborted) {
@@ -126,7 +170,7 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
     }
     void drawLooks(renderer).catch(() => {});
     return () => controller.abort();
-  }, [renderer, section]);
+  }, [renderer, looks]);
 
   useEffect(() => () => { if (prepared) URL.revokeObjectURL(prepared.url); }, [prepared]);
   useEffect(() => {
@@ -146,19 +190,39 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
   function applyPreset(name: string, strength: number) {
     setPreset(name);
     setIntensity(strength);
-    const approvedPreset = approved.find((item) => item.versionId === name);
-    const practice = presets.find((item) => item.name === name);
-    const proposed = proposedPhotoLooks.find((item) => item.id === name);
-    const look: Partial<VisualRecipe> = approvedPreset?.recipe
-      ? { ...approvedPreset.recipe, presetVersionId: approvedPreset.versionId } : proposed?.edits ?? practice?.edits ?? {};
+    const index = looks.findIndex((item) => item.id === name);
+    const look: Partial<VisualRecipe> = looks[index]?.edits ?? {};
+    const selected = carousel.current?.children.item(index);
+    if (selected instanceof HTMLElement && carousel.current) {
+      const rail = carousel.current;
+      const target = selected.getBoundingClientRect();
+      const view = rail.getBoundingClientRect();
+      if (target.left < view.left || target.right > view.right) rail.scrollLeft += target.left - view.left;
+    }
     const framing = recipe.crop === 'story' || recipe.crop === 'wide' || recipe.crop === 'custom' ||
       [recipe.cropScale, recipe.cropX, recipe.cropY, recipe.customRatio, recipe.straighten].some((value) => value !== undefined);
-    setRecipe(blendLook(framing || proposed ? recipe : { ...recipe, version: name ? undefined : recipe.version }, look, strength / 100));
+    setRecipe(blendLook(framing || look.version === 2 ? recipe : { ...recipe, version: name ? undefined : recipe.version }, look, strength / 100));
     setBefore(false);
   }
 
+  function stepPreset(offset: number, focus = false) {
+    const index = looks.findIndex((item) => item.id === preset);
+    const next = Math.max(0, Math.min(looks.length - 1, index + offset));
+    applyPreset(looks[next]!.id, intensity);
+    if (focus) (carousel.current?.children.item(next) as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+
+  function changeAdjustment(key: AdjustmentKey, value: number) {
+    setPreset(null);
+    setBefore(false);
+    setRecipe((current) => ({
+      ...current, [key]: value, presetVersionId: undefined,
+      ...(advancedPhotoControls.some(([field]) => field === key) && { version: 2 as const }),
+    }));
+  }
+
   async function finish(mode: 'download' | 'save') {
-    if (!renderer || !ready || finishing.current) return;
+    if (!renderer || !ready || cropDraft || finishing.current) return;
     const controller = new AbortController();
     finishing.current = controller;
     setBusy('preparing');
@@ -203,11 +267,15 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
   }, [apiFetch, assetId, prompt, recipe, privacy, previousRequests, conversationId, assessment?.conversationId]);
 
   async function assessRender() {
-    if (!renderer || !ready || !reviewConsent || assessing.current) return;
+    if (!renderer || !ready || cropDraft || !reviewConsent || assessing.current) return;
     assessing.current = true;
     setBefore(false);
     setReviewing(true);
-    setError('');
+    setEditingReview(false);
+    setReviewConsent(false);
+    setReviewError('');
+    setAssessment(undefined);
+    setReviewPhase('prepare');
     const controller = new AbortController();
     reviewWork.current = controller;
     try {
@@ -216,10 +284,11 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
       const jpeg = await encodedJpeg(preview);
       if (jpeg.length > 700_000) throw new Error('Could not fit this render within the review size limit.');
       if (controller.signal.aborted) return;
+      setReviewPhase('request');
       const response = await apiFetch('/api/visual/review', {
         method: 'POST', signal: controller.signal, body: { ids: [assetId], privacyConfirmed: true,
           conversationId: assessment?.conversationId ?? conversationId, detail: 'studio',
-          request: 'Assess the current rendered edit for the intended marketing placement. Explain improvements and any remaining concerns.',
+          request: reviewRequest.trim().length >= 3 ? reviewRequest : 'Assess the current rendered edit for the intended marketing placement. Explain improvements and any remaining concerns.',
           renderedPreview: { jpeg, recipe, compareSource },
         },
       });
@@ -230,165 +299,196 @@ export function PhotoEditor({ source, save, assetId, initialRecipe, initialPromp
         setReviewConsent(false);
       }
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not review the rendered photo.');
+      if (!controller.signal.aborted) setReviewError(failure instanceof Error ? failure.message : 'Could not review the rendered photo.');
     } finally {
       assessing.current = false;
       reviewWork.current = null;
-      if (!controller.signal.aborted) setReviewing(false);
+      if (!controller.signal.aborted) { setReviewing(false); setReviewPhase(undefined); }
     }
   }
 
-  return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]">
-      <div className="space-y-3">
-        <div className="grid min-h-56 place-items-center rounded-md bg-studio-slate p-4" aria-busy={previewing}>
-          <canvas ref={canvas} aria-label={before ? 'Before adjustments' : 'After adjustments'} role="img"
-            className={`max-h-[60vh] max-w-full object-contain ${section === 'Crop' && !before ? 'cursor-move touch-none' : ''}`}
-            onPointerDown={(event) => {
-              if (section !== 'Crop' || before || !ready || event.button !== 0) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              drag.current = { x: event.clientX, y: event.clientY };
-            }}
-            onPointerMove={(event) => {
-              const from = drag.current;
-              if (!from) return;
-              const dx = (event.clientX - from.x) / Math.max(1, event.currentTarget.clientWidth);
-              const dy = (event.clientY - from.y) / Math.max(1, event.currentTarget.clientHeight);
-              drag.current = { x: event.clientX, y: event.clientY };
-              setRecipe((current) => ({ ...current, version: 2,
-                cropX: Math.max(-1, Math.min(1, (current.cropX ?? 0) + dx * 2)),
-                cropY: Math.max(-1, Math.min(1, (current.cropY ?? 0) + dy * 2)),
-              }));
-            }}
-            onLostPointerCapture={() => { drag.current = null; }} />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button className={secondaryButtonClass} aria-pressed={before} onClick={() => setBefore(!before)}>{before ? 'Show adjustments' : 'Show before'}</button>
-          <label className="text-sm">Export format
-            <select className={inputClass} value={format} onChange={(event) => setFormat(event.target.value === 'image/jpeg' ? 'image/jpeg' : 'image/png')}>
-              <option value="image/png">PNG</option><option value="image/jpeg">JPEG</option>
-            </select>
-          </label>
-          <button className={secondaryButtonClass} disabled={!ready || !!busy} onClick={() => void finish('download')}>Prepare {format === 'image/png' ? 'PNG' : 'JPEG'}</button>
-          {prepared?.recipe === recipe && prepared.format === format && <a className={secondaryButtonClass} href={prepared.url} download={format === 'image/png' ? 'pocket-photo.png' : 'pocket-photo.jpg'}>Download image</a>}
-          {save && <button className={buttonClass} disabled={!ready || !!busy} onClick={() => void finish('save')}>Save edited copy</button>}
+  const activePreset = looks.findIndex((look) => look.id === preset);
+  const selectedLook = looks[activePreset];
+  const cannotSave = !ready || !!busy || cropMode;
+  return <div className="space-y-4" data-tour="photo-editor">
+    <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+      <div className="min-w-0 space-y-2 lg:col-start-2 lg:row-start-1">
+        <div className="relative z-20 flex flex-wrap items-center gap-2 rounded-lg border border-studio-linen bg-studio-cream p-2" role="group" aria-label="Photo actions">
+          <button className={secondaryButtonClass} aria-pressed={before} disabled={cropMode}
+            onClick={() => setBefore(!before)}>{before ? 'Show adjustments' : 'Show before'}</button>
+          {save && <button className={buttonClass} disabled={cannotSave} onClick={() => void finish('save')}>Save edited copy</button>}
+          <details className="text-sm sm:relative">
+            <summary className={`${secondaryButtonClass} flex cursor-pointer list-none items-center`}>More actions</summary>
+            <div className="absolute inset-x-2 top-full z-20 mt-2 sm:inset-x-auto sm:right-0 sm:w-72 space-y-2 rounded-lg border border-studio-taupe bg-studio-pearl p-3 shadow-xl">
+              <button className={secondaryButtonClass} disabled={cropMode} onClick={() => { setPreset(''); setIntensity(100); setRecipe({ ...neutralRecipe, version: 2 }); setBefore(false); }}>Reset adjustments</button>
+              <label className="block">Export format
+                <select className={inputClass} value={format} onChange={(event) => setFormat(event.target.value === 'image/jpeg' ? 'image/jpeg' : 'image/png')}>
+                  <option value="image/png">PNG</option><option value="image/jpeg">JPEG</option>
+                </select>
+              </label>
+              <button className={secondaryButtonClass} disabled={cannotSave} onClick={() => void finish('download')}>Prepare {format === 'image/png' ? 'PNG' : 'JPEG'}</button>
+              {handoffs && <div className="space-y-2 border-t border-studio-linen pt-2">
+                {dirty || cropMode ? <p>Save an edited copy to use these adjustments in another workflow.</p> : handoffs}
+              </div>}
+            </div>
+          </details>
+          <span className="ml-auto text-xs text-studio-muted" aria-live="polite">{dirty || cropMode ? 'Unsaved adjustments' : 'Saved photo'}</span>
+          {prepared?.recipe === recipe && prepared.format === format && !cropMode && <a className={secondaryButtonClass} href={prepared.url} download={format === 'image/png' ? 'pocket-photo.png' : 'pocket-photo.jpg'}>Download image</a>}
           {busy === 'preparing' && <button className={secondaryButtonClass} onClick={() => {
-            finishing.current?.abort();
-            finishing.current = null;
-            setBusy(undefined);
+            finishing.current?.abort(); finishing.current = null; setBusy(undefined);
           }}>Cancel preparation</button>}
         </div>
+        <div className="grid min-h-48 min-w-0 place-items-center overflow-hidden rounded-lg bg-studio-canvas p-3" aria-busy={previewing}>
+          <div className="relative inline-grid max-w-full">
+            <canvas ref={canvas} aria-label={cropMode ? 'Source with crop preview' : before ? 'Before adjustments' : 'After adjustments'} role="img"
+              className="block h-auto max-h-[min(48vh,37rem)] w-auto max-w-full object-contain" />
+            {cropDraft && ready && <CropFrame {...frameSize} recipe={cropDraft} guides={guides} change={setCropDraft} />}
+          </div>
+        </div>
+        <section aria-label="Photo filters" className="min-w-0 rounded-lg border border-studio-linen bg-studio-pearl p-2">
+          <div className="flex min-w-0 items-center gap-1">
+            <button type="button" className="grid size-10 shrink-0 place-items-center rounded-full text-studio-olive disabled:opacity-40 hover:bg-studio-linen" aria-label="Previous preset"
+              disabled={activePreset <= 0 || cropMode} onClick={() => stepPreset(-1)}><StudioIcon name="left" /></button>
+            <div ref={carousel} className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto px-1 py-1"
+              onKeyDown={(event) => {
+                if (cropMode || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+                event.preventDefault(); stepPreset(event.key === 'ArrowLeft' ? -1 : 1, true);
+              }}>
+              {looks.map((look) => <button key={look.id} type="button" aria-pressed={preset === look.id} disabled={cropMode}
+                onClick={() => applyPreset(look.id, intensity)}
+                className={`w-[6.75rem] shrink-0 snap-start rounded-md border p-0.5 text-left text-xs ${preset === look.id ? 'border-studio-olive bg-studio-olive/10 ring-1 ring-studio-olive' : 'border-studio-linen'}`}>
+                <canvas ref={(element) => { if (element) miniature.current.set(look.id, element); else miniature.current.delete(look.id); }}
+                  aria-hidden="true" className="aspect-[3/2] w-full rounded-sm bg-studio-canvas object-cover" />
+                <span className="block min-h-8 px-1 pt-1 font-bold">{look.name}</span>
+                {look.type && <span className="block px-1 pb-0.5 text-[0.65rem] text-studio-muted">{look.type}</span>}
+              </button>)}
+            </div>
+            <button type="button" className="grid size-10 shrink-0 place-items-center rounded-full text-studio-olive disabled:opacity-40 hover:bg-studio-linen" aria-label="Next preset"
+              disabled={activePreset >= looks.length - 1 || cropMode} onClick={() => stepPreset(1)}><StudioIcon name="right" /></button>
+          </div>
+          {preset && <label className="mt-2 flex flex-wrap items-center gap-2 px-2 text-sm">
+            Preset intensity <span aria-hidden="true" className="font-mono text-xs">{intensity}%</span>
+            <input className="h-7 min-w-24 flex-1 accent-studio-olive" type="range" min="0" max="100" value={intensity}
+              disabled={cropMode} onChange={(event) => applyPreset(preset, Number(event.target.value))} />
+          </label>}
+          {selectedLook && 'description' in selectedLook && <p className="px-2 text-xs text-studio-muted">{selectedLook.description as string}</p>}
+        </section>
         {(busy || previewing && !ready) && <p role="status" className="text-sm">{busy === 'saving' ? 'Saving edited copy…' : busy ? 'Preparing full-size photo…' : 'Preparing preview…'}</p>}
         {renderer?.boundedFallback && <p className="text-xs text-studio-muted">This browser uses a bounded 1,280-pixel export.</p>}
-        {photoAdvice && <form className="space-y-2 rounded-md border border-studio-linen p-3" onSubmit={(event) => { event.preventDefault(); void askForEdit(); }}>
-          <label className="block font-semibold">Ask for an edit
-            <textarea className={inputClass} value={prompt} maxLength={2000} placeholder="Make this a little warmer…" onChange={(event) => setPrompt(event.target.value)} />
-          </label>
-          <label className="flex gap-2 text-sm"><input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} /> I have permission to use this image and it contains no identifiable private information.</label>
-          <button className={buttonClass} disabled={asking || !privacy || prompt.trim().length < 3}>Suggest adjustments</button>{asking && <ThinkingBowl label="AI Advisor is preparing photo advice" />}
-          {advice && <div role="status" className="space-y-2 text-sm">
-            <p>{advice.rationale}</p>
-            <button type="button" className={secondaryButtonClass} onClick={() => { setRecipe(advice.recipe); setBefore(false); setPreset(''); setAdvice(undefined); }}>Preview suggested adjustments</button>
-          </div>}
-        </form>}
-        {photoAdvice && <details className="space-y-2 rounded-md border border-studio-linen p-3">
-          <summary className="cursor-pointer font-semibold">Review rendered edit</summary>
-          <label className="flex gap-2 text-sm">
-            <input type="checkbox" checked={compareSource} disabled={reviewing} onChange={(event) => setCompareSource(event.target.checked)} /> Compare with the source image
-          </label>
-          <label className="flex gap-2 text-sm">
-            <input type="checkbox" checked={reviewConsent} disabled={reviewing} onChange={(event) => setReviewConsent(event.target.checked)} /> I have permission to use all reviewed images and they contain no identifiable private information.
-          </label>
-          <button type="button" className={buttonClass} disabled={!ready || !reviewConsent || reviewing || !!busy}
-            onClick={() => void assessRender()}>Assess this rendered edit</button>
-          {reviewing && <ThinkingBowl label="AI Advisor is reviewing the rendered photo" />}
-          {assessment && <div className="space-y-2">
-            {assessment.simulated && <p className="text-xs text-studio-muted">Simulated review of the supplied pixels.</p>}
-            {assessment.recipe !== recipe && <p className="text-xs text-studio-muted">This assessment is for an earlier set of adjustments.</p>}
-            <CreativeAssessment review={assessment.review} />
-            {assessment.conversationId && <Link className="text-sm underline" to={`/assistant?conversation=${assessment.conversationId}`}>Open review in Advisor</Link>}
-          </div>}
-        </details>}
-        {error && <Alert kind="error">{error}</Alert>}
       </div>
-      <fieldset className="space-y-3" disabled={asking}>
+
+      <fieldset className="min-w-0 rounded-lg border border-studio-linen bg-studio-pearl p-2 lg:col-start-1 lg:row-start-1" disabled={asking}>
         <legend className="sr-only">Manual editing controls</legend>
-        <div className="flex flex-wrap gap-1" aria-label="Editor sections">
-          {(['Adjust', 'Filters', 'Crop'] as const).map((item) => <button key={item} className={secondaryButtonClass} aria-pressed={section === item} onClick={() => setSection(item)}>{item}</button>)}
+        <div className="flex gap-2" aria-label="Editor sections">
+          <button type="button" className={secondaryButtonClass} aria-pressed={!cropMode} onClick={() => { setCropDraft(undefined); setAdjustOpen(!adjustOpen || cropMode); }}>Adjust</button>
+          <button type="button" className={secondaryButtonClass} aria-pressed={cropMode}
+            onClick={() => { setBefore(false); setCropDraft(recipe); }}>Crop</button>
         </div>
-        {section === 'Filters' && <>
-          <h3 className="text-sm font-semibold">Proposed practice looks</h3>
-          <div className="grid grid-cols-2 gap-2">
-            {proposedPhotoLooks.map((look) => <button key={look.id} type="button" aria-pressed={preset === look.id}
-              onClick={() => applyPreset(look.id, intensity)}
-              className={`overflow-hidden rounded border p-1 text-left text-xs ${preset === look.id ? 'border-studio-slate ring-1 ring-studio-slate' : 'border-studio-linen'}`}>
-              <canvas ref={(element) => { if (element) miniature.current.set(look.id, element); else miniature.current.delete(look.id); }}
-                aria-hidden="true" className="aspect-[4/3] w-full rounded bg-studio-linen object-contain" />
-              <span className="block px-1 py-1 font-semibold">{look.name}</span>
-            </button>)}
-          </div>
-          {proposedPhotoLooks.find((look) => look.id === preset) && <p className="text-xs text-studio-muted">
-            {proposedPhotoLooks.find((look) => look.id === preset)?.description}
-          </p>}
-          <label className="block text-sm font-semibold">Other presets
-          <select className={inputClass} value={preset} onChange={(event) => applyPreset(event.target.value, intensity)}>
-            <option value="">None / manual</option>
-            <optgroup label="Proposed practice looks">{proposedPhotoLooks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>
-            <optgroup label="Earlier practice presets">{presets.map(({ name }) => <option key={name} value={name}>{name}</option>)}</optgroup>
-            {approved.length > 0 && <optgroup label="Management-approved presets">
-              {approved.map((item) => <option key={item.versionId} value={item.versionId}>{item.title} · v{item.version}</option>)}
-            </optgroup>}
-          </select>
-        </label>
-        {preset && <label className="block text-sm">Preset intensity {intensity}%
-          <input className="block w-full accent-studio-slate" type="range" min="0" max="100" value={intensity} onChange={(event) => applyPreset(preset, Number(event.target.value))} />
-        </label>}
-        </>}
-        {section === 'Adjust' && <>{controls.map(([key, label]) => (
-          <label key={key} className="block text-sm">{label} <span className="float-right tabular-nums">{Math.round(recipe[key] * 100)}</span>
-            <input className="block w-full accent-studio-slate" type="range" min={key === 'sharpness' ? 0 : -1} max="1" step="0.01"
-              value={recipe[key]} onChange={(event) => { setPreset(''); setRecipe({ ...recipe, [key]: Number(event.target.value) }); }} />
+        {!cropDraft && <div className={`mt-2 max-h-60 overflow-y-auto px-1 lg:block lg:max-h-[57vh] ${adjustOpen ? '' : 'hidden'}`}>
+          {Object.entries(groups).map(([group, keys]) => <details open={group === 'Light' || undefined} key={group}
+            className="border-t border-studio-linen py-2">
+            <summary className="cursor-pointer text-sm font-bold">{group}</summary>
+            {keys.map((key) => {
+              const [, label, min] = adjustmentControls.find(([field]) => field === key)!;
+              return <div key={key} className="mt-1 flex items-center gap-2">
+                <label className="min-w-0 flex-1 text-xs">{label} <span aria-hidden="true" className="float-right font-mono text-studio-muted">{Math.round((recipe[key] ?? 0) * 100)}</span>
+                  <input className="block h-7 w-full accent-studio-olive" type="range" min={min} max="1" step="0.01"
+                    value={recipe[key] ?? 0} onChange={(event) => changeAdjustment(key, Number(event.target.value))} />
+                </label>
+                <button type="button" title={`Reset ${label.toLowerCase()}`} aria-label={`Reset ${label.toLowerCase()}`}
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-studio-olive hover:bg-studio-linen disabled:opacity-35"
+                  disabled={!recipe[key]} onClick={() => changeAdjustment(key, 0)}>↶</button>
+              </div>;
+            })}
+          </details>)}
+        </div>}
+        {cropDraft && <div className="mt-2 max-h-[55vh] space-y-2 overflow-y-auto px-1 pb-1">
+          <label className="block text-sm font-semibold">Crop format
+            <select className={inputClass} value={cropDraft.crop} onChange={(event) => {
+              const crop = event.target.value as VisualRecipe['crop'];
+              setCropDraft({ ...cropDraft, version: 2, crop, ...(crop === 'custom' && { customRatio: cropDraft.customRatio ?? 1 }) });
+            }}>
+              <option value="original">Original ratio</option><option value="square">Square · 1:1</option>
+              <option value="portrait">Portrait · 4:5</option><option value="landscape">Landscape · 3:2</option>
+              <option value="story">Stories · 9:16</option><option value="wide">Wide · 16:9</option>
+              <option value="custom">Freeform</option>
+            </select>
           </label>
-        ))}
-          <details className="space-y-2 border-t border-studio-linen pt-2">
-            <summary className="cursor-pointer text-sm font-semibold">Advanced adjustments</summary>
-            {advancedPhotoControls.map(([key, label, min]) => <label key={key} className="block text-sm">
-              {label} <span className="float-right tabular-nums">{Math.round((recipe[key] ?? 0) * 100)}</span>
-              <input className="block w-full accent-studio-slate" type="range" min={min} max="1" step="0.01" value={recipe[key] ?? 0}
-                onChange={(event) => { setPreset(''); setRecipe({ ...recipe, version: 2, [key]: Number(event.target.value) }); }} />
-            </label>)}
-          </details>
-        </>}
-        {section === 'Crop' && <><button className={secondaryButtonClass} onClick={() => setRecipe({ ...recipe,
-          rotation: (((recipe.rotation ?? 0) + 90) % 360) as VisualRecipe['rotation'],
-        })}>Rotate 90°</button>
-        <label className="block text-sm font-semibold">Crop format
-          <select className={inputClass} value={recipe.crop} onChange={(event) => {
-            const crop = event.target.value as VisualRecipe['crop'];
-            setRecipe({ ...recipe, crop, ...(crop === 'story' || crop === 'wide' || crop === 'custom' ? { version: 2 as const } : {}),
-              ...(crop === 'custom' ? { customRatio: recipe.customRatio ?? 1 } : {}) });
-          }}>
-            <option value="original">Original ratio</option><option value="square">Square · 1:1</option>
-            <option value="portrait">Portrait · 4:5</option><option value="landscape">Landscape · 3:2</option>
-            <option value="story">Stories · 9:16</option><option value="wide">Wide · 16:9</option>
-            <option value="custom">Custom</option>
-          </select>
-        </label>
-        <p className="text-xs text-studio-muted">Choose a format or reduce crop size, then drag the preview to reposition the crop.</p>
-        {([
-          ...(recipe.crop === 'custom' ? [['customRatio', 'Custom width-to-height ratio', .4, 3, .01, 1] as const] : []),
-          ['cropScale', 'Crop size', .2, 1, .01, 1],
-          ['cropX', 'Horizontal crop position', -1, 1, .01, 0],
-          ['cropY', 'Vertical crop position', -1, 1, .01, 0],
-          ['straighten', 'Straighten (degrees)', -15, 15, .1, 0],
-        ] as const).map(([key, label, min, max, step, fallback]) => <label key={key} className="block text-sm">
-          {label} <span className="float-right tabular-nums">{recipe[key] ?? fallback}</span>
-          <input className="block w-full accent-studio-slate" type="range" min={min} max={max} step={step} value={recipe[key] ?? fallback}
-            onChange={(event) => setRecipe({ ...recipe, version: 2, [key]: Number(event.target.value) })} />
-        </label>)}
-        </>}
-        <button className={secondaryButtonClass} onClick={() => { setPreset(''); setIntensity(100); setRecipe({ ...neutralRecipe, version: 2 }); setBefore(false); }}>Reset adjustments</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondaryButtonClass} onClick={() => setCropDraft({ ...cropDraft,
+              rotation: (((cropDraft.rotation ?? 0) + 90) % 360) as VisualRecipe['rotation'],
+            })}>Rotate 90°</button>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={guides} onChange={(event) => setGuides(event.target.checked)} /> Guides</label>
+          </div>
+          {([
+            ...(cropDraft.crop === 'custom' ? [['customRatio', 'Width-to-height ratio', .4, 3, .01, 1] as const] : []),
+            ['cropScale', 'Zoom', 1, 5, .01, 1],
+            ['cropX', 'Horizontal position', -1, 1, .01, 0],
+            ['cropY', 'Vertical position', -1, 1, .01, 0],
+            ['straighten', 'Straighten', -15, 15, .1, 0],
+          ] as const).map(([key, name, min, max, step, fallback]) => {
+            const value = key === 'cropScale' ? 1 / (cropDraft[key] ?? 1) : cropDraft[key] ?? fallback;
+            return <label key={key} className="block text-xs">{name} <span aria-hidden="true" className="float-right font-mono">{Number(value.toFixed(2))}{key === 'straighten' ? '°' : key === 'cropScale' ? '×' : ''}</span>
+              <input className={`block h-7 w-full accent-studio-olive ${key === 'straighten' ? 'studio-ruler' : ''}`} type="range"
+                min={min} max={max} step={step} value={value}
+                onChange={(event) => setCropDraft({ ...cropDraft, version: 2, [key]: key === 'cropScale' ? 1 / Number(event.target.value) : Number(event.target.value) })} />
+            </label>;
+          })}
+          <div className="flex flex-wrap gap-1">
+            <button type="button" className={buttonClass} onClick={() => { setRecipe(cropDraft); setCropDraft(undefined); }}>Apply</button>
+            <button type="button" className={secondaryButtonClass} onClick={() => setCropDraft(resetCrop(cropDraft))}>Reset crop</button>
+            <button type="button" className="min-h-10 px-2 text-sm underline" onClick={() => setCropDraft(undefined)}>Cancel crop</button>
+          </div>
+        </div>}
       </fieldset>
     </div>
-  );
+
+    {photoAdvice && <form className="space-y-2 rounded-lg border border-studio-linen bg-studio-pearl p-4" onSubmit={(event) => { event.preventDefault(); void askForEdit(); }}>
+      <label className="block font-semibold">Ask for an Edit
+        <textarea className={inputClass} value={prompt} maxLength={2000} placeholder="Make this a little warmer…" onChange={(event) => setPrompt(event.target.value)} />
+      </label>
+      <label className="flex gap-2 text-sm"><input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} /> I have permission to use this image and it contains no identifiable private information.</label>
+      <button className={buttonClass} disabled={asking || cropMode || !privacy || prompt.trim().length < 3}>Suggest adjustments</button>{asking && <ThinkingBowl label="P.I.P.A. is preparing photo advice" />}
+      {advice && <div className="space-y-2 text-sm">
+        <details open={advice.rationale.length < 240 || undefined}><summary className="cursor-pointer font-semibold">Editing recommendation</summary><p>{advice.rationale}</p></details>
+        <button type="button" className={secondaryButtonClass} disabled={cropMode} onClick={() => { setRecipe(advice.recipe); setBefore(false); setPreset(null); setAdvice(undefined); }}>Preview suggested adjustments</button>
+      </div>}
+    </form>}
+    {photoAdvice && <section className="editorial-frame space-y-3 p-4" aria-label="Creative Photo Review">
+      <h3 className="font-serif text-2xl">Creative Photo Review</h3>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Photo review input">
+        {savedReview && <button type="button" className={secondaryButtonClass} disabled={reviewing || savedReviewPending} aria-pressed={reviewMode === 'saved'}
+          onClick={() => setReviewMode('saved')}>Saved photos</button>}
+        <button type="button" className={secondaryButtonClass} disabled={reviewing || savedReviewPending} aria-pressed={reviewMode === 'rendered'}
+          onClick={() => setReviewMode('rendered')}>Rendered edit</button>
+      </div>
+      {reviewMode === 'saved' ? savedReview : <div className="space-y-2 text-sm">
+        <p className="font-semibold break-words">{label} · rendered edit {compareSource ? 'and source' : ''}</p>
+        {reviewPhase === 'prepare' && <p role="status">Preparing the edited photo…</p>}
+        {reviewPhase === 'request' && <ThinkingBowl label="P.I.P.A. is reviewing the rendered photo" />}
+        {reviewError && <Alert kind="error">{reviewError} Sending again can use another AI call.</Alert>}
+        {assessment && !editingReview && <div aria-live="polite" className="space-y-2">
+          {assessment.simulated && <p className="text-xs text-studio-muted">Simulated review of the supplied pixels.</p>}
+          {assessment.recipe !== recipe && <p className="text-xs text-studio-muted">This assessment is for an earlier set of adjustments.</p>}
+          <CreativeAssessment review={assessment.review} compact showChannels />
+          <div className="flex flex-wrap gap-2">
+            {assessment.review.suggestedRecipe && <button type="button" className={secondaryButtonClass} disabled={cropMode} onClick={() => {
+              setRecipe(assessment.review.suggestedRecipe!); setBefore(false); setPreset(null);
+              canvas.current?.scrollIntoView({ block: 'center' });
+            }}>Preview recommended edits</button>}
+            {assessment.review.styles?.map(({ name, reason, recipe: style }) => <button type="button" key={name} title={reason} className={secondaryButtonClass} disabled={cropMode}
+              onClick={() => { setRecipe(style); setBefore(false); setPreset(null); canvas.current?.scrollIntoView({ block: 'center' }); }}>Preview {name}</button>)}
+            {assessment.conversationId && <Link className={secondaryButtonClass} to={`/assistant?conversation=${assessment.conversationId}`}>Open review in Advisor</Link>}
+          </div>
+        </div>}
+        {editingReview && !reviewing ? <>
+          <label className="block">What should P.I.P.A. focus on? <input className={inputClass} value={reviewRequest} maxLength={2000} onChange={(event) => setReviewRequest(event.target.value)} /></label>
+          <label className="flex gap-2"><input type="checkbox" checked={compareSource} onChange={(event) => setCompareSource(event.target.checked)} /> Compare with the source image</label>
+          <label className="flex gap-2"><input type="checkbox" checked={reviewConsent} onChange={(event) => setReviewConsent(event.target.checked)} /> I have permission to use all reviewed images and they contain no identifiable private information.</label>
+          <button type="button" className={buttonClass} disabled={!ready || cropMode || !reviewConsent || !!busy} onClick={() => void assessRender()}>Assess this rendered edit</button>
+        </> : !reviewing && <button type="button" className={secondaryButtonClass} onClick={() => setEditingReview(true)}>{reviewError ? 'Edit and retry' : 'Review again'}</button>}
+      </div>}
+    </section>}
+    {error && <Alert kind="error">{error}</Alert>}
+  </div>;
 }
