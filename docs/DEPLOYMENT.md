@@ -1,5 +1,23 @@
 # Deployment Notes
 
+## Render (free plan), added 2026-11-30
+
+`render.yaml` defines two free Render services that deploy from `main`:
+- `the-pocket-api`: the Node API. It sleeps after about 15 minutes idle, and the first request after that waits up to a minute.
+- `the-pocket-web`: the static web app.
+
+Both get default `onrender.com` addresses. There is no worker service; the API runs the reminder scans itself.
+
+**Setup** (owner, in the Render dashboard):
+1. Choose New → Blueprint and pick this repo.
+2. Enter the secret values when asked. They stay in Render and are never stored in git.
+3. After the first deploy, set `WEB_ORIGIN` on the API and `VITE_API_URL` on the web app to each other's address, then redeploy both.
+4. In Supabase, go to Authentication → URL Configuration and set the Site URL (plus a redirect URL) to the web address. Invitation and password-reset links then open the hosted app.
+
+`TRUST_PROXY=1` makes per-IP rate limits use the real visitor address behind Render's proxy.
+
+Earlier notes follow.
+
 Status: **no production deployment exists and none has been tested.** This page records what is known today. Full deployment, monitoring and backup procedures are Stage 5 work. Nothing here authorizes spending money: choosing and paying for hosting is the owner's decision.
 
 ## What must run

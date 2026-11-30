@@ -59,6 +59,9 @@ if (config.supabaseUrl && config.supabaseSecretKey) {
 
 const { app } = createApp({ db, authenticator, authAdmin, webOrigin: config.webOrigin, ai, aiBudgetUsd: config.aiMonthlyBudgetUsd, media });
 
+// Behind a hosting proxy (Render), use the real visitor address for per-IP rate limits.
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+
 const server = app.listen(config.port, () => {
   console.log(
     JSON.stringify({ level: 'info', msg: 'api started', port: config.port, authMode: config.authMode, aiMode: config.aiMode }),

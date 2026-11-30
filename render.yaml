@@ -1,0 +1,62 @@
+# Render Blueprint: free hosting for The Pocket Marketing Assistant.
+# Two services with default onrender.com addresses. Secrets are typed into the Render
+# dashboard (sync: false) and are never stored in this file.
+services:
+  # API: Express server. The free plan sleeps after about 15 minutes without visits;
+  # the first request after that takes up to a minute.
+  - type: web
+    name: the-pocket-api
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: npm ci && npm run build -- --filter=@the-pocket/api
+    startCommand: node apps/api/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: AUTH_MODE
+        value: supabase
+      - key: API_PORT
+        value: "10000"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: AI_MONTHLY_BUDGET_USD
+        value: "25"
+      # The web app's address, e.g. https://the-pocket-web.onrender.com (no trailing slash).
+      - key: WEB_ORIGIN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+  # Web app: static files. Only public values are compiled in (see apps/web/vite.config.ts).
+  - type: web
+    name: the-pocket-web
+    runtime: static
+    branch: main
+    # Packages build through turbo; the web app builds directly so it sees the variables below.
+    buildCommand: npm ci && npx turbo run build --filter=@the-pocket/web^... && npm run build -w @the-pocket/web && npm run check:bundle
+    staticPublishPath: apps/web/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # The API's address, e.g. https://the-pocket-api.onrender.com (no trailing slash).
+      - key: VITE_API_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
