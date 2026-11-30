@@ -48,12 +48,13 @@ function encodedJpeg(blob: Blob) {
   });
 }
 
-export function PhotoEditor({ source, save, assetId, label, initialRecipe, initialPrompt, conversationId, handoffs, unsavedInitial, savedReview, savedReviewPending }: {
+export function PhotoEditor({ source, save, assetId, label, initialRecipe, initialPrompt, conversationId, handoffs, unsavedInitial, savedReview, savedReviewPending, onDirty }: {
   source: Blob;
   assetId: string;
   label: string;
   handoffs?: ReactNode;
   unsavedInitial?: boolean;
+  onDirty?: (dirty: boolean) => void;
   savedReview?: ReactNode;
   savedReviewPending?: boolean;
   initialRecipe?: VisualRecipe;
@@ -93,6 +94,7 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
   const [before, setBefore] = useState(false);
   const cropRotation = cropDraft?.rotation;
   const cropMode = Boolean(cropDraft);
+  useEffect(() => { onDirty?.(dirty || cropMode); return () => onDirty?.(false); }, [dirty, cropMode, onDirty]);
   const previewRecipe = useMemo(() => cropMode ? { ...resetCrop(recipe), rotation: cropRotation }
     : before ? neutralRecipe : recipe, [recipe, cropMode, cropRotation, before]);
   const [format, setFormat] = useState<PhotoFormat>('image/png');

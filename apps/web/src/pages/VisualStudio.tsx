@@ -10,6 +10,7 @@ import { AlbumChoice, PhotoSharing, privatePhoto, useSavePhotoAlbum, visibilityL
 import { PhotoEditor } from '../visual/PhotoEditor';
 import { PhotoIntake, photoLabel } from '../visual/PhotoIntake';
 import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
+import { PhotoDialog } from '../visual/PhotoDialog';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
 
 function usePrivateImage(id: string, thumbnail = false, enabled = true) {
@@ -87,7 +88,10 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [reviewError, setReviewError] = useState('');
   const [reviewRequest, setReviewRequest] = useState('');
   const [reviewedLabels, setReviewedLabels] = useState<string[]>([]);
-  const [libraryOpen, setLibraryOpen] = useState(!initialAssetId || Boolean(showAlbums));
+  const [libraryOpen, setLibraryOpen] = useState(Boolean(showAlbums) && !capture);
+  const [intakeOpen, setIntakeOpen] = useState(Boolean(capture));
+  const edited = useRef(false);
+  const editingChanged = useCallback((changed: boolean) => { edited.current = changed; }, []);
   const editor = useRef<HTMLDivElement>(null);
   const [reviewAssetId, setReviewAssetId] = useState<string>();
   const [reviewHistory, setReviewHistory] = useState<{ id: string; result: StudioReview; createdAt: string; assetCount: number;
@@ -99,15 +103,11 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<Upload>();
-  const intake = useRef<HTMLDetailsElement>(null);
   const selected = assets?.find((asset) => asset.id === active);
   const effectiveReviewIds = reviewIds.length ? reviewIds : active ? [active] : [];
   const selectedLabels = effectiveReviewIds.map((id) => assets?.find((asset) => asset.id === id)?.label).filter((label): label is string => Boolean(label));
   const canUse = me?.capabilities.includes('content.draft') ?? false;
   const canReview = usePhotoAdviceAvailable() && (me?.capabilities.includes('assistant.use') ?? false);
-  useEffect(() => {
-    if (capture) intake.current?.querySelector('summary')?.focus({ preventScroll: false });
-  }, [capture]);
 
   const load = useCallback(async () => {
     const result = await apiFetch('/api/visual/assets');
@@ -178,7 +178,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       }
       const saved = await response.json() as VisualAsset;
       setAssets((current) => [saved, ...(current ?? []).filter((item) => item.id !== saved.id)]);
-      setActive(saved.id);
+      if (request.parentId || !edited.current) setActive(saved.id);
       if (advisor) {
         setReviewIds([saved.id]);
         setPrivacyConfirmed(false);
@@ -213,6 +213,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       }
       setNotice(`${saved.length} ${saved.length === 1 ? 'photo' : 'photos'} added · ${visibilityLabel[choice.visibility]}`);
       setChoice(privatePhoto);
+      setIntakeOpen(false);
     } catch (failure) {
       setError(`${failure instanceof Error ? failure.message : 'Upload failed.'} ${saved.length ? `Saved photos: ${saved.length}. Check Manage sharing for their current access.` : ''}`.trim());
       return saved.length > 0;
@@ -264,7 +265,9 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     } catch { setError('Could not load saved photo reviews.'); }
   }
 
-  function openPhoto(id: string) {
+  function openPhoto(id: string, recipe?: VisualRecipe) {
+    if ((id !== active || recipe) && edited.current && !window.confirm('Switch photos and discard unsaved edits?')) return;
+    if (recipe) setReviewPreview({ assetId: id, recipe, id: crypto.randomUUID() });
     setActive(id);
     setLibraryOpen(false);
     setPrivacyConfirmed(false);
@@ -287,7 +290,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
         setReviewIds([]); setPrivacyConfirmed(false);
       }}>Review only the open photo</button>}
       <button type="button" className="text-sm underline" onClick={() => {
-        setLibraryOpen(true); requestAnimationFrame(() => document.getElementById('visual-library')?.scrollIntoView({ block: 'start' }));
+        setLibraryOpen(true);
       }}>{effectiveReviewIds.length ? 'Change saved photos or compare' : 'Open Media Library'}</button>
       <label className="block">What should P.I.P.A. focus on? <input className={inputClass} value={reviewRequest} maxLength={2000} onChange={(event) => setReviewRequest(event.target.value)} /></label>
       <label className="flex items-start gap-2">
@@ -313,14 +316,12 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       <CreativeAssessment review={review} compact showChannels />
       <button type="button" className={secondaryButtonClass} onClick={() => {
         setShowReviewForm(true); setLibraryOpen(true);
-        requestAnimationFrame(() => document.getElementById('visual-library')?.scrollIntoView({ block: 'start' }));
       }}>Change reviewed photos</button>
       {reviewAssetId && (review.renderedEvidence || review.suggestedRecipe) && <button type="button" className={buttonClass} onClick={() => {
-        setReviewPreview({ assetId: reviewAssetId, recipe: review.renderedEvidence?.recipe ?? review.suggestedRecipe!, id: crypto.randomUUID() });
-        openPhoto(reviewAssetId);
+        openPhoto(reviewAssetId, review.renderedEvidence?.recipe ?? review.suggestedRecipe);
       }}>{review.renderedEvidence ? 'Reopen reviewed recipe' : 'Preview recommended edits'}</button>}
       {reviewAssetId && !review.renderedEvidence && review.styles?.map((item) => <button key={item.name} type="button" className={secondaryButtonClass} title={item.reason} onClick={() => {
-        setReviewPreview({ assetId: reviewAssetId, recipe: item.recipe, id: crypto.randomUUID() }); openPhoto(reviewAssetId);
+        openPhoto(reviewAssetId, item.recipe);
       }}>Preview {item.name}</button>)}
       {reviewConversation && <Link className="block text-sm underline" to={`/assistant?conversation=${reviewConversation}`}>Open the review in Advisor</Link>}
       {reviewId && <AdvisorFeedback key={reviewId} reviewId={reviewId} />}
@@ -331,22 +332,23 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     <div className="space-y-5">
       {error && <Alert kind="error">{error} {retry && <button type="button" className="underline" onClick={() => void upload(retry).catch(() => {})}>Retry upload</button>}</Alert>}
       {notice && <Alert kind="success">{notice}</Alert>}
-      <div className="grid gap-2 sm:grid-cols-2" data-tour="photo-intake">
-        <details ref={intake} open={capture || undefined} className="rounded-lg border border-studio-linen bg-studio-pearl">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-bold"><span aria-hidden="true" className="text-xl text-studio-olive">+</span>Add Photos</summary>
-          <div className="space-y-2 border-t border-studio-linen p-3">
-            <p className="text-xs text-studio-muted">Up to 10 JPEG, PNG or WebP photos, each up to 10 MB.</p>
-            <PhotoIntake limit={10} disabled={busy || batchBusy} label="Save selected photos" drop onConfirm={receive} />
-            {!advisor && <fieldset disabled={batchBusy} className="w-full"><AlbumChoice choice={choice} albums={albums} change={setChoice} /></fieldset>}
-          </div>
-        </details>
-        <button type="button" id="visual-library" aria-controls="visual-library-panel" aria-expanded={libraryOpen}
-          className="flex min-h-11 items-center justify-between self-start rounded-lg border border-studio-linen bg-studio-pearl px-4 text-left text-sm font-bold hover:bg-studio-linen"
-          onClick={() => setLibraryOpen(!libraryOpen)}>{advisor ? 'Photos for this review' : 'Media Library'}
-          <span className="font-normal text-studio-muted">{libraryOpen ? 'Collapse' : 'Expand'}</span>
-        </button>
+      <div className="grid grid-cols-2 gap-2" data-tour="photo-intake">
+        <button type="button" aria-haspopup="dialog" aria-expanded={intakeOpen}
+          className="min-h-12 rounded-lg bg-studio-midnight px-3 text-sm font-bold text-white hover:bg-studio-heritage"
+          onClick={() => setIntakeOpen(true)}>+ Add Photos</button>
+        <button type="button" id="visual-library" aria-haspopup="dialog" aria-expanded={libraryOpen}
+          className="min-h-12 rounded-lg bg-studio-olive px-3 text-sm font-bold text-white hover:bg-studio-black-olive"
+          onClick={() => setLibraryOpen(true)}>{advisor ? 'Photos for this review' : 'Media Library'}</button>
       </div>
-      <div id="visual-library-panel" hidden={!libraryOpen}><Card>
+      <PhotoDialog title="Add Photos" open={intakeOpen} close={() => { if (!batchBusy) setIntakeOpen(false); }}>
+        <div className="space-y-3">
+          <p className="text-xs text-studio-muted">Up to 10 JPEG, PNG or WebP photos, each up to 10 MB.</p>
+          {error && <Alert kind="error">{error}</Alert>}
+          <PhotoIntake limit={10} disabled={busy || batchBusy} label="Save selected photos" drop onConfirm={receive} />
+          {!advisor && <fieldset disabled={batchBusy}><AlbumChoice choice={choice} albums={albums} change={setChoice} /></fieldset>}
+        </div>
+      </PhotoDialog>
+      <PhotoDialog title="Media Library" open={libraryOpen} wide close={() => setLibraryOpen(false)}>
         {!advisor && assets && <AlbumManager initiallyOpen={showAlbums} assets={assets} onFilter={setAlbumIds} refresh={albumRevision} onChanged={() => void refreshSharing().catch(() => setError("Could not reload sharing."))} />}
         <div className="mb-3 flex flex-wrap gap-2">
           <input className={`${inputClass} max-w-64`} type="search" aria-label="Search your photos" placeholder="Search your photos" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -371,9 +373,12 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
                 </div>
               ))}
             </div>}
-      </Card></div>
+        {!advisor && selected && selected.owned !== false && <div className="mt-4">
+          <PhotoSharing key={selected.id} id={selected.id} albums={albums} onChange={refreshSharing} />
+        </div>}
+      </PhotoDialog>
       {selected && <div ref={editor} className="scroll-mt-3"><Card title={selected.label}>
-        <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto} savedReview={canReview ? savedReview : undefined} savedReviewPending={awaitingReview}
+        <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto} onDirty={editingChanged} savedReview={canReview ? savedReview : undefined} savedReviewPending={awaitingReview}
           suggested={reviewPreview?.assetId === selected.id ? reviewPreview.recipe : undefined} initialPrompt={selected.id === initialAssetId ? initialPrompt : undefined}
           conversationId={conversationId ?? (reviewPreview?.assetId === selected.id ? reviewConversation : undefined)}
           save={async (blob, edits, parentId, thread) => { await upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits, thread }); }} />
@@ -384,14 +389,16 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   );
 }
 
-function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested, conversationId, savedReview, savedReviewPending }: {
-  savedReview?: ReactNode; savedReviewPending?: boolean;
+function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested, conversationId, savedReview, savedReviewPending, onDirty }: {
+  savedReview?: ReactNode; savedReviewPending?: boolean; onDirty: (dirty: boolean) => void;
   suggested?: VisualRecipe; initialPrompt?: string; conversationId?: string; asset: VisualAsset; assets: VisualAsset[]; onSource: (id: string) => void;
   save: (blob: Blob, edits: VisualRecipe, parentId: string, thread?: string) => Promise<void>;
 }) {
   // Older derivatives may describe an edit of an already-rendered derivative.
   // Replay that recipe on its immediate input, preserving earlier edits.
   const [replay, setReplay] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const changedEditor = useCallback((dirty: boolean) => { setChanged(dirty); onDirty(dirty); }, [onDirty]);
   const source = assets.find((item) => item.id === asset.parentId);
   const replaySource = replay && !suggested && asset.edits ? source : undefined;
   const input = replaySource ?? asset;
@@ -434,11 +441,11 @@ function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested
   return <div id="photo-editor" className="space-y-4">
     {source && <div className="flex flex-wrap gap-3">
       <button className="text-sm font-semibold underline underline-offset-4" type="button" onClick={() => onSource(source.id)}>Open source: {source.label}</button>
-      {asset.edits && !suggested && <button className="text-sm underline underline-offset-4" type="button" onClick={() => setReplay(!replay)}>
+      {asset.edits && !suggested && <button className="text-sm underline underline-offset-4" type="button" onClick={() => { if (!changed || window.confirm('Change views and discard unsaved edits?')) setReplay(!replay); }}>
         {replay ? 'Show stored edited copy' : 'Edit recorded recipe from source'}
       </button>}
     </div>}
-    {image?.blob ? <PhotoEditor key={input.id} source={image.blob} label={input.label} unsavedInitial={!!suggested} savedReview={savedReview} savedReviewPending={savedReviewPending} handoffs={handoffs} save={input.owned === false ? undefined : save} assetId={input.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} conversationId={conversationId} /> : <p role="status">{image ? 'Photo unavailable.' : 'Loading image…'}</p>}
+    {image?.blob ? <PhotoEditor key={input.id} source={image.blob} label={input.label} onDirty={changedEditor} unsavedInitial={!!suggested} savedReview={savedReview} savedReviewPending={savedReviewPending} handoffs={handoffs} save={input.owned === false ? undefined : save} assetId={input.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} conversationId={conversationId} /> : <p role="status">{image ? 'Photo unavailable.' : 'Loading image…'}</p>}
     {error && <Alert kind="error">{error}</Alert>}
   </div>;
 }
