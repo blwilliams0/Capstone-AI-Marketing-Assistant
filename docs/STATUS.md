@@ -1,12 +1,19 @@
 # Development Status
 
-## P.I.P.A. luminous glass artwork
+## P.I.P.A. orb and feature freeze
 
-Welcome and Advisor use the supplied portrait with transparent head, shoulder, highlights and twelve separately animated aura layers. Welcome follows the existing typed introduction and plays a clockwise twist, inward contraction and shrink before handing off to the existing tour orb. The Advisor landing uses a 36-second idle, and the artwork docks in the active header when the first message is accepted. The mixing bowl remains the request indicator.
+The owner approved the P.I.P.A. orb at `dcb5d33`. Welcome and Advisor share the approved glass artwork, ten independently animated wisps and the static reduced-motion image. Welcome keeps the typed introduction and contracts into the existing guided-tour orb. Advisor docks into the conversation header on the first accepted message. The original mixing bowl continues to show that an AI request is pending. Onboarding progress, role-aware steps, preferences, consent, conversation history and spending controls keep their existing behavior.
+
+The feature branch removes the earlier portrait renderer, artwork, frame sheets, styles and review page. The retired experiments remain recoverable through local tags `archive/pipa-character-e94295f` and `archive/pipa-layered-5a6d789` and their verified Git bundles. See the [developer handoff](DEVELOPER_HANDOFF.md) and [test log](TEST_LOG.md).
+
+Major interface and decorative work is frozen. Remaining work is limited to confirmed defects, separately authorized live AI evaluation, security, reliability, deployment and client handoff. New features or redesigns require explicit owner authorization.
+
+- **Live acceptance.** Repeat Test 02 for working-menu grounding and Test 04C for Advisor and Studio photo review. Finish the applicable conversation, mixed-evidence, revocation, visual/feed, strategy and performance cases. Check provider usage against the existing evaluation ledger and reservations. [Evaluation plan](AI_EVALUATION.md)
+- **Staging and handoff.** Select an authorized host and owners, provision separate staging and client services, verify Auth and private media, rehearse migration, restore and rollback, and run physical-device and workflow acceptance. Finalize cost and operational ownership, staff and administrator training, and owner sign-off. [Deployment notes](DEPLOYMENT.md) · [Client initialization](CLEAN_CLIENT_INITIALIZATION.md) · [Developer handoff](DEVELOPER_HANDOFF.md)
 
 ## Earlier P.I.P.A. and conversation polish
 
-The earlier P.I.P.A. used layered vector artwork with a welcome wave and an armless Advisor idle pose. Advisor has separate landing and conversation layouts, a bottom composer, deterministic suggestions, and an olive menu for preferences, history, modes and disclosure. Visible conversation names use Pacific submission timestamps. Visual Studio opens photo intake and browsing in dialogs and protects unsaved work when switching photos. Migration 037 adds versioned, independently revocable remembered consent for eligible private Advisor documents. Native device checks and the authorized repeat of live Test 04C remain open. [Baseline audit](PIPA_POLISH_AUDIT.md) · [Developer handoff](DEVELOPER_HANDOFF.md) · [Verification](TEST_LOG.md)
+Advisor has separate landing and conversation layouts, a bottom composer, deterministic suggestions, and an olive menu for preferences, history, modes and disclosure. Visible conversation names use Pacific submission timestamps. Visual Studio opens photo intake and browsing in dialogs and protects unsaved work when switching photos. Migration 037 adds versioned, independently revocable remembered consent for eligible private Advisor documents. The baseline audit records the earlier artwork as project history. [Baseline audit](PIPA_POLISH_AUDIT.md) · [Developer handoff](DEVELOPER_HANDOFF.md) · [Verification](TEST_LOG.md)
 
 ## Premium interface, creative workspace and P.I.P.A.
 

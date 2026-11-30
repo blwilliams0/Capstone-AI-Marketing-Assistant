@@ -16,7 +16,7 @@ The full specification is `The_Pocket_AI_Marketing_Assistant_PRD_v0_4.md` and `T
 
 ## 2. Where things stand
 
-Done and working (milestones M0 to M4):
+Implemented on the feature branch:
 
 - Sign-in, staff roles and invitations
 - Knowledge library with approval (brand rules, facts, strategy, reference)
@@ -24,13 +24,10 @@ Done and working (milestones M0 to M4):
 - Approval of exact post versions, self-approval rules, assisted posting with a record
 - Brand interview (typed answers or an uploaded transcript) that produces proposed brand rules
 - Marketing calendar, in-app reminders, photos on posts, home screen
+- Performance measurement, verified manual KPIs, and authorized exports
+- The approved P.I.P.A. orb in Welcome, AI Advisor, and the guided tour
 
-Still to build:
-
-- **M5, measurement and export (early December):** activity numbers from app data (posts approved, time to approve, edits, rejections), manual KPI entry where "unknown" is not shown as zero, export of the approved brand reference and an activity report.
-- **M6, hardening and handoff (by Dec 10):** security review, an end-to-end browser test, deployment, and guides for staff and admins.
-
-Talk to Blake before starting work, so two people don't build the same thing.
+The feature freeze limits remaining work to confirmed defects, separately authorized live AI evaluation, security, reliability, deployment and client handoff. Obtain explicit owner approval for any new feature or redesign. Coordinate assignments with Blake before starting work. [Current status](STATUS.md) · [Release and handoff gates](#release-and-handoff-gates)
 
 ## 3. Rules that must never break
 
@@ -241,7 +238,17 @@ The baseline requirements and reused workflows are recorded in the [Creative Stu
 
 ## P.I.P.A. identity and conversational interface
 
-- `apps/web/src/onboarding/PipaAura.tsx` uses original SVG contours, translucent gradient layers, and separately animated head, wrist and currents. The same artwork renders the armless idle and welcome states. CSS honors reduced motion. Visibility and intersection signals pause the animation and are removed on unmount. The art is a stylized approximation of the supplied liquid-glass references.
+- `apps/web/src/onboarding/pipa-orb/PipaGlass.tsx` renders the approved transparent orb artwork in Welcome and Advisor. `orb.css` coordinates the independent wisps, inner light, breathing and handoff. `PipaAura.tsx` renders the existing small guided-tour marker and the personalization orb. System reduced motion selects the static artwork and immediate handoff. The shared visibility observer pauses offscreen and hidden-tab playback.
+- `scripts/pipa/prepare-orb.py` documents how the approved source PNG was prepared. The production app serves only the generated WebP files. Keep them and the animation unchanged unless the owner authorizes a change or a confirmed defect needs correction. In an isolated mock preview, run `node scripts/pipa/orb.browser.mjs` with Playwright available and `PIPA_PREVIEW_URL` set to that preview.
 - Advisor reuses the submission context and adds a bounded transcript plus a bottom composer sized with the visual viewport. The olive contextual panel overlays the conversation. Existing sources, attachments, recovery and modes stay in the same service. Suggestions rank locally using rough draft topics, role, public calendar occasions and enabled preferences. Private history content and live providers are outside suggestion generation.
 - The library and intake use native dialogs with existing photo components. Filter state remains mounted when the dialog closes. Opening a different photo or replacing the current recipe prompts before discarding unsaved adjustments. Adding photos preserves a dirty editor selection.
 - Migration 037 adds a tenant and user scoped acknowledgement for privately staged documents and a compound index for paged history. Use Settings or optional onboarding personalization to change it. Photo consent and exact-version controls use their existing paths. [API](API.md)
+
+The retired character and layered-bust experiments are recoverable at local tags `archive/pipa-character-e94295f` and `archive/pipa-layered-5a6d789`. Their complete bundles are preserved in the integration workspace’s `.pipa-orb/archive/` directory. Keep historical experiments outside the active build.
+
+## Release and handoff gates
+
+1. Obtain separate authorization before real-provider evaluation. Use the existing isolated evaluation workspace, retain its usage and reservation history, and record the Test 02 and Test 04C reruns and remaining representative cases. Reconcile provider usage and any unsettled reservations with verified evidence. [Evaluation plan](AI_EVALUATION.md)
+2. Confirm client-owned accounts, approved host and region, staffing, retention, and cost limits. Provision separate staging and client services with private media, HTTPS, asymmetric Auth keys, restricted secrets and the worker. Verify invitation and recovery, signed media access, authorization, exact-version approval, and optional email only if approved. [Deployment notes](DEPLOYMENT.md) · [Client initialization](CLEAN_CLIENT_INITIALIZATION.md)
+3. Rehearse migrations, rollback and a database-plus-media restore in staging. Check safe logging, operational monitoring, provider limits and role removal. Complete Safari and physical iPhone and Android checks for Welcome, keyboard, camera and installation, and review large-photo memory on employee devices. Obtain release and client sign-off before cutover.
+4. Hand off account and billing ownership, incident and backup responsibilities, and administrator and employee training. Initialize the authorized client workspace with approved material and review access. [Administrator guide](ADMINISTRATOR_GUIDE.md) · [Employee guide](EMPLOYEE_GUIDE.md)
