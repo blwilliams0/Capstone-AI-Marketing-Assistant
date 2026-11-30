@@ -287,11 +287,13 @@ export async function ask(
       ? 'Enabled presentation preferences, subordinate to the current request and approved standards: ' + JSON.stringify(preference) : '';
     const guidance = performance && input.performanceWindow
       ? 'Complete all requested priorities before adding detail. Give a short evidence summary, all complete recommendations, and the material limitations. A measured zero is a question to investigate, not a trend or proof of priority. Tie rankings to goals, capacity and coverage. State the denominator when dividing recorded segments. Repeat reservation share is not customer retention. Do not estimate conversion when bookings are unavailable. Describe uncontrolled before/after comparisons as associations, never attribution or a guaranteed evaluation period.' : '';
-    const supportingContext = [task, preferenceContext, photoEvidence, guidance].filter(Boolean).join('\n\n')
+    const complex = input.mode === 'strategy' || (Boolean(images?.length) && excerpts.length > 0);
+    const completion = complex ? 'Deliver the requested artifact and every required recommendation or check before elaborating. Keep supporting detail concise and avoid repeating evidence.' : '';
+    const supportingContext = [task, preferenceContext, photoEvidence, guidance, completion].filter(Boolean).join('\n\n')
       + temporal + historyNotice + supplemental + timing + evaluationText + activity + creativeText;
     res = await callProvider(deps, actor, 'answer', ai, (dispatch) => dispatch.answer({
       system: ANSWER_SYSTEM, documents: docs, images, displayQuestion: input.question, question: question + '\n\n' + supportingContext,
-      supportingContext, history, effort: performance && input.performanceWindow ? 'low' : 'medium',
+      supportingContext, history, evaluationMaxTokens: complex ? 2400 : undefined, effort: performance && input.performanceWindow ? 'low' : 'medium',
     }));
   }
 

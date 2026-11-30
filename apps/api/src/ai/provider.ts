@@ -33,6 +33,8 @@ export interface AnswerRequest {
   supportingContext?: string;
   /** Selected earlier and recent turns, oldest first, as plain text. */
   history: { question: string; answer: string }[];
+  /** Optional isolated evaluation allowance for a complex Advisor answer. */
+  evaluationMaxTokens?: 2400;
   effort: Effort;
 }
 

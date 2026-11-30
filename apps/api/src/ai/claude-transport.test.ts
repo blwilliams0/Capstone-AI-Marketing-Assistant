@@ -41,7 +41,7 @@ describe('installed Anthropic SDK structured transport', () => {
       const transport = photoReviewOutput(detailed, presets);
       const fixture = intercepted({ ...evidence, suggestedRecipe: { adjustments: [{ field: 'rolloff', value: .2 }] } });
       const result = await fixture.provider.structured({ ...request, schema, transport, mock: () => evidence,
-        maxTokens: detailed ? 2350 : 1150, images: [{ mediaType: 'image/jpeg', bytes: image }] });
+        maxTokens: detailed ? 2350 : 2400, images: [{ mediaType: 'image/jpeg', bytes: image }] });
       const body = fixture.captured[0] as { max_tokens: number; output_config: { effort: string; format: { schema: unknown } };
         messages: [{ content: { type:string; source?: { data: string; media_type: string } }[] }] };
       expect(complexity(schema).optional).toBeGreaterThan(24);
@@ -49,7 +49,7 @@ describe('installed Anthropic SDK structured transport', () => {
       expect(complexity(transport.schema).optional).toBeLessThanOrEqual(24);
       expect(complexity(transport.schema).unions).toBeLessThanOrEqual(16);
       expect(body.output_config.effort).toBe('low');
-      expect(body.max_tokens).toBe(detailed ? 2350 : 1150);
+      expect(body.max_tokens).toBe(detailed ? 2350 : 2400);
       expect(body.messages[0].content[0]).toMatchObject({ type: 'image', source: { media_type: 'image/jpeg', data: image.toString('base64') } });
       expect(result.data?.suggestedRecipe).toMatchObject({ rolloff: .2, version: 2 });
       expect(result.diagnostics?.providerRequestId).toBe('req_fixture');
@@ -141,4 +141,16 @@ it.each([false, true])('distinguishes transport interruption or deadline without
   const result = await provider.answer({ system: '', documents: [], question: 'Fixture', history: [], effort: 'low' }).catch(error => error);
   expect(providerFailure(result)).toBe(deadline ? 'provider_timeout' : 'provider_connection');
   expect(sent).toBe(1);
+});
+
+it('authorizes the same output bound sent for complex isolated answers without changing simple answers', async () => {
+  for (const allowance of [undefined, 2400] as const) {
+    const wire = intercepted('Completed fixture answer');
+    await wire.provider.answer({ system: 'Fixture system', documents: [], question: 'Fixture', history: [],
+      evaluationMaxTokens: allowance, effort: 'medium' });
+    const output = allowance ?? 1800;
+    expect(wire.bounds).toMatchObject({ output });
+    expect(wire.captured[0]?.max_tokens).toBe(output);
+    expect(wire.captured).toHaveLength(1);
+  }
 });

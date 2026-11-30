@@ -75,12 +75,12 @@ Ordinary preview still strips the Claude key and uses the existing practice data
    read -r -s -p "Authorized Anthropic key: " ANTHROPIC_API_KEY
    printf '\n'
    export ANTHROPIC_API_KEY
-   export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=50 AI_MONTHLY_BUDGET_USD=10
+   export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=100 AI_MONTHLY_BUDGET_USD=10
    export AI_LIVE_PHOTO_ADVICE=false AI_LIVE_REFERENCE_IMAGES=false
    POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
    ```
 
-3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. The launcher reopens the existing `.tmp/live-evaluation` database and media. The commands above select the permitted maxima for this evaluation. Lower values remain configurable through the same variables. If an Administrator previously saved a lower monthly limit in **Performance Insights → AI operating costs**, that value still applies until an Administrator saves a new one.
+3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. The launcher reopens the existing `.tmp/live-evaluation` database and media. The commands above select the permitted maxima for this evaluation. Lower values remain configurable through the same variables. The ceiling is cumulative. If 50 calls are already recorded, the counter continues at 50 of 100 and new dispatches still require sufficient unreserved budget. If an Administrator previously saved a lower monthly limit in **Performance Insights → AI operating costs**, that value still applies until an Administrator saves a new one.
 
    Before submitting, sign in as the mock Administrator and inspect **Performance Insights → AI operating costs**. Compare recorded evaluation calls and the configured cap, known estimates, held amounts, unknown costs and available allowance. Each new evaluation request reserves an estimate from the prepared input and capped output. Check the Anthropic Console credit balance, invoice and provider-side limit separately without sharing credentials. Known usage settles against the estimate. Unknown charges remain held in evaluation mode across month boundaries. Closing the tab or cancelling a request does not cancel a dispatched provider request.
 4. For authorized subject-photo tests, stop and restart with `AI_LIVE_PHOTO_ADVICE=true`. For authorized reference comparisons, also set `AI_LIVE_REFERENCE_IMAGES=true`. In Brand Studio approve an eligible on-brand photo version and have the image owner explicitly allow that version for live evaluation. Current team sharing remains required. Confirm photo privacy before each edit request.

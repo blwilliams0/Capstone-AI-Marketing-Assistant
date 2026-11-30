@@ -73,7 +73,7 @@ it('preserves prior evaluation holds and reserves a bounded request before dispa
     return { model: PRICED_MODEL, stop_reason: 'end_turn', content: [{ type: 'text', text: 'A fictional reply.' }],
       usage: { input_tokens: 100, output_tokens: 50 } };
   } } } } as unknown as ClaudeClient;
-  const h = await createHarness({ aiBudgetUsd: 10, evaluationMaxCalls: 50, ai: createClaudeAiProvider(client, true) });
+  const h = await createHarness({ aiBudgetUsd: 10, evaluationMaxCalls: 100, ai: createClaudeAiProvider(client, true) });
   try {
     const admin = await h.addUser('admin');
     const contributor = await h.addUser('contributor');
@@ -86,12 +86,12 @@ it('preserves prior evaluation holds and reserves a bounded request before dispa
       CROSS JOIN (VALUES (interval '-1 day'), (interval '0')) times(offset_at) WHERE user_id=$1
       RETURNING id, reserved_usd, actual_usd, started_at, finished_at`, [admin.userId]);
     await h.db.query(`INSERT INTO evaluation_provider_calls (restaurant_id)
-      SELECT restaurant_id FROM memberships CROSS JOIN generate_series(1,9) WHERE user_id=$1`, [admin.userId]);
+      SELECT restaurant_id FROM memberships CROSS JOIN generate_series(1,50) WHERE user_id=$1`, [admin.userId]);
     await h.db.query(`INSERT INTO ai_usage_events (restaurant_id,user_id,task,provider,model,cost_usd,outcome)
       SELECT restaurant_id,user_id,'answer','anthropic',$2,0.2465,'ok' FROM memberships WHERE user_id=$1`, [admin.userId, PRICED_MODEL]);
     const initial = (await report()).body;
     expect(initial).toMatchObject({ budgetUsd: 10, ceilingUsd: 10, monthToDateUsd: 0.2465, heldUsd: 3.28,
-      uncertainReservations: 2, evaluation: { recordedCalls: 9, maxCalls: 50 }, requestSpecificReservations: true });
+      uncertainReservations: 2, evaluation: { recordedCalls: 50, maxCalls: 100 }, requestSpecificReservations: true });
     expect(initial.remainingUsd).toBeCloseTo(6.4735, 6);
     const first = post(admin.token, '/assistant/ask', { question: 'Hi' }).then((result) => result);
     try {
@@ -110,7 +110,7 @@ it('preserves prior evaluation holds and reserves a bounded request before dispa
     } finally { release(); }
     expect((await first).status).toBe(200);
     const saved = (await report()).body;
-    expect(saved).toMatchObject({ heldUsd: 3.28, uncertainReservations: 2, evaluation: { recordedCalls: 10, maxCalls: 50 } });
+    expect(saved).toMatchObject({ heldUsd: 3.28, uncertainReservations: 2, evaluation: { recordedCalls: 51, maxCalls: 100 } });
     expect(saved.monthToDateUsd).toBeCloseTo(0.2479, 6);
     const prior = await h.db.query(`SELECT id, reserved_usd, actual_usd, started_at, finished_at
       FROM ai_spend_reservations WHERE input_token_bound IS NULL ORDER BY id`);
@@ -118,9 +118,9 @@ it('preserves prior evaluation holds and reserves a bounded request before dispa
     expect(prior).toHaveLength(2);
     await post(admin.token, '/ai/budget', { budgetUsd: 10 }).expect(200);
     await h.db.query(`INSERT INTO evaluation_provider_calls (restaurant_id)
-      SELECT restaurant_id FROM memberships CROSS JOIN generate_series(1,40) WHERE user_id=$1`, [admin.userId]);
+      SELECT restaurant_id FROM memberships CROSS JOIN generate_series(1,49) WHERE user_id=$1`, [admin.userId]);
     expect((await post(contributor.token, '/assistant/ask', { question: 'Hi again' }).expect(503)).body.reason).toBe('evaluation_limit');
-    expect((await report()).body.evaluation).toEqual({ recordedCalls: 50, maxCalls: 50 });
+    expect((await report()).body.evaluation).toEqual({ recordedCalls: 100, maxCalls: 100 });
     expect(calls).toBe(1);
   } finally { release(); await h.db.close(); }
 });

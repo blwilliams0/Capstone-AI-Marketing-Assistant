@@ -107,7 +107,7 @@ it('finalizes private photos idempotently, preserves edits and supplies actual n
   const reviewed: Uint8Array[] = [];
   let truncated = false;
   const h = await createHarness({ ai: { ...mock, async structured<T>(input: StructuredRequest<T>) {
-    expect(input.maxTokens).toBe(1150);
+    expect(input.maxTokens).toBe(2400);
     expect(input.system).toContain('Pocket Intelligence and Planning Assistant');
     reviewed.push(...(input.images ?? []).map(({ bytes }) => bytes));
     const response = await mock.structured(input);

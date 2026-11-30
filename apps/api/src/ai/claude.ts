@@ -92,7 +92,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
       }
       const context = req.supportingContext;
       const latest = context === undefined ? req.question : req.displayQuestion ?? req.question;
-      const output = evaluation ? 1800 : 4000;
+      const output = evaluation ? req.evaluationMaxTokens ?? 1800 : 4000;
       const input = boundInput(req.system + latest + (context ?? '') + JSON.stringify(req.history),
         req.documents, await imageAllowance(req.images ?? []));
       const params = {

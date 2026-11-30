@@ -33,7 +33,7 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_ISOLATED_EVALUATION: z.enum(['true', 'false']).default('false'),
   AI_LIVE_REFERENCE_IMAGES: z.enum(['true', 'false']).default('false'),
-  AI_EVALUATION_MAX_CALLS: z.coerce.number().int().min(1).max(50).default(5),
+  AI_EVALUATION_MAX_CALLS: z.coerce.number().int().min(1).max(100).default(5),
   AI_LIVE_FEED_REVIEW: z.enum(['true', 'false']).default('false'),
   AI_LIVE_PHOTO_ADVICE: z.enum(['true', 'false']).default('false'),
   AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(10_000).default(25),
