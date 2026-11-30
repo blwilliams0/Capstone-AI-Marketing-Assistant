@@ -3,6 +3,7 @@ import { advancedPhotoControls, proposedPhotoLooks, type RenderedPhotoEvidence, 
   type VisualEditResult, type VisualReviewResult, type VisualStandard } from '@the-pocket/shared';
 import { Link } from 'react-router';
 import { StudioIcon, ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
+import { PipaResponse } from '../advisor/PipaResponse';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 import { neutralRecipe, presets } from './render';
@@ -92,6 +93,8 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
   const [reviewPhase, setReviewPhase] = useState<'prepare' | 'request'>();
   const [editingReview, setEditingReview] = useState(true);
   const [reviewRequest, setReviewRequest] = useState('');
+  const [freshAssessment, setFreshAssessment] = useState(false);
+  const [reviewedFocus, setReviewedFocus] = useState('');
   const [before, setBefore] = useState(false);
   const cropRotation = cropDraft?.rotation;
   const cropMode = Boolean(cropDraft);
@@ -282,6 +285,7 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
     setReviewError('');
     setAssessment(undefined);
     setReviewPhase('prepare');
+    setReviewedFocus(reviewRequest.trim());
     const controller = new AbortController();
     reviewWork.current = controller;
     try {
@@ -302,6 +306,7 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
       const result = await response.json() as Omit<NonNullable<typeof assessment>, 'recipe'>;
       if (!controller.signal.aborted) {
         setAssessment({ ...result, recipe });
+        setFreshAssessment(true);
         setReviewConsent(false);
       }
     } catch (failure) {
@@ -471,10 +476,10 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
       </label>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} /> I have permission to use this image and it contains no identifiable private information.</label>
       <button className={buttonClass} disabled={asking || cropMode || !privacy || prompt.trim().length < 3}>Suggest adjustments</button>{asking && <ThinkingBowl label="P.I.P.A. is preparing photo advice" />}
-      {advice && <div className="space-y-2 text-sm">
+      {advice && <PipaResponse fresh>
         <details open={advice.rationale.length < 240 || undefined}><summary className="cursor-pointer font-semibold">Editing recommendation</summary><p>{advice.rationale}</p></details>
         <button type="button" className={secondaryButtonClass} disabled={cropMode} onClick={() => { setRecipe(advice.recipe); setBefore(false); setPreset(null); setAdvice(undefined); }}>Preview suggested adjustments</button>
-      </div>}
+      </PipaResponse>}
     </form>}
     {photoAdvice && <section className="editorial-frame space-y-3 p-4" aria-label="Creative Photo Review">
       <h3 className="font-serif text-2xl">Creative Photo Review</h3>
@@ -484,12 +489,23 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
         <button type="button" className={secondaryButtonClass} disabled={reviewing || savedReviewPending} aria-pressed={reviewMode === 'rendered'}
           onClick={() => setReviewMode('rendered')}>Rendered edit</button>
       </div>
-      {reviewMode === 'saved' ? savedReview : <div className="space-y-2 text-sm">
+      {reviewMode === 'saved' ? savedReview : <div className="studio-result-split text-sm">
+        <div className="max-w-lg min-w-0 space-y-2">
         <p className="font-semibold break-words">{label} · rendered edit {compareSource ? 'and source' : ''}</p>
-        {reviewPhase === 'prepare' && <p role="status">Preparing the edited photo…</p>}
-        {reviewPhase === 'request' && <ThinkingBowl label="P.I.P.A. is reviewing the rendered photo" />}
+        {!editingReview && reviewedFocus && <p className="whitespace-pre-wrap break-words text-studio-muted">{reviewedFocus}</p>}
         {reviewError && <Alert kind="error">{reviewError} Sending again can use another AI call.</Alert>}
-        {assessment && !editingReview && <div aria-live="polite" className="space-y-2">
+        {editingReview && !reviewing ? <>
+          <label className="block">What should P.I.P.A. focus on? <input className={inputClass} value={reviewRequest} maxLength={2000} onChange={(event) => setReviewRequest(event.target.value)} /></label>
+          <label className="flex gap-2"><input type="checkbox" checked={compareSource} onChange={(event) => setCompareSource(event.target.checked)} /> Compare with the source image</label>
+          <label className="flex gap-2"><input type="checkbox" checked={reviewConsent} onChange={(event) => setReviewConsent(event.target.checked)} /> I have permission to use all reviewed images and they contain no identifiable private information.</label>
+          <button type="button" className={buttonClass} disabled={!ready || cropMode || !reviewConsent || !!busy} onClick={() => void assessRender()}>Assess this rendered edit</button>
+        </> : !reviewing && <button type="button" className={secondaryButtonClass} onClick={() => setEditingReview(true)}>{reviewError ? 'Edit and retry' : 'Review again'}</button>}
+        </div>
+        {reviewPhase && <div className="studio-response-region studio-local-arrival">
+          {reviewPhase === 'prepare' ? <p role="status">Preparing the edited photo…</p> : <ThinkingBowl label="P.I.P.A. is reviewing the rendered photo" />}
+        </div>}
+        {assessment && !editingReview && <div className="studio-response-region">
+          <PipaResponse fresh={freshAssessment} onPresent={() => setFreshAssessment(false)}>
           {assessment.simulated && <p className="text-xs text-studio-muted">Simulated review of the supplied pixels.</p>}
           {assessment.recipe !== recipe && <p className="text-xs text-studio-muted">This assessment is for an earlier set of adjustments.</p>}
           <CreativeAssessment review={assessment.review} compact showChannels />
@@ -502,13 +518,8 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
               onClick={() => { setRecipe(style); setBefore(false); setPreset(null); canvas.current?.scrollIntoView({ block: 'center' }); }}>Preview {name}</button>)}
             {assessment.conversationId && <Link className={secondaryButtonClass} to={`/assistant?conversation=${assessment.conversationId}`}>Open review in Advisor</Link>}
           </div>
+          </PipaResponse>
         </div>}
-        {editingReview && !reviewing ? <>
-          <label className="block">What should P.I.P.A. focus on? <input className={inputClass} value={reviewRequest} maxLength={2000} onChange={(event) => setReviewRequest(event.target.value)} /></label>
-          <label className="flex gap-2"><input type="checkbox" checked={compareSource} onChange={(event) => setCompareSource(event.target.checked)} /> Compare with the source image</label>
-          <label className="flex gap-2"><input type="checkbox" checked={reviewConsent} onChange={(event) => setReviewConsent(event.target.checked)} /> I have permission to use all reviewed images and they contain no identifiable private information.</label>
-          <button type="button" className={buttonClass} disabled={!ready || cropMode || !reviewConsent || !!busy} onClick={() => void assessRender()}>Assess this rendered edit</button>
-        </> : !reviewing && <button type="button" className={secondaryButtonClass} onClick={() => setEditingReview(true)}>{reviewError ? 'Edit and retry' : 'Review again'}</button>}
       </div>}
     </section>}
     {error && <Alert kind="error">{error}</Alert>}

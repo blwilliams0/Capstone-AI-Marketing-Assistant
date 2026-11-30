@@ -2,6 +2,7 @@ import { captureDockOrigin, dockArtwork } from '../onboarding/pipa-orb/dock-moti
 import { PipaGlass, orbAsset } from '../onboarding/pipa-orb/PipaGlass';
 import { advisorSuggestions, conversationLabel } from '../advisor/conversationPresentation';
 import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
+import { PipaResponse } from '../advisor/PipaResponse';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
 import { Composer, PhotoAttachment, ThinkingBowl } from '../advisor/Composer';
 import { advisorResumeMs, submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
@@ -545,11 +546,17 @@ export function Assistant() {
           }
           const t = entry.turn;
           const sources = t.sources ?? [];
+          const delivered = receipt && ('answer' in receipt.result
+            ? (receipt.result.messageId ?? receipt.id) === t.id
+            : receipt.result.event.id === t.review?.id);
+          const assigningConversation = delivered && !conversationId && (!handoff || handoff.startedFromOverview);
+          const fresh = Boolean(delivered && !navigation.revealed.has(t.id));
+          const markPresented = () => navigation.revealed.add(t.id);
           return <div key={t.id} className="space-y-3">
             <UserMessage text={t.question} photos={t.photos} documents={t.documents} />
-            {t.review && conversationId && <CreativeEntry event={t.review} conversation={conversationId} />}
-            {t.answer !== undefined && <div className="max-w-prose space-y-1 border-l border-studio-ivory px-3 py-2 text-studio-ink">
-              <ResponseMarkdown text={t.answer} />
+            {t.review && conversationId && <CreativeEntry event={t.review} conversation={conversationId} fresh={fresh} onPresent={markPresented} />}
+            {!assigningConversation && t.answer !== undefined && <div className="max-w-prose space-y-1 border-l border-studio-ivory px-3 py-2 text-studio-ink">
+              <PipaResponse fresh={fresh} identity={false} onPresent={markPresented}><ResponseMarkdown text={t.answer} /></PipaResponse>
               <details className="mt-3 text-sm">
                 <summary className="cursor-pointer font-medium">
                   {t.performanceEvidence?.length ? 'Evidence and sources' : sources.length > 0 ? `Approved sources (${sources.length})` : 'Source status'}
@@ -647,7 +654,9 @@ function UserMessage({ text, photos, documents }: AdvisorInput) {
   </div>;
 }
 
-function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversation: string }) {
+function CreativeEntry({ event, conversation, fresh, onPresent }: {
+  event: CreativeEvent; conversation: string; fresh?: boolean; onPresent?: () => void;
+}) {
   const { payload, assetIds, kind } = event;
   const review = payload.review;
   const recommended = review?.recommendedSubject ?? (assetIds.length === 1 ? 1 : undefined);
@@ -657,7 +666,7 @@ function CreativeEntry({ event, conversation }: { event: CreativeEvent; conversa
     <h3 className="font-semibold">{label}</h3>
     {payload.request && kind !== 'review' && <p className="whitespace-pre-wrap">{payload.request}</p>}
     {payload.simulated && <p className="text-studio-muted">Simulated result · No visual judgment was made.</p>}
-    {review && <CreativeAssessment review={review} compact />}
+    {review && <PipaResponse identity={false} fresh={fresh} onPresent={onPresent}><CreativeAssessment review={review} compact /></PipaResponse>}
     {review?.renderedEvidence && <p className="text-xs text-studio-muted">
       Reviewed the rendered edit{review.renderedEvidence.comparedWithSource ? ' alongside its source' : ''}.
     </p>}

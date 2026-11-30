@@ -391,6 +391,7 @@ it('grounds strategy in current approved knowledge and bounded first-party activ
     await post(admin.token, '/assistant/ask', follow).expect(404);
     await post(author.token, '/assistant/ask', follow).expect(200);
     const input = prompts.at(-1)!;
+    expect(input.evaluationMaxTokens).toBe(2400);
     expect(input.history[0]?.question).toContain('thoughtful return visits');
     expect(input.documents).toEqual(expect.arrayContaining([expect.objectContaining({ versionId: knowledge.body.versionId })]));
     expect(input.question).toContain('hotel or concierge partners');
@@ -419,6 +420,7 @@ it('accepts short and 20,000-character Advisor messages and clarifies consented 
     expect(hello.body.sources).toEqual([]);
     for (const question of ['OK', 'No', '?']) await ask({ question }).expect(200);
     expect(calls.map((call) => call.displayQuestion)).toEqual(['Hi', 'OK', 'No', '?']);
+    expect(calls[0]!.evaluationMaxTokens).toBeUndefined();
     expect(calls[0]!.system).toContain('Follow explicit instructions in the current message before enabled presentation preferences');
 
     const long = 'abcd '.repeat(3999) + 'tail!';
@@ -449,8 +451,10 @@ it('accepts short and 20,000-character Advisor messages and clarifies consented 
     expect(calls).toHaveLength(5);
     await ask({ question: 'Describe the image and summarize the menu.', conversationId: mixed.body.conversationId }).expect(200);
     expect(calls.at(-1)!.images).toHaveLength(1);
+    expect(calls.at(-1)!.evaluationMaxTokens).toBe(2400);
     await ask({ question: 'Summarize it.', conversationId: attached.body.conversationId }).expect(200);
     expect(calls.at(-1)!.question).toContain('Fictional menu: roasted squash.');
+    expect(calls.at(-1)!.evaluationMaxTokens).toBeUndefined();
   } finally {
     await h.db.close();
   }

@@ -10,6 +10,7 @@ import { AlbumChoice, PhotoSharing, privatePhoto, useSavePhotoAlbum, visibilityL
 import { PhotoEditor } from '../visual/PhotoEditor';
 import { PhotoIntake, photoLabel } from '../visual/PhotoIntake';
 import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
+import { PipaResponse } from '../advisor/PipaResponse';
 import { PhotoDialog } from '../visual/PhotoDialog';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
 
@@ -80,6 +81,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [privacyConfirmed, setPrivacyConfirmed] = useState(false);
   const [review, setReview] = useState<StudioReview>();
   const [reviewId, setReviewId] = useState<string>();
+  const [freshReview, setFreshReview] = useState<string>();
   const [reviewConversation, setReviewConversation] = useState<string>();
   const [simulatedReview, setSimulatedReview] = useState(false);
   const reviewing = useRef(false);
@@ -88,6 +90,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const [reviewError, setReviewError] = useState('');
   const [reviewRequest, setReviewRequest] = useState('');
   const [reviewedLabels, setReviewedLabels] = useState<string[]>([]);
+  const [reviewedFocus, setReviewedFocus] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(Boolean(showAlbums) && !capture);
   const [intakeOpen, setIntakeOpen] = useState(Boolean(capture));
   const edited = useRef(false);
@@ -235,6 +238,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     reviewing.current = true;
     const submittedIds = [...effectiveReviewIds];
     setReviewedLabels(selectedLabels);
+    setReviewedFocus(reviewRequest.trim());
     setAwaitingReview(true);
     setPrivacyConfirmed(false);
     setShowReviewForm(false);
@@ -249,6 +253,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       const result = await response.json() as { reviewId: string; review: VisualReviewResult; simulated: boolean; conversationId?: string };
       setReview(result.review);
       setReviewId(result.reviewId);
+      setFreshReview(result.reviewId);
       setReviewConversation(result.conversationId);
       setSimulatedReview(result.simulated);
       const subject = result.review.recommendedSubject ?? (submittedIds.length === 1 ? 1 : undefined);
@@ -281,9 +286,10 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     && (audience === 'all' || (audience === 'private') === (!item.sharing || item.sharing === 'private'))
     && (view === 'all' || (view === 'edited') === Boolean(item.parentId)));
 
-  const savedReview = <div className="space-y-3 text-sm">
+  const savedReview = <div className="studio-result-split text-sm">
+    <div className="max-w-lg min-w-0 space-y-3">
     {(awaitingReview || !showReviewForm) && reviewedLabels.length > 0 && <p className="font-semibold break-words">{reviewedLabels.join(' · ')}</p>}
-    {awaitingReview && <ThinkingBowl label="P.I.P.A. is reviewing the saved photos" />}
+    {(awaitingReview || !showReviewForm) && reviewedFocus && <p className="whitespace-pre-wrap break-words text-studio-muted">{reviewedFocus}</p>}
     {reviewError && <Alert kind="error">{reviewError} Sending again can use another AI call.</Alert>}
     {showReviewForm && !awaitingReview && <>
       <p className="text-studio-muted">{selectedLabels.length ? `Selected: ${selectedLabels.join(', ')}` : 'Choose up to three photos in Media Library.'}</p>
@@ -307,12 +313,17 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
     </button>}
     {active && !awaitingReview && <button type="button" className={secondaryButtonClass} onClick={() => void loadReviewHistory()}>Load selected photo’s saved reviews</button>}
     {!awaitingReview && reviewHistory.map((record) => <button key={record.id} type="button" className={secondaryButtonClass} onClick={() => {
-      setReview(record.result); setReviewId(record.id); setReviewAssetId(record.assetCount === 1 ? active : undefined);
+      setReview(record.result); setReviewId(record.id); setFreshReview(undefined); setReviewAssetId(record.assetCount === 1 ? active : undefined);
       setSimulatedReview(record.simulated); setReviewConversation(record.conversationId ?? undefined);
       setReviewedLabels(record.assetCount === 1 && selected ? [selected.label] : [`Saved comparison · ${record.assetCount} photos`]);
-      setShowReviewForm(false); setReviewError('');
+      setShowReviewForm(false); setReviewError(''); setReviewedFocus('');
     }}>Review from {new Date(record.createdAt).toLocaleString()}</button>)}
-    {review && !awaitingReview && <div className="space-y-3" aria-live="polite">
+    </div>
+    {awaitingReview && <div className="studio-response-region studio-local-arrival" aria-label="Photo review response">
+      <ThinkingBowl label="P.I.P.A. is reviewing the saved photos" />
+    </div>}
+    {review && !awaitingReview && <div className="studio-response-region">
+      <PipaResponse key={reviewId} fresh={Boolean(reviewId && reviewId === freshReview)} onPresent={() => setFreshReview(undefined)}>
       {simulatedReview && <Alert kind="info">Simulated result. The practice provider makes no visual judgments.</Alert>}
       <CreativeAssessment review={review} compact showChannels />
       <button type="button" className={secondaryButtonClass} onClick={() => {
@@ -326,6 +337,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
       }}>Preview {item.name}</button>)}
       {reviewConversation && <Link className="block text-sm underline" to={`/assistant?conversation=${reviewConversation}`}>Open the review in Advisor</Link>}
       {reviewId && <AdvisorFeedback key={reviewId} reviewId={reviewId} />}
+      </PipaResponse>
     </div>}
   </div>;
 

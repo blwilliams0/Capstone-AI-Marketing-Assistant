@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useEffect, useRef, useState } from 'react';
 import { feedSubjects, type FeedBaseline, type FeedBaselineEntry, type SavedFeedEvaluation, type PostDetail, type PostSummary, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { ThinkingBowl } from '../advisor/Composer';
+import { PipaResponse } from '../advisor/PipaResponse';
 import { readError, useAuth } from '../auth';
 import { CollectionVisibility } from '../visual/AlbumManager';
 import { PhotoIntake, photoLabel } from '../visual/PhotoIntake';
@@ -89,6 +90,7 @@ function Planner({ storageKey }: { storageKey: string }) {
   const [preview, setPreview] = useState<Tile>();
   const dialog = useRef<HTMLDialogElement>(null);
   const [review, setReview] = useState<SavedFeedEvaluation>();
+  const [freshReview, setFreshReview] = useState<string>();
   const [evaluations, setEvaluations] = useState<SavedFeedEvaluation[]>([]);
   const [reviewing, setReviewing] = useState(false);
   const [privacy, setPrivacy] = useState(false);
@@ -355,6 +357,7 @@ function Planner({ storageKey }: { storageKey: string }) {
       setEvaluations((prior) => [evaluation, ...prior].slice(0, 25));
       setThread('');
       setReview(evaluation);
+      setFreshReview(evaluation.id);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not review this grid.');
     } finally { setReviewing(false); }
@@ -400,7 +403,7 @@ function Planner({ storageKey }: { storageKey: string }) {
           </select>
         </label>
         <label className="text-sm">Select photos
-          <select multiple size={4} className={inputClass} value={selection} onChange={(event) =>
+          <select aria-label="Select photos" multiple size={4} className={inputClass} value={selection} onChange={(event) =>
             setSelection(Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>
             {available.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
@@ -429,24 +432,32 @@ function Planner({ storageKey }: { storageKey: string }) {
         <button className={secondaryButtonClass} onClick={() => setPublish(undefined)}>Cancel</button>
       </div>
     </Card>}
-    {reviewEnabled && !baselineDraft && <Card title="Evaluate feed">
+    {reviewEnabled && !baselineDraft && <Card title="Evaluate feed" featured>
+      <div className="studio-result-split">
+      <div className="max-w-lg min-w-0">
       <p className="text-sm text-studio-muted">Evaluates up to nine eligible photos in display order.
         {excluded.length ? ` Excluded grid positions: ${excluded.map(({ position }) => position).join(', ')}.` : ''}</p>
       <label className="my-2 block text-sm">Ask about this arrangement (optional)
-        <textarea className={inputClass} maxLength={600} value={instruction} onChange={(event) => setInstruction(event.target.value)} />
+        <textarea className={inputClass} maxLength={600} value={instruction} disabled={reviewing} onChange={(event) => setInstruction(event.target.value)} />
       </label>
       <label className="my-2 flex gap-2 text-sm"><input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} /> I have permission to use these photos and they contain no identifiable private information.</label>
       <div className="flex items-center gap-2">
         <button className={buttonClass} disabled={!privacy || reviewing || reviewPhotos.length + formalPhotos.length < 2} onClick={() => void reviewFeed()}>Evaluate arrangement</button>
-        {reviewing && <ThinkingBowl label="AI Advisor is preparing a feed evaluation" />}
       </div>
       {evaluations.length > 0 && <label className="my-2 block text-sm">Review history
-        <select className={inputClass} value={review?.id ?? ''} onChange={(event) => { setThread(''); setReview(evaluations.find((item) => item.id === event.target.value)); }}>
+        <select aria-label="Review history" className={inputClass} value={review?.id ?? ''} disabled={reviewing} onChange={(event) => {
+          setThread(''); setFreshReview(undefined); setReview(evaluations.find((item) => item.id === event.target.value));
+        }}>
           <option value="">Choose an evaluation</option>
           {evaluations.map((item) => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString()} · {item.photos.length + (item.formalPhotos?.length ?? 0)} photos</option>)}
         </select>
       </label>}
-      {review && <div className="mt-3 space-y-2 text-sm" role="status">
+      </div>
+      {reviewing && <div className="studio-response-region studio-local-arrival" aria-label="Feed evaluation response">
+        <ThinkingBowl label="AI Advisor is preparing a feed evaluation" />
+      </div>}
+      {review && <div className="studio-response-region text-sm">
+        <PipaResponse key={review.id} fresh={review.id === freshReview} onPresent={() => setFreshReview(undefined)}>
         {!matches(review) && <p className="font-semibold">This evaluation describes an earlier arrangement.</p>}
         {review.provider === 'mock' && <p>Simulated evaluation.</p>}
         {Boolean(review.excluded?.length) && <p>Excluded positions {review.excluded?.map(({ position, reason }) =>
@@ -488,7 +499,9 @@ function Planner({ storageKey }: { storageKey: string }) {
           </select>
         </label>
         <Link className="inline-block underline" to={thread ? `/assistant?conversation=${thread}` : '/assistant'} state={{ conversationId: thread || undefined, question: 'Help me turn this feed review into practical next steps.', feedEvaluationId: review.id }}>Discuss this evaluation in Advisor</Link>
+        </PipaResponse>
       </div>}
+      </div>
     </Card>}
     <dialog ref={dialog} className="m-auto w-[min(90vw,48rem)] rounded-lg border border-studio-ivory bg-studio-pearl p-4 backdrop:bg-studio-ink/60" aria-label={preview?.label ?? 'Feed photograph preview'} onClose={() => setPreview(undefined)}>
       <form method="dialog" className="mb-3 flex justify-end"><button className={secondaryButtonClass} autoFocus>Close preview</button></form>

@@ -8,6 +8,7 @@ Base URL in development: `http://localhost:3000`. All routes under `/api` requir
 |---|---|---|
 | `GET /health` | Anyone (no sign-in) | Liveness check. Reveals nothing about configuration. |
 | `GET /api/me` | Any member | Your name, role and permissions, as read from the database. |
+| `POST /api/onboarding` | Any member | Send `{ action: "enter", previous? }` to claim first entry or read saved progress. Send `{ action: "save", progress }` to store `{ state: "paused", step }` or `{ state: "done" }`. Progress belongs to the authenticated restaurant membership. Replay preserves completion. |
 | `GET /api/admin/members` | `users.manage` (admin) | List staff and their status. |
 | `POST /api/admin/invitations` | `users.invite` (admin) | Invite a person. Body: `{ email, name, role }`. Returns `201`. |
 | `POST /api/admin/members/:id/revoke` | `users.manage` (admin) | Remove someone's access. Body: `{ reason }`. Takes effect on their next request. The last active administrator cannot be removed (`409`). |
@@ -36,10 +37,10 @@ Base URL in development: `http://localhost:3000`. All routes under `/api` requir
 |---|---|---|
 | `GET /api/posts?archived=true` | `content.view` | All posts with status (`draft`, `in_review`, `changes_requested`, `rejected`, `approved`, `posted`, `archived`) and blockers. Archived hidden unless asked. |
 | `GET /api/posts/:itemId` | `content.view` | Versions (with sources and whether each is still current), approval requests, post record, history. |
-| `POST /api/posts` | `content.draft` | `{ channel, audience, caption, title?, angle?, photoPlan?, scheduledFor?, sourceVersionIds[], origin: human|ai_draft }`. Sources must be approved, current knowledge (400 `invalid_sources`). |
+| `POST /api/posts` | `content.draft` | `{ channel, audience, caption, title?, angle?, photoPlan?, scheduledFor?, sourceVersionIds[], origin: human|ai_draft, photoAssetId?, creationId? }`. Sources must be approved, current knowledge (400 `invalid_sources`). An eligible private library asset is pinned to the first version. A matching creation ID retry returns the original version. |
 | `POST /api/posts/:itemId/versions` | `content.draft` | Save an edit `{ caption, angle?, photoPlan?, channel?, audience?, scheduledFor? }`. Outdated sources are replaced by the current approved version of the same rule or fact. 409 once posted or archived. |
 | `POST /api/posts/:itemId/submit` | `approval.request` | Submit the latest version `{ note? }`. 409 `already_open` if waiting or approved. |
-| `POST /api/posts/:itemId/archive` | `content.draft` | Withdraw/supersede open requests and hide. Not allowed once posted. |
+| `POST /api/posts/:itemId/archive` | `content.draft` | Archive an eligible draft and keep its history. A pending request requires the authenticated requester or administrator and explicit `{ withdrawPending: true }` in the same transaction. Approved and posted versions block archival. |
 | `POST /api/approvals/:approvalId/approve` | `post.approve` | `{ note?, confirmSelfApproval? }`. If you submitted or wrote the version: 403 `self_not_allowed` unless you are an administrator; administrators need `confirmSelfApproval: true` (409 otherwise) and it is recorded as self-approval. 409 `stale_sources` if a cited rule or fact changed. |
 | `POST /api/approvals/:approvalId/request-changes` · `/reject` | `post.approve` | `{ note }` (required). |
 | `POST /api/approvals/:approvalId/withdraw` | `approval.request` | The submitter or an administrator. |
@@ -63,7 +64,7 @@ The old `/api/qwen/*` and `/api/social/*` routes from the first draft were remov
 | `POST /api/posts/:itemId/media/upload-link` | `content.draft` | `{ contentType: image/jpeg, image/png or image/webp }` → one-time upload link for a fresh, server-chosen path. |
 | `POST /api/posts/:itemId/media` | `content.draft` | `{ path }` after uploading. The server downloads it, checks the real type and size (10 MB), fingerprints it (SHA-256) and saves a **new version**, so an approved post needs approval again. |
 | `POST /api/posts/:itemId/media/remove` | `content.draft` | New version without a photo. |
-| `GET /api/posts/:itemId/media?versionId=` | `content.view` | Short-lived link for Supabase photos. In the local practice workspace, returns the authorized version's image bytes with `Cache-Control: private, no-store`. |
+| `GET /api/posts/:itemId/media?versionId=` | `content.view` | Short-lived link for Supabase photos. Pinned library assets and local practice photos return authorized version bytes with `Cache-Control: private, no-store`. |
 | `POST /api/posts/:itemId/media/practice` | `content.draft` | Development practice workspace only. Raw JPEG, PNG or WebP, up to 10 MB and 16 megapixels. The server decodes, normalizes and fingerprints the attachment and creates a post version. |
 
 **Brand interviews (M4a)**, all `interview.conduct` except saving a suggestion (`knowledge.propose`):

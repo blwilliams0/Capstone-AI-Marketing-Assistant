@@ -11,6 +11,8 @@ import {
 import { readError, useAuth } from '../auth';
 import { toLocalInput } from './PostDetail';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { PipaResponse } from '../advisor/PipaResponse';
+import { ThinkingBowl } from '../advisor/Composer';
 
 interface LearningPattern {
   topic: string;
@@ -140,8 +142,9 @@ export function Knowledge() {
         <button className={secondaryButtonClass} disabled={analyzing} onClick={() => void analyzeLearnings()}>
           {analyzing ? 'Analyzing…' : 'Analyze shared proposals'}
         </button>
+        {analyzing && <ThinkingBowl label="P.I.P.A. is reviewing shared proposals" />}
         {learningStatus && <p className="mt-2 text-sm" role="status">{learningStatus}</p>}
-        {learningPatterns.map((entry, index) => <section className="mt-4 space-y-2 border-t border-studio-linen pt-3" key={index}>
+        {!!learningPatterns.length && <div className="mt-4"><PipaResponse fresh>{learningPatterns.map((entry, index) => <section className="space-y-2 border-t border-studio-linen pt-3" key={index}>
           <h3 className="font-semibold">{entry.topic}</h3>
           <p className="text-sm">{entry.guidance}</p>
           <details className="text-sm">
@@ -158,7 +161,7 @@ export function Knowledge() {
             setPrefill({ title: entry.topic, body: entry.guidance });
             setAdding(true);
           }}>Edit as proposal</button>}
-        </section>)}
+        </section>)}</PipaResponse></div>}
       </Card>}
       {adding && (
         <AddForm

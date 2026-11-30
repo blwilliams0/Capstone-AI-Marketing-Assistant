@@ -219,7 +219,9 @@ export function Calendar() {
         <Card title={selected === today ? 'Today' : formatDay(selected, { dateStyle: 'full' })}>
           {selected === today && <p className="mb-3 text-sm font-semibold">{formatDay(today, { dateStyle: 'full' })}</p>}
           {daily?.error ? <Alert kind="error">{daily.error}</Alert>
-            : daily?.data ? <ItemList items={calendarItems(selected, daily.data).filter(({ type }) => !hidden.includes(type))} />
+            : daily?.data ? <div className="studio-local-arrival" key={selected}>
+              <ItemList items={calendarItems(selected, daily.data).filter(({ type }) => !hidden.includes(type))} />
+            </div>
               : <p role="status">Loading plans…</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {selected !== today && <button className={secondaryButtonClass} onClick={() => chooseDay(today)}>Back to Today</button>}

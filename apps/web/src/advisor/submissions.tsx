@@ -30,17 +30,14 @@ export type Receipt = Attempt & { result: AskResponse | { conversationId: string
 
 export interface AdvisorDraft {
   text: string;
-  photos?: AdvisorPhoto[];
-  documents?: DocumentAttachment[];
   recovered?: Failure;
   previousText?: string;
-  failedFiles?: { file: File; uploadId: string }[];
-  attachmentHashes?: Map<string, string>;
 }
 
 interface AdvisorNavigation {
   recent?: { search: string; time: number };
   drafts: Map<string, AdvisorDraft>;
+  revealed: Set<string>;
 }
 export const advisorResumeMs = 30 * 60_000;
 
@@ -70,7 +67,7 @@ interface ReviewResponse {
 
 export function AdvisorSubmissions({ children }: { children: ReactNode }) {
   const { apiFetch } = useAuth();
-  const navigation = useRef<AdvisorNavigation>({ drafts: new Map() }).current;
+  const navigation = useRef<AdvisorNavigation>({ drafts: new Map(), revealed: new Set() }).current;
   const controller = useRef<AbortController | null>(null);
   const [active, setActive] = useState<InFlight>();
   const [failures, setFailures] = useState<Failure[]>([]);

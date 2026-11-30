@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ADVISOR_COUNTER_START, ADVISOR_MESSAGE_MAX, advisorMessageIssue, type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { useRoutineConsent } from './ResponsibleUse';
 import { pastedImages, prepareAttachments } from './attachment-files';
 import { PhotoIntake } from '../visual/PhotoIntake';
 import { secondaryButtonClass } from '../ui';
-import type { AdvisorDraft, AdvisorInput } from './submissions';
+import type { AdvisorDraft, AdvisorInput, AdvisorPhoto } from './submissions';
 
 export const iconPaths = {
   left: 'm15 5-7 7 7 7', right: 'm9 5 7 7-7 7',
@@ -52,22 +52,38 @@ export function usePhotoAdviceAvailable() {
   return Boolean(canAsk && available);
 }
 
-function useStagedList<T>(initial: T[] | undefined, persist: (value: T[]) => void) {
-  const [value, change] = useState<T[]>(initial ?? []);
-  const current = useRef(value);
-  return [value, (update: T[] | ((previous: T[]) => T[])) => {
-    const next = typeof update === 'function' ? update(current.current) : update;
-    current.current = next;
-    persist(next);
-    change(next);
-  }] as const;
+interface StagedAttachments {
+  photos: AdvisorPhoto[];
+  documents: DocumentAttachment[];
+  failed: { file: File; uploadId: string }[];
+  progress?: string;
+}
+
+// A draft may temporarily have no mounted composer while its private upload finishes.
+const draftStaging = new WeakMap<AdvisorDraft, ReturnType<typeof createStaging>>();
+function createStaging() {
+  let snapshot: StagedAttachments = { photos: [], documents: [], failed: [] };
+  const subscribers = new Set<() => void>();
+  return {
+    read: () => snapshot,
+    subscribe(listener: () => void) {
+      subscribers.add(listener);
+      return () => { subscribers.delete(listener); };
+    },
+    update(values: Partial<StagedAttachments>) {
+      snapshot = { ...snapshot, ...values };
+      subscribers.forEach((listener) => listener());
+    },
+    hashes: new Map<string, string>(),
+    recovered: undefined as AdvisorInput | undefined,
+  };
 }
 
 export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, recovered, onAttachmentsChange, ordinaryDocuments = false, conversational = false, draft, children }: {
   value: string; onChange: (value: string) => void; onSend: (input: AdvisorInput) => boolean;
   home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean;
   ordinaryDocuments?: boolean; conversational?: boolean;
-  draft?: AdvisorDraft; recovered?: AdvisorInput; onAttachmentsChange?: (present: boolean) => void; children?: ReactNode;
+  draft: AdvisorDraft; recovered?: AdvisorInput; onAttachmentsChange?: (present: boolean) => void; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
   const { consent } = useRoutineConsent();
@@ -76,18 +92,17 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [photos, setPhotos] = useState<VisualAsset[]>([]);
   const [albums, setAlbums] = useState<VisualCollection[]>([]);
   const [album, setAlbum] = useState('');
-  const [documents, setDocuments] = useStagedList(draft?.documents, (value) => { if (draft) draft.documents = value; });
+  let staging = draftStaging.get(draft);
+  if (!staging) { staging = createStaging(); draftStaging.set(draft, staging); }
+  const staged = staging;
+  const { photos: attachedPhotos, documents, failed: failedFiles, progress } = useSyncExternalStore(staged.subscribe, staged.read);
   const [documentConsent, setDocumentConsent] = useState(false);
   const documentInput = useRef<HTMLInputElement>(null);
-  const [attachedPhotos, setAttachedPhotos] = useStagedList(draft?.photos, (value) => { if (draft) draft.photos = value; });
   const [confirmed, setConfirmed] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const loading = libraryLoading || progress !== undefined;
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
-  const uploading = useRef(false);
-  const [failedFiles, setFailedFiles] = useStagedList(draft?.failedFiles, (value) => { if (draft) draft.failedFiles = value; });
-  const hashes = useRef(draft?.attachmentHashes ?? new Map<string, string>());
-  const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const textarea = useRef<HTMLTextAreaElement>(null);
   const launchButton = useRef<HTMLButtonElement | null>(null);
@@ -96,19 +111,19 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     if (autoFocus && !document.querySelector('[data-studio-guidance="tour"], dialog[open][data-studio-guidance]')) textarea.current?.focus();
   }, [autoFocus]);
   useEffect(() => {
-    if (!recovered) return;
-    setAttachedPhotos(recovered.photos ?? []);
-    setDocuments(recovered.documents ?? []);
+    if (!recovered || staged.recovered === recovered) return;
+    staged.recovered = recovered;
+    staged.update({ photos: recovered.photos ?? [], documents: recovered.documents ?? [] });
     setConfirmed(false);
     setDocumentConsent(false);
     textarea.current?.focus();
-  }, [recovered]);
+  }, [recovered, staged]);
   const hasAttachments = Boolean(attachedPhotos.length || documents.length);
   const hasStagedFiles = hasAttachments || loading || failedFiles.length > 0;
   useEffect(() => onAttachmentsChange?.(hasStagedFiles), [hasStagedFiles, onAttachmentsChange]);
   async function choosePhotos() {
     setPicker('photos');
-    setLoading(true);
+    setLibraryLoading(true);
     setError('');
     try {
       const [assets, collections] = await Promise.all([apiFetch('/api/visual/assets'), apiFetch('/api/visual/collections?kind=album')]);
@@ -116,12 +131,12 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       setPhotos((await assets.json()).assets);
       setAlbums((await collections.json()).collections);
     } catch (failure) { setError((failure as Error).message); }
-    finally { setLoading(false); }
+    finally { setLibraryLoading(false); }
   }
 
   function attach(asset: VisualAsset) {
-    setAttachedPhotos((selected) => selected.length < 3 && !selected.some(({ id }) => id === asset.id)
-      ? [...selected, asset] : selected);
+    const selected = staged.read().photos;
+    if (selected.length < 3 && !selected.some(({ id }) => id === asset.id)) staged.update({ photos: [...selected, asset] });
     setConfirmed(false);
     setPicker(undefined);
     textarea.current?.focus();
@@ -145,18 +160,17 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
 
   async function receive(files: File[], retry?: { file: File; uploadId: string }) {
     if (!files.length) return;
-    if (disabled || pending || loading || uploading.current) {
+    if (disabled || pending || loading || staged.read().progress !== undefined) {
       setError('Wait for the current request or attachment to finish before adding files.');
       return;
     }
-    uploading.current = true;
-    setLoading(true);
+    staged.update({ progress: 'Preparing attachments…' });
     setError('');
     try {
       const selectedIds = new Set([...attachedPhotos, ...documents].map(({ id }) => id));
-      for (const [hash, id] of hashes.current) if (!selectedIds.has(id)) hashes.current.delete(hash);
+      for (const [hash, id] of staged.hashes) if (!selectedIds.has(id)) staged.hashes.delete(hash);
       const unique = new Map<File, string>();
-      const seen = new Set(hashes.current.keys());
+      const seen = new Set(staged.hashes.keys());
       const errors: string[] = [];
       for (const file of files.slice(0, 12)) {
         const check = prepareAttachments([file], { photo: 0, document: 0 }, Boolean(attachmentTools));
@@ -180,7 +194,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       for (const [index, { file, kind }] of accepted.entries()) {
         const name = file.name || 'Pasted photo';
         const uploadId = retry?.uploadId ?? crypto.randomUUID();
-        setProgress(`Uploading and processing ${name} (${index + 1} of ${accepted.length})…`);
+        staged.update({ progress: `Uploading and processing ${name} (${index + 1} of ${accepted.length})…` });
         try {
           let attachedId: string;
           if (kind === 'photo') {
@@ -197,14 +211,13 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
             if (!response.ok) throw new Error(await readError(response));
             const attachment = await response.json() as DocumentAttachment;
             attachedId = attachment.id;
-            setDocuments((existing) => [...existing, attachment]);
+            staged.update({ documents: [...staged.read().documents, attachment] });
             setDocumentConsent(false);
           }
-          hashes.current.set(unique.get(file)!, attachedId);
-          if (draft) draft.attachmentHashes = hashes.current;
-          if (retry) setFailedFiles((current) => current.filter((entry) => entry.uploadId !== retry.uploadId));
+          staged.hashes.set(unique.get(file)!, attachedId);
+          if (retry) staged.update({ failed: staged.read().failed.filter((entry) => entry.uploadId !== retry.uploadId) });
         } catch (failure) {
-          if (!retry) setFailedFiles((current) => [...current, { file, uploadId }]);
+          if (!retry) staged.update({ failed: [...staged.read().failed, { file, uploadId }] });
           errors.push(`${name}: ${failure instanceof Error ? failure.message : 'Could not attach this file.'}`);
           setError(errors.join(' '));
         }
@@ -212,16 +225,14 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     } catch {
       setError('Could not read the selected files. Choose them again to retry.');
     } finally {
-      uploading.current = false;
-      setLoading(false);
-      setProgress('');
+      staged.update({ progress: undefined });
     }
   }
 
   async function discard(file: DocumentAttachment) {
     setError('');
     const response = await apiFetch(`/api/assistant/documents/${file.id}/manage`, { method: 'POST', body: { action: 'remove' } });
-    if (response.ok || response.status === 404) setDocuments((prior) => prior.filter((item) => item.id !== file.id));
+    if (response.ok || response.status === 404) staged.update({ documents: staged.read().documents.filter((item) => item.id !== file.id) });
     else setError(await readError(response));
   }
 
@@ -232,14 +243,14 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     || (attachedPhotos.length > 0 && !confirmed) || (documents.length > 0 && !documentConsent && !remembered);
   const activeAlbum = albums.find((entry) => entry.id === album);
   const send = () => {
-    if (blocked || !onSend({ text: value.trim(), photos: attachedPhotos.length ? attachedPhotos : undefined,
+    if (blocked || staged.read().progress !== undefined || !onSend({ text: value.trim(), photos: attachedPhotos.length ? attachedPhotos : undefined,
       documents: documents.length ? documents : undefined, routineDocumentPolicy: documents.length && !documentConsent ? remembered : undefined })) return;
     onChange('');
-    setAttachedPhotos([]);
+    staged.update({ photos: [], documents: [] });
+    staged.hashes.clear();
+    staged.recovered = undefined;
     setConfirmed(false);
-    setDocuments([]);
     setDocumentConsent(false);
-    hashes.current.clear();
     setPicker(undefined);
     textarea.current?.focus();
   };
@@ -282,7 +293,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     {attachedPhotos.length > 0 && <div className="my-2 space-y-2 text-sm">
       <ol className="flex flex-wrap gap-3">{attachedPhotos.map((photo, index) =>
         <PhotoAttachment key={photo.id} photo={photo} index={index} remove={() => {
-          setAttachedPhotos((selected) => selected.filter(({ id }) => id !== photo.id));
+          staged.update({ photos: staged.read().photos.filter(({ id }) => id !== photo.id) });
           setConfirmed(false);
         }} />)}</ol>
       <label className="flex items-start gap-2"><input className="mt-0.5 size-4 shrink-0" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I have permission to use these photos and they contain no identifiable private information.</label>
@@ -319,7 +330,8 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
       {failedFiles.map((entry) => <li className="flex flex-wrap items-center gap-2" key={entry.uploadId}>
         <span>{entry.file.name || 'Pasted photo'} could not be added.</span>
         <button type="button" className="underline" disabled={loading || pending} onClick={() => void receive([entry.file], entry)}>Retry</button>
-        <button type="button" className="underline" disabled={loading} onClick={() => setFailedFiles((current) => current.filter((file) => file !== entry))}>Remove</button>
+        <button type="button" className="underline" disabled={loading}
+          onClick={() => staged.update({ failed: staged.read().failed.filter((file) => file !== entry) })}>Remove</button>
       </li>)}
     </ul>}
     {loading && <p role="status" className="text-sm text-studio-muted">{progress || 'Preparing attachments'}</p>}

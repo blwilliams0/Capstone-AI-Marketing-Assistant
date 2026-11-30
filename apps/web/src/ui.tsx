@@ -39,10 +39,10 @@ export function InstallGuidance({ expanded = false }: { expanded?: boolean }) {
   </details>;
 }
 
-export function Card({ title, children, tour, featured }: { title?: string; children: ReactNode; tour?: string; featured?: boolean }) {
+export function Card({ title, children, tour, featured, className = '' }: { title?: string; children: ReactNode; tour?: string; featured?: boolean; className?: string }) {
   const heading = useId();
   return (
-    <section aria-labelledby={title ? heading : undefined} data-tour={tour} className={`${featured ? 'editorial-frame' : 'rounded-lg border border-studio-linen bg-studio-pearl'} p-4 text-studio-ink sm:p-5`}>
+    <section aria-labelledby={title ? heading : undefined} data-tour={tour} className={`${featured ? 'editorial-frame' : 'rounded-lg border border-studio-linen bg-studio-pearl'} p-4 text-studio-ink sm:p-5 ${className}`}>
       {title && <h2 id={heading} className="mb-4 font-serif text-[1.65rem] leading-tight">{title}</h2>}
       {children}
     </section>

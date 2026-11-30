@@ -69,7 +69,8 @@ it('evaluates exact authorized publication bytes with ordered planned and baseli
   try {
     const owner = await h.addUser('admin');
     const manager = as(h, owner.token);
-    const author = as(h, (await h.addUser('contributor')).token);
+    const authorUser = await h.addUser('contributor');
+    const author = as(h, authorUser.token);
     const approver = as(h, (await h.addUser('approver')).token);
     const red = await asset(h, owner.token, 'red');
     const blue = await asset(h, owner.token, 'blue');
@@ -83,7 +84,14 @@ it('evaluates exact authorized publication bytes with ordered planned and baseli
     await approver.post(`/approvals/${sub.approvalId}/approve`).send({}).expect(200);
     await author.post(`/approvals/${sub.approvalId}/posted`).send({ digest: sub.digest, postUrl: 'https://www.instagram.com/p/fictional/' }).expect(200);
     const post = (await manager.get(`/posts/${itemId}`).expect(200)).body;
-    const formalPhotos = [{ postId: itemId, versionId: post.post.contentVersionId, position: 4 }];
+    const photoAssetId = await asset(h, authorUser.token, 'yellow');
+    const { body: pinned } = await author.post('/posts')
+      .send({ channel: 'instagram', audience: 'both', caption: 'Fictional library photo.', photoAssetId }).expect(201);
+    const { body: pinnedApproval } = await author.post(`/posts/${pinned.itemId}/submit`).send({}).expect(201);
+    await approver.post(`/approvals/${pinnedApproval.approvalId}/approve`).send({}).expect(200);
+    await author.post(`/approvals/${pinnedApproval.approvalId}/posted`).send({ digest: pinnedApproval.digest }).expect(200);
+    const formalPhotos = [{ postId: itemId, versionId: post.post.contentVersionId, position: 4 },
+      { postId: pinned.itemId, versionId: pinned.versionId, position: 5 }];
     const photos = [
       { assetId: red, position: 1, source: 'planned', existingFeed: false },
       { assetId: blue, position: 2, source: 'baseline', existingFeed: true },
@@ -95,11 +103,16 @@ it('evaluates exact authorized publication bytes with ordered planned and baseli
     expect(evaluation.formalPhotos).toEqual(formalPhotos);
     const prompt = JSON.parse(calls[0]!.prompt);
     expect(prompt).toMatchObject({ instruction: payload.instruction, excluded: payload.excluded,
-      order: [{ position: 1, source: 'planned' }, { position: 2, source: 'baseline' }, { position: 4, source: 'formal' }] });
+      order: [{ position: 1, source: 'planned' }, { position: 2, source: 'baseline' },
+        { position: 4, source: 'formal' }, { position: 5, source: 'formal' }] });
     for (const [index, channel] of [0, 2, 1].entries()) {
       const bytes = await sharp(calls[0]!.images![index]!.bytes).raw().toBuffer();
       expect(bytes[channel]).toBeGreaterThan(220);
     }
+    const pinnedBytes = await sharp(calls[0]!.images![3]!.bytes).raw().toBuffer();
+    expect(pinnedBytes[0]).toBeGreaterThan(220);
+    expect(pinnedBytes[1]).toBeGreaterThan(220);
+    expect(pinnedBytes[2]).toBeLessThan(20);
     await manager.post('/visual/feed-baseline').send({ action: 'publish', revision: 1,
       item: { assetId: blue, postUrl: 'https://www.instagram.com/p/fictional/' } }).expect(409);
     invalid = true;

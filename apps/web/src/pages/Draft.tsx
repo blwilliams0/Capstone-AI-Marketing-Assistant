@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from 'react-router';
 import { AUDIENCES, AUDIENCE_LABELS, CHANNELS, CHANNEL_LABELS, type DraftRequest, type DraftResponse } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { PipaResponse } from '../advisor/PipaResponse';
+import { ThinkingBowl } from '../advisor/Composer';
 
 function List({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
@@ -27,6 +29,7 @@ export function Draft() {
     audience: 'locals', channel: 'instagram', goal: '', topic: typeof topic === 'string' ? topic.slice(0, 1000) : '',
   });
   const [result, setResult] = useState<DraftResponse | null>(null);
+  const [delivery, setDelivery] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<number | null>(null);
@@ -63,8 +66,10 @@ export function Draft() {
     setBusy(true);
     setError(null);
     const res = await apiFetch('/api/drafts/generate', { method: 'POST', body: form });
-    if (res.ok) setResult((await res.json()) as DraftResponse);
-    else setError(await readError(res));
+    if (res.ok) {
+      setResult((await res.json()) as DraftResponse);
+      setDelivery((previous) => previous + 1);
+    } else setError(await readError(res));
     setBusy(false);
   }
 
@@ -129,11 +134,12 @@ export function Draft() {
           <button className={buttonClass} disabled={busy}>
             {busy ? 'Drafting…' : 'Draft options'}
           </button>
+          {busy && <ThinkingBowl label="P.I.P.A. is drafting post options" />}
         </form>
       </Card>
 
       {result && (
-        <div className="space-y-4">
+        <PipaResponse key={delivery} fresh>
           {result.provider === 'mock' && <Alert kind="info">Practice mode: these drafts are placeholders because no AI service is connected.</Alert>}
           {error && <Alert kind="error">{error}</Alert>}
           {result.warnings.map((w, i) => (
@@ -196,7 +202,7 @@ export function Draft() {
               </div>
             </Card>
           )}
-        </div>
+        </PipaResponse>
       )}
     </div>
   );

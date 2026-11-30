@@ -121,7 +121,7 @@ export function Home() {
             navigate('/assistant', { state: { startedFromOverview: true } });
             return true;
           }} />}
-        <Card title="Today" tour="today" featured>
+        <Card title="Today" tour="today" featured className="overview-today">
           <time dateTime={today} className="block text-xs uppercase tracking-widest text-studio-muted">{new Date(today + 'T00:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}</time>
           {todaysPlans.length > 0 && <ul className="mt-3 space-y-2 text-sm">{todaysPlans.map(({ key, label, to }) => <li className="border-l-2 border-studio-olive pl-2" key={key}><Link className="font-semibold hover:underline" to={to}>{label}</Link></li>)}</ul>}
           {data && !todaysPlans.length && <p className="mt-3 text-sm text-studio-muted">{canRead ? 'Nothing scheduled for today.' : 'Open your reminders for today’s updates.'}</p>}
@@ -135,7 +135,7 @@ export function Home() {
           {canRead && (
             <section aria-label="Recent content" className="grid gap-3 sm:grid-cols-3">
               {counts.map(({ label, status, to }) => (
-                <Link key={status} to={to} className="rounded-xl border border-stone-200 bg-white p-4 hover:border-stone-400">
+                <Link key={status} to={to} className="overview-count min-w-0 border border-studio-linen bg-studio-pearl px-4 py-3 hover:border-studio-taupe">
                   <span className="block font-mono text-2xl text-studio-midnight">{data.posts.filter((post) => post.status === status && (status !== 'approved' || !post.blockers.length)).length}</span>
                   <span className="text-sm">{label}</span>
                 </Link>
@@ -143,15 +143,15 @@ export function Home() {
             </section>
           )}
           {data.posts.length >= 200 && <p className="text-xs text-stone-600">Counts cover the 200 most recent records returned by Content.</p>}
-          <div className="grid gap-5 lg:grid-cols-2">
-            {canRead && <Card title="Upcoming marketing opportunities" tour="opportunities">
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.16fr)_minmax(0,1fr)]">
+            {canRead && <Card title="Upcoming marketing opportunities" tour="opportunities" featured className="overview-opportunities">
               {opportunities.length ? <ul className="divide-y divide-studio-linen text-sm">{opportunities.map((item) =>
                 <li key={`${item.id}:${item.day}`} className="flex items-baseline justify-between gap-3 py-2">
                   <Link className="font-semibold hover:underline" to={`/calendar?day=${item.day}`}>{item.title}</Link><time dateTime={item.day} className="shrink-0 text-xs text-studio-muted">{formatDate(item.day + 'T20:00:00Z')}</time>
                 </li>)}</ul> : <p className="text-sm text-studio-muted">No upcoming occasions in the current calendar.</p>}
               <Link className="mt-3 inline-block text-sm underline underline-offset-4" to="/calendar">View the calendar</Link>
             </Card>}
-            {canReport && <Card title="Performance at a glance" tour="overview-performance" featured>
+            {canReport && <Card title="Performance at a glance" tour="overview-performance" className="overview-performance">
               <p className="mb-3 text-xs text-studio-muted">Last 30 days · recorded workflow activity</p>
               <dl className="grid grid-cols-2 gap-3">
                 {([['Created', data.activityMetrics?.created], ['Published', data.activityMetrics?.published]] as const).map(([label, value]) =>
@@ -159,7 +159,7 @@ export function Home() {
               </dl>
               <Link className="mt-3 inline-block text-sm underline underline-offset-4" to="/performance">View Performance Insights</Link>
             </Card>}
-            <Card title="Needs attention">
+            <Card title="Needs attention" className="overview-attention">
               {unread.length ? <ul className="divide-y divide-stone-200">{unread.map((notification) => (
                 <li key={notification.id} className="py-2">
                   <Link to={notification.link} className="text-sm font-semibold underline-offset-4 hover:underline">{notification.title}</Link>
@@ -168,7 +168,7 @@ export function Home() {
               ))}</ul> : <p className="text-sm text-stone-600">You have no unread reminders.</p>}
               <Link className="mt-3 inline-block text-sm underline underline-offset-4" to="/reminders">View reminders{data.reminders.unread ? ` (${data.reminders.unread} unread)` : ''}</Link>
             </Card>
-            {canRead && <Card title="Upcoming marketing">
+            {canRead && <Card title="Upcoming marketing" className="overview-upcoming">
               {upcoming.length ? <ul className="divide-y divide-stone-200">{upcoming.map((post) => (
                 <li key={post.itemId} className="flex justify-between gap-3 py-2 text-sm">
                   <div><Link className="font-semibold hover:underline" to={`/posts/${post.itemId}`}>{post.title}</Link>
@@ -178,7 +178,7 @@ export function Home() {
               ))}</ul> : <p className="text-sm text-stone-600">No upcoming content is scheduled.</p>}
               <Link className="mt-3 inline-block text-sm underline underline-offset-4" to="/calendar">Open Marketing Calendar</Link>
             </Card>}
-            {canRead && <Card title="Expiring facts">
+            {canRead && <Card title="Expiring facts" className="overview-attention">
               {facts.length ? <ul className="divide-y divide-stone-200">{facts.map((fact) => (
                 <li key={fact.itemId} className="flex justify-between gap-3 py-2 text-sm">
                   <Link to="/knowledge?kind=fact" className="font-semibold hover:underline">{fact.title}</Link>
@@ -186,7 +186,7 @@ export function Home() {
                 </li>
               ))}</ul> : <p className="text-sm text-stone-600">No fact expirations in the upcoming calendar window.</p>}
             </Card>}
-            {canRead && <Card title="Recent activity" tour="activity">
+            {canRead && <Card title="Recent activity" tour="activity" className="overview-upcoming">
               {data.activity.length ? <ul className="divide-y divide-stone-200">{data.activity.map((entry) => (
                 <li key={entry.id} className="py-2 text-sm">
                   <Link className="font-semibold hover:underline" to={`/posts/${entry.itemId}`}>{entry.postTitle}</Link>

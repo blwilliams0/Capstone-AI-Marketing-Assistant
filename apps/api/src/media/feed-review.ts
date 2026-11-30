@@ -1,6 +1,6 @@
 import { PIPA_IDENTITY } from '../ai/prompts.js';
 import { handleAiError } from '../ai/routes.js';
-import { MEDIA_MAX_BYTES, sha256Hex, type MediaStore } from './store.js';
+import { MEDIA_MAX_BYTES, pinnedPhotoId, readPinnedPhoto, sha256Hex, type MediaStore } from './store.js';
 import { ownedFeedEvaluations } from './feed-access.js';
 import { readFeedBaseline } from './feed-baseline.js';
 import { readAdvisorPreference } from '../ai/memory.js';
@@ -88,12 +88,15 @@ export function addFeedReviewRoute(router: PolicyRouter, deps: AiDeps, limit: Re
       })));
       const recorded: typeof formalPhotos = [];
       for (const photo of formalPhotos) {
-        const [version] = actor.capabilities.includes('content.view') && media ? await deps.db.query<{ path: string; digest: string }>(`
+        const [version] = actor.capabilities.includes('content.view') ? await deps.db.query<{ path: string; digest: string }>(`
           SELECT v.media_path AS path, v.media_sha256 AS digest FROM post_records r JOIN content_versions v
             ON v.id=r.content_version_id AND v.restaurant_id=r.restaurant_id AND v.item_id=r.item_id AND v.digest=r.digest
           WHERE r.restaurant_id=$1 AND r.item_id=$2 AND r.content_version_id=$3 AND v.channel='instagram'`,
         [actor.restaurantId, photo.postId, photo.versionId]) : [];
-        const bytes = version?.path && version.digest && media ? await media.download(version.path, MEDIA_MAX_BYTES).catch(() => null) : null;
+        const pinnedId = version?.path && pinnedPhotoId(version.path);
+        const bytes = pinnedId
+          ? (await readPinnedPhoto(deps.db, actor.restaurantId, pinnedId, version.digest))?.bytes
+          : version?.path && version.digest && media ? await media.download(version.path, MEDIA_MAX_BYTES).catch(() => null) : null;
         const image = bytes && bytes !== 'too_large' && sha256Hex(bytes) === version!.digest
           ? await sharp(bytes, { limitInputPixels: 16_000_000 }).resize(360, 360, { fit: 'cover' }).jpeg().toBuffer().catch(() => null) : null;
         if (!image) { excluded.push({ position: photo.position, reason: 'recorded' }); continue; }

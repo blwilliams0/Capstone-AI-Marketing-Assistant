@@ -1,5 +1,9 @@
 # Development Status
 
+## Demonstration and targeted reliability
+
+The isolated evaluation ceiling is 100 cumulative calls with the existing $10 spending ceiling and request-specific reservations. Advisor allows more output for structured photo review, mixed photo and document answers, and Strategy. Attachments stage directly in both composers. Newly completed AI responses reveal in place, and Creative Photo Review and Evaluate Feed pair the request with its result. Manual posts can include an exact private photo on the first saved version. Submitted drafts require explicit withdrawal before archival. Migration 040 adds private account-level tour progress for production sign-in. [Implementation, verification and remaining acceptance](ACCEPTANCE_REMEDIATION.md#targeted-reliability-and-demonstration)
+
 ## Consolidated acceptance remediation
 
 The approved interface remains frozen. The remediated photo-review and relative-editing contracts use compact validated patches. Live Feed Planner Test 07 passed and its provider contract is unchanged. Live 04C, 05 and 06 require a separately authorized repeat. Advisor grounding, history, performance disclosure and privacy-scoped subtitles were refined. The authorized navigation, editor close and selected-date agenda changes are included. [Evidence and remaining acceptance](ACCEPTANCE_REMEDIATION.md)

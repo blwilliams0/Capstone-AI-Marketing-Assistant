@@ -1,5 +1,37 @@
 # Acceptance remediation
 
+## Targeted reliability and demonstration
+
+Started at `3ca3644`. The owner reported that the later 04C retry reached the structured response limit, Test 08 used the right evidence and cut off at the end, and Studio review, tonal adjustment, holiday grounding and Feed Planner were useful in live testing. Those observations came from the previous branch state.
+
+| Workflow | Previous maximum output tokens | Current maximum output tokens |
+| --- | ---: | ---: |
+| Advisor structured photo review | 1,150 | 2,400 |
+| Isolated ordinary Advisor conversation | 1,800 | 1,800 |
+| Isolated mixed document and photo answer or Strategy answer, including selected-window performance | 1,800 | 2,400 |
+| Studio Creative Photo Review | 2,350 | 2,350 |
+| Relative editing | 2,000 | 2,000 |
+| Feed Planner | 1,800 | 1,800 |
+| Isolated structured output ceiling | 2,400 | 2,400 |
+
+Photo review continues with low effort. General conversation and Strategy retain medium effort, and selected-window performance retains low effort. Adaptive thinking shares the output allowance. The installed SDK sends the actual bounded input and selected output cap to the existing reservation authorization before dispatch. Requests that cannot reserve their bounded maximum are blocked. Reported usage settles known costs, while uncertain reservations remain held. There is no automatic provider retry or continuation.
+
+- Picking a photo, taking a supported camera photo, dropping or pasting a file, selecting a document, or choosing a library asset can stage it in the existing composer. The existing verification and permission checks apply on Send. Staged uploads and unsent text follow the scoped draft during navigation. Exact duplicate file bytes are detected within the current draft. A failed staging operation can be retried or removed independently.
+- The original mixing bowl marks real pending AI work. New completed responses reveal formatted content in place and offer **Show full response**. Reduced motion and saved results are immediate. The small approved orb accompanies **Pipa says...** for relevant written responses outside Advisor. No provider streaming, new AI dispatch or new persistence is involved in the presentation.
+- Creative Photo Review and Evaluate Feed preserve the associated input and put the result beside it on desktop, with stacked regions on mobile. Photo review retains the detailed rubric, source and editing actions. Feed arrangement evidence and provider contract remain as before. At a Glance has selective editorial framing. Advisor’s composer border uses a single continuous radius, with its placeholder and controls preserved.
+- A deliberate sign-in repeats the practice welcome. Refreshing or navigating in the same session preserves progress, and Settings can resume or replay it. Production first entry is claimed once in a tenant-scoped account record and completion persists across devices. Existing browser-local completion is imported when available in the browser the employee originally used.
+- Manual drafts accept one photo from the library, device or camera before saving. The version stores the selected asset lineage and digest as part of creation. Retrying an identical save is idempotent. Discard asks for confirmation for unsaved material changes. An explicitly confirmed withdrawal and archive is atomic, with review and version history preserved. Approved or published posts are protected.
+
+### Next authorized retest
+
+1. Start the existing isolated evaluation with 100 cumulative calls and $10. Check **AI operating costs** for the current allowance and held reservations before each paid dispatch. Keep the exact prompt, timestamp, saved photo or render digest, result and provider stop/usage evidence for each case.
+2. Repeat **04C** in ordinary Advisor Conversation with one photo and the same request. Expect a complete honest verdict, concrete improvements, Instagram suitability and material uncertainties. Verify it produces one saved turn. If it reaches a limit or returns invalid output, record it and stop before retrying.
+3. Repeat **08** with the same fictional menu and photo. Require a complete caption, a grounded assessment of the photo, the confirmed-versus-pending distinction, and a finished verification section.
+4. Run **05** once to inspect all 12 dimensions and open the photo in the editor. Run **06** and compare the exact before/after recipe for warmth, shadows and highlights. Confirm crop and unrelated settings are identical. AI-controlled crop remains outside this scope.
+5. If the remaining ledger permits, use the already-passing **07** Feed Planner evaluation and **09A** holiday grounding as positive controls. The calendar date remains separate from a confirmed restaurant event.
+
+Live completion, Safari, native camera and physical devices still require acceptance. [Mac startup and ledger instructions](STUDIO_PREVIEW.md#authorized-live-claude-evaluation)
+
 ## Initial inventory
 
 The feature checkout and its remote point to `d336f51`. Main remains at `c653f22`. The working tree was clean. The approved orb and loading animation remain under feature freeze.

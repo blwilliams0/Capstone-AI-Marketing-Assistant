@@ -37,7 +37,7 @@ The preview is a private practice workspace. It uses a dedicated local PostgreSQ
 ## Try a complete practice flow
 
 - Choose **contributor** to create content. Open **Overview → Create content** for mock drafting, or use **Content → Write one yourself** for a manual draft. Use fictional details.
-- Open the saved draft. Add a JPEG, PNG or WebP. Submit it for review.
+- Choose a JPEG, PNG or WebP from Media Library or your device while writing a manual post. Save the draft with the photo, then submit it for review.
 - Sign out and choose **approver**. Open **Approvals**, review and approve the draft, then open **Ready to Post**. Keep the exercise inside the preview.
 - Switch back to contributor and replace the photo. The draft requires a new approval, and old versions retain their original photo.
 - In **AI Advisor**, send a question, open it from recent history, and try **Draft content from this question**. Responses are explicitly simulated.
@@ -58,6 +58,8 @@ POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.
 
 Wait for the terminal to print the preview URL. The launcher checks the API before starting the browser app and applies new migrations to the existing practice database. This update leaves the dependency lockfile unchanged. If the folder is inside a cloud-synchronized Desktop and build performance remains poor, consider keeping the checkout in a local development directory. The cause of the original Mac delay was not established.
 
+Each deliberate practice sign-in offers the welcome again. Navigation and refresh preserve the current visit. Settings offers Replay or Resume. The demo uses the ordinary mock launcher above. The separate authorized evaluation below reopens the same local evaluation data after an update.
+
 To supply the authorized logo, add a transparent-background PNG at `apps/web/public/brand/the-pocket-logo.png`. Visual Studio supports private uploads, edits, and local draft attachment. To download an edited photo, choose **Prepare PNG**, then **Download PNG**. Feed Planner orders draft visuals in this browser. It displays recorded posts separately and never modifies publication dates.
 
 Phase 3's first launch applies migration 015. It keeps existing media and collections, and adds ten empty default albums per restaurant. Browse them from **At a Glance → Browse albums**. Open **Attach a photo** in the composer to select an authorized image or upload a private one. Confirm photo privacy before asking for a practice edit.
@@ -76,15 +78,15 @@ Ordinary preview still strips the Claude key and uses the existing practice data
    printf '\n'
    export ANTHROPIC_API_KEY
    export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=100 AI_MONTHLY_BUDGET_USD=10
-   export AI_LIVE_PHOTO_ADVICE=false AI_LIVE_REFERENCE_IMAGES=false
+   export AI_LIVE_PHOTO_ADVICE=false AI_LIVE_FEED_REVIEW=false AI_LIVE_REFERENCE_IMAGES=false
    POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
    ```
 
 3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. The launcher reopens the existing `.tmp/live-evaluation` database and media. The commands above select the permitted maxima for this evaluation. Lower values remain configurable through the same variables. The ceiling is cumulative. If 50 calls are already recorded, the counter continues at 50 of 100 and new dispatches still require sufficient unreserved budget. If an Administrator previously saved a lower monthly limit in **Performance Insights → AI operating costs**, that value still applies until an Administrator saves a new one.
 
    Before submitting, sign in as the mock Administrator and inspect **Performance Insights → AI operating costs**. Compare recorded evaluation calls and the configured cap, known estimates, held amounts, unknown costs and available allowance. Each new evaluation request reserves an estimate from the prepared input and capped output. Check the Anthropic Console credit balance, invoice and provider-side limit separately without sharing credentials. Known usage settles against the estimate. Unknown charges remain held in evaluation mode across month boundaries. Closing the tab or cancelling a request does not cancel a dispatched provider request.
-4. For authorized subject-photo tests, stop and restart with `AI_LIVE_PHOTO_ADVICE=true`. For authorized reference comparisons, also set `AI_LIVE_REFERENCE_IMAGES=true`. In Brand Studio approve an eligible on-brand photo version and have the image owner explicitly allow that version for live evaluation. Current team sharing remains required. Confirm photo privacy before each edit request.
-5. To stop, press **Control-C**, run `unset ANTHROPIC_API_KEY POCKET_PREVIEW_LIVE_EVALUATION AI_EVALUATION_MAX_CALLS AI_MONTHLY_BUDGET_USD AI_LIVE_PHOTO_ADVICE AI_LIVE_REFERENCE_IMAGES`, and start the usual preview. Advisor should say it is using practice mode. Exit the temporary Bash shell when finished.
+4. For authorized subject-photo tests, change `AI_LIVE_PHOTO_ADVICE=false` to `AI_LIVE_PHOTO_ADVICE=true` in the launch commands. For authorized reference comparisons, also set `AI_LIVE_REFERENCE_IMAGES=true`. In Brand Studio approve an eligible on-brand photo version and have the image owner explicitly allow that version for live evaluation. Current team sharing remains required. Confirm photo privacy before each edit request.
+5. To stop, press **Control-C**, run `unset ANTHROPIC_API_KEY POCKET_PREVIEW_LIVE_EVALUATION AI_EVALUATION_MAX_CALLS AI_MONTHLY_BUDGET_USD AI_LIVE_PHOTO_ADVICE AI_LIVE_FEED_REVIEW AI_LIVE_REFERENCE_IMAGES`, and start the usual preview. Advisor should say it is using practice mode. Exit the temporary Bash shell when finished.
 
 Do not put the credential in the repository, app interface or chat. These instructions were reviewed against the code and exercised with test providers. No paid request was sent.
 
