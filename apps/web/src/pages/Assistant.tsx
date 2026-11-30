@@ -574,9 +574,7 @@ export function Assistant() {
                     <span className="font-medium">{source.title}</span>
                     <p className="break-all text-xs text-studio-muted">{kindName(source.kind)} · Version {source.versionId}</p>
                     {source.quotes.map((quote, index) => (
-                      <blockquote key={index} className="mt-1 border-l-2 border-studio-linen pl-2">
-                        <ResponseMarkdown text={quote} sourceQuote />
-                      </blockquote>
+                      <blockquote key={index} className="mt-1 border-l-2 border-studio-linen pl-2 text-xs">{quote}</blockquote>
                     ))}
                   </li>
                 ))}</ul>}
