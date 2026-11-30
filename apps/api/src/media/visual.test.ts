@@ -45,6 +45,7 @@ it('returns a grounded Studio verdict, anchored rubric and placement evidence wi
     expect(seen).toHaveLength(0);
     const sent = await review().send({ ids: [id], detail: 'studio', startConversation: true, privacyConfirmed: true }).expect(200);
     expect(seen[0]?.images).toHaveLength(1);
+    expect(seen[0]?.maxTokens).toBe(2350);
     expect(seen[0]?.system).toMatch(/meaning|Strong means/);
     expect(JSON.parse(seen[0]!.prompt)).toMatchObject({ detail: 'studio', referenceImageOrder: [] });
     expect(sent.body.review.creative).toMatchObject({ recommendation: 'reshoot', grounding: 'provisional',
@@ -104,9 +105,13 @@ it('reviews actual rendered pixels with an authorized source and persists the pr
 it('finalizes private photos idempotently, preserves edits and supplies actual normalized image bytes to review', async () => {
   const mock = createMockAiProvider();
   const reviewed: Uint8Array[] = [];
+  let truncated = false;
   const h = await createHarness({ ai: { ...mock, async structured<T>(input: StructuredRequest<T>) {
+    expect(input.maxTokens).toBe(1150);
+    expect(input.system).toContain('Pocket Intelligence and Planning Assistant');
     reviewed.push(...(input.images ?? []).map(({ bytes }) => bytes));
-    return mock.structured(input);
+    const response = await mock.structured(input);
+    return truncated ? { ...response, truncated: true, data: null } : response;
   } } });
   try {
     const member = await h.addUser('contributor');
@@ -155,5 +160,11 @@ it('finalizes private photos idempotently, preserves edits and supplies actual n
       'SELECT task, provider, outcome FROM ai_usage_events WHERE user_id = $1', [member.userId],
     );
     expect(usage).toEqual({ task: 'photo_review', provider: 'mock', outcome: 'ok' });
+    truncated = true;
+    const rejected = await request(h.app).post('/api/visual/review').auth(member.token, { type: 'bearer' })
+      .send({ ids: [id], privacyConfirmed: true, startConversation: true }).expect(422);
+    expect(rejected.body.reason).toBe('provider_truncated');
+    expect(reviewed).toHaveLength(3);
+    expect(await h.db.query('SELECT id FROM visual_reviews')).toHaveLength(1);
   } finally { await h.db.close(); }
 });

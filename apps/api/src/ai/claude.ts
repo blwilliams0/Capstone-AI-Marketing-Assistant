@@ -148,6 +148,22 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         ] }],
       } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
       if (authorize) await authorize({ input, output });
+      if (req.inspectStructuredResponse) {
+        const response = await client.beta.messages.create(params);
+        const refused = response.stop_reason === 'refusal';
+        const truncated = response.stop_reason === 'max_tokens';
+        let data: T | null = null;
+        if (!refused && !truncated) {
+          const text = response.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('');
+          try {
+            const parsed = req.schema.safeParse(JSON.parse(text));
+            if (parsed.success) data = parsed.data;
+          } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+          }
+        }
+        return { data, usage: usageOf(response.usage), model: response.model, refused, truncated };
+      }
       const response = await client.beta.messages.parse(params,
         long && !evaluation ? { timeout: 300_000, maxRetries: 0 } : undefined,
       );

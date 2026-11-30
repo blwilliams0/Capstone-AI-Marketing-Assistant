@@ -6,7 +6,7 @@ import { createClaudeAiProvider, toDocumentBlocks, CLAUDE_MODEL, type ClaudeClie
 import { createMockAiProvider, type AiDocument, type AiProvider, type AnswerRequest, type RequestTokenBounds } from './ai/provider.js';
 import { checkDraft, draftOutputSchema } from './ai/assistant.js';
 import { buildContext } from './ai/context.js';
-import { ANSWER_SYSTEM, DRAFT_SYSTEM } from './ai/prompts.js';
+import { ANSWER_SYSTEM, DRAFT_SYSTEM, PIPA_IDENTITY } from './ai/prompts.js';
 import { estimateCostUsd } from './ai/usage.js';
 import { createHarness, type Harness } from './testing/harness.js';
 
@@ -127,6 +127,21 @@ describe('Claude provider (fake client; no network)', () => {
     expect(b!.title).toBe('[D7] Title D7');
     expect(b!.context).toContain('brand_rule');
   });
+
+  it('keeps exact usage for incomplete or invalid structured photo output without repeating dispatch', async () => {
+    const { client, create, parse } = fakeClient(undefined);
+    const output = { model: CLAUDE_MODEL, usage, content: [{ type: 'text', text: '{"observations":[' }] };
+    create.mockResolvedValueOnce({ ...output, stop_reason: 'max_tokens' }).mockResolvedValueOnce({ ...output, stop_reason: 'end_turn' });
+    const provider = createClaudeAiProvider(client);
+    const input = { prompt: 'Review my edit', system: PIPA_IDENTITY, documents: [], effort: 'low' as const,
+      schema: draftOutputSchema, inspectStructuredResponse: true, maxTokens: 1150,
+      mock: () => ({ options: [], what_to_confirm: [], risks: [], suggested_timing: '', how_to_measure: [], photo_tips: [] }) };
+    await expect(provider.structured(input)).resolves.toMatchObject({ truncated: true, data: null, usage: { inputTokens: 100, outputTokens: 50 } });
+    await expect(provider.structured(input)).resolves.toMatchObject({ truncated: false, data: null, usage: { inputTokens: 100, outputTokens: 50 } });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(parse).not.toHaveBeenCalled();
+    expect(create.mock.calls[0]![0]).toMatchObject({ max_tokens: 1150, system: [{ text: expect.stringContaining('Pocket Intelligence and Planning Assistant') }] });
+  });
 });
 
 describe('prompts', () => {
@@ -140,6 +155,12 @@ describe('prompts', () => {
 
   it('contain nothing that changes per request (keeps caching effective)', () => {
     expect(ANSWER_SYSTEM).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  it('gives Advisor the P.I.P.A. identity without a recurring signature or human role', () => {
+    expect(ANSWER_SYSTEM).toContain('Recognize Pipa, PIPA and P.I.P.A.');
+    expect(ANSWER_SYSTEM).toContain('without signing responses');
+    expect(ANSWER_SYSTEM).toContain('never a human or autonomous manager');
   });
 });
 

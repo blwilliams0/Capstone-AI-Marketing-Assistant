@@ -117,6 +117,18 @@ export const visualReviewResultSchema = z.object({
     recipe: visualRecipeSchema })).max(2).refine((items) => new Set(items.map(({ name }) => name)).size === items.length).optional(),
 });
 export type VisualReviewResult = z.infer<typeof visualReviewResultSchema>;
+
+const briefReviewNotes = z.array(z.string().trim().min(1).max(200)).max(2);
+export const conversationalPhotoReviewSchema = visualReviewResultSchema.omit({ styles: true }).extend({
+  observations: briefReviewNotes,
+  brandConsiderations: briefReviewNotes,
+  recommendations: briefReviewNotes,
+  verify: briefReviewNotes,
+  creative: creativeAssessment.omit({ dimensions: true }).extend({
+    rationale: z.string().trim().min(1).max(260),
+    priorities: briefReviewNotes,
+  }).optional(),
+});
 export type RenderedPhotoEvidence = {
   sourceAssetId: string; sourceSha256: string; renderedSha256: string;
   recipe: VisualRecipe; comparedWithSource: boolean;

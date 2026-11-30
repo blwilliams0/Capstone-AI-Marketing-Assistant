@@ -52,6 +52,8 @@ export interface StructuredRequest<T> {
   effort: Effort;
   /** Output limit including thinking. Default 8000; long jobs ask for more. */
   maxTokens?: number;
+  /** Inspect the provider stop reason before parsing and retain usage for invalid output. */
+  inspectStructuredResponse?: boolean;
   /** Used only by the mock provider (tests and local development without an API key). */
   mock: () => T;
 }
