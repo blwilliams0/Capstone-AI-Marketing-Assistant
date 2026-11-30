@@ -28,6 +28,18 @@ describe('configuration safety', () => {
     expect(loadConfig({ NODE_ENV: 'test', AUTH_MODE: 'mock' }).authMode).toBe('mock');
   });
 
+  it('requires explicit verified proxy ranges and rejects forwarded trust in local authentication', () => {
+    expect(loadConfig({ ...real }).trustProxy).toEqual([]);
+    expect(loadConfig({ NODE_ENV: 'development', AUTH_MODE: 'mock', TRUST_PROXY: '0' }).trustProxy).toEqual([]);
+    expect(loadConfig({ ...real, TRUST_PROXY: '192.0.2.14, 2001:db8::/48' }).trustProxy)
+      .toEqual(['192.0.2.14', '2001:db8::/48']);
+    for (const setting of ['1', 'true', 'uniquelocal', '0.0.0.0/0', '::/0', '192.0.2.0/33', '192.0.2.14,']) {
+      expect(() => loadConfig({ ...real, TRUST_PROXY: setting })).toThrow(/explicit proxy IP addresses/);
+    }
+    expect(() => loadConfig({ NODE_ENV: 'development', AUTH_MODE: 'mock', TRUST_PROXY: '192.0.2.14' }))
+      .toThrow(/hosted Supabase authentication/);
+  });
+
   it('keeps live photo advice opt-in and ignores live AI configuration in practice auth', () => {
     const paid = { ANTHROPIC_API_KEY: 'fictional-test-key' };
     expect(loadConfig({ ...real, ...paid }).livePhotoAdvice).toBe(false);

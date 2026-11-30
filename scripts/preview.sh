@@ -11,7 +11,18 @@ if [[ ! -x node_modules/.bin/vite ]]; then
 fi
 
 pg_bin="${POCKET_PREVIEW_PG_BIN:-$(command -v pg_config >/dev/null && pg_config --bindir || true)}"
-if [[ ! -x "$pg_bin/initdb" || ! -x "$pg_bin/pg_ctl" ]]; then
+pg_exe=''
+pg_socket_option="-k ''"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # Keep the empty setting in a single argument to native Windows postgres.
+    pg_socket_option='-c unix_socket_directories='
+    if [[ -x "$pg_bin/initdb.exe" && -x "$pg_bin/pg_ctl.exe" ]]; then pg_exe='.exe'; fi
+    ;;
+esac
+pg_initdb="$pg_bin/initdb$pg_exe"
+pg_ctl="$pg_bin/pg_ctl$pg_exe"
+if [[ ! -x "$pg_initdb" || ! -x "$pg_ctl" ]]; then
   echo "Install PostgreSQL and add its bin directory to PATH or set POCKET_PREVIEW_PG_BIN." >&2
   exit 1
 fi
@@ -31,7 +42,7 @@ umask 077
 mkdir -p "$preview_dir"
 if [[ ! -f "$pg_data/PG_VERSION" ]]; then
   echo "Initializing the local practice database…"
-  "$pg_bin/initdb" -D "$pg_data" -U pocket_preview --auth=trust >/dev/null
+  "$pg_initdb" -D "$pg_data" -U pocket_preview --auth=trust >/dev/null
 fi
 
 api_pid=''
@@ -41,20 +52,20 @@ cleanup() {
   if [[ -n "${worker_pid:-}" ]]; then kill "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true; fi
   if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; fi
   if [[ -n "$api_pid" ]]; then kill "$api_pid" 2>/dev/null || true; fi
-  if [[ -n "$started_pg" ]]; then "$pg_bin/pg_ctl" -D "$pg_data" stop -m fast >/dev/null; fi
+  if [[ -n "$started_pg" ]]; then "$pg_ctl" -D "$pg_data" stop -m fast >/dev/null; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 echo "Starting local PostgreSQL…"
-"$pg_bin/pg_ctl" -D "$pg_data" -l "$preview_dir/postgres.log" \
-  -o "-h 127.0.0.1 -p $pg_port -k ''" -w start >/dev/null
+"$pg_ctl" -D "$pg_data" -l "$preview_dir/postgres.log" \
+  -o "-h 127.0.0.1 -p $pg_port $pg_socket_option" -w start >/dev/null
 started_pg=yes
 
 export DATABASE_URL="postgresql://pocket_preview@127.0.0.1:$pg_port/postgres"
 export REMINDER_EMAIL_MODE=mock REMINDER_APP_ORIGIN="http://127.0.0.1:$web_port"
-export NODE_ENV=development AUTH_MODE=mock SUPABASE_PUBLISHABLE_KEY=''
+export NODE_ENV=development AUTH_MODE=mock SUPABASE_PUBLISHABLE_KEY='' TRUST_PROXY=0
 export AI_ISOLATED_EVALUATION="$evaluation"
 if [[ "$evaluation" != true ]]; then
   export ANTHROPIC_API_KEY='' AI_LIVE_PHOTO_ADVICE=false AI_LIVE_FEED_REVIEW=false AI_LIVE_REFERENCE_IMAGES=false

@@ -1,0 +1,84 @@
+# Staging template for explicit future approval. Do not import or sync it as production.
+# The TEST-NET rows admit no ordinary public clients. Replace both with approved
+# reviewer egress addresses when provisioning authorized staging.
+services:
+  - type: web
+    name: pocket-studio-staging-api
+    runtime: node
+    plan: 1c-2g
+    branch: integration/pocket-release-candidate
+    autoDeployTrigger: 'off'
+    numInstances: 1
+    ipAllowList:
+      - source: 192.0.2.254/32
+        description: Documentation-only placeholder
+    buildCommand: npm ci && npm run build -- --filter=@the-pocket/api
+    startCommand: node apps/api/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: AUTH_MODE
+        value: supabase
+      - key: API_PORT
+        value: '10000'
+      - key: TRUST_PROXY
+        value: '0'
+      - key: AI_MONTHLY_BUDGET_USD
+        value: '0'
+      - key: AI_ISOLATED_EVALUATION
+        value: 'false'
+      - key: INSTAGRAM_ENABLED
+        value: 'false'
+      - key: WEB_ORIGIN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+
+  - type: worker
+    name: pocket-studio-staging-worker
+    runtime: node
+    plan: 0.5c-512mb
+    branch: integration/pocket-release-candidate
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci && npm run build -- --filter=@the-pocket/worker
+    startCommand: node apps/worker/dist/index.js
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: REMINDER_EMAIL_MODE
+        value: disabled
+      - key: DATABASE_URL
+        sync: false
+
+  - type: web
+    name: pocket-studio-staging-web
+    runtime: static
+    branch: integration/pocket-release-candidate
+    autoDeployTrigger: 'off'
+    ipAllowList:
+      - source: 192.0.2.254/32
+        description: Documentation-only placeholder
+    buildCommand: npm ci && npm run build -w @the-pocket/shared && npm run build -w @the-pocket/web && npm run check:bundle
+    staticPublishPath: apps/web/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: VITE_API_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false

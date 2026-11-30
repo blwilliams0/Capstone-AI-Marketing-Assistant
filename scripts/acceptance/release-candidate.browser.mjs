@@ -1,4 +1,4 @@
-// Exercise collaboration and Blake's quote formatting against a disposable practice workspace.
+// Exercise collaboration and approved-source grounding against a disposable practice workspace.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -68,13 +68,12 @@ async function checkQuote(page) {
   const disclosure = page.getByText('Approved sources (1)', { exact: true });
   await disclosure.click();
   const quote = page.locator('blockquote').filter({ hasText: 'Seasonal cue' });
-  await quote.getByRole('heading', { name: 'Seasonal cue' }).waitFor();
-  assert.equal(await quote.locator('strong').textContent(), 'seasonal pairing');
-  assert.match(await quote.innerText(), /Source note/);
+  await quote.waitFor();
+  assert.match(await quote.textContent(), /Use \*\*seasonal pairing\*\*/);
   assert.equal(await quote.locator('a, img').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await api('admin', '/api/assistant/conversations/' + chatId, undefined, 404);
-  await capture(page, 'advisor-approved-quote-' + page.viewportSize().width);
+  await capture(page, 'advisor-approved-source-' + page.viewportSize().width);
 }
 
 try {
@@ -142,7 +141,7 @@ try {
   });
   await admin.goto(new URL(sessionPath, origin).href);
   await admin.getByText('fictional-interview.txt', { exact: false }).waitFor();
-  console.log('Desktop and mobile approved-source Markdown, private chat access, cross-role exact-photo approval and manual record, relative edit, administration, performance, reminders, settings and transcript smoke passed.');
+  console.log('Desktop and mobile approved-source grounding, private chat access, cross-role exact-photo approval and manual record, relative edit, administration, performance, reminders, settings and transcript smoke passed.');
 } finally {
   await browser.close();
 }

@@ -2,7 +2,7 @@
 
 ## Controlled release candidate
 
-The candidate combines the current main baseline, Studio checkpoint `63b030e` and Blake's Advisor quote-formatting contribution. Studio is authoritative for prompts, provider contracts, spending, permissions, design and workflows. The quote enhancement uses the existing safe renderer. The existing migrations and lockfile carry forward, and the Render proposal remains a separate hosting decision. [Inventory, conflict register and acceptance setup](RELEASE_CANDIDATE.md)
+The candidate uses Studio checkpoint `63b030e`, which already includes the current main baseline. Studio remains authoritative for prompts, provider contracts, spending, permissions, design and workflows. Its existing renderer supersedes Blake's older Ask formatting. The candidate adapts his Render proposal to protected staging with web, API and worker services, and adds the Windows PostgreSQL launcher correction. Migrations and the lockfile carry forward. [Inventory, conflict register and acceptance setup](RELEASE_CANDIDATE.md)
 
 ## Demonstration and targeted reliability
 

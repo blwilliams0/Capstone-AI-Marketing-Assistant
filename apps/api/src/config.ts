@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
 
 export type AuthMode = 'supabase' | 'mock';
@@ -7,6 +8,7 @@ export interface Config {
   port: number;
   webOrigin: string;
   authMode: AuthMode;
+  trustProxy: string[];
   supabaseUrl?: string;
   /** Server-only. Needed for invitations. Never sent to the browser. */
   supabaseSecretKey?: string;
@@ -27,6 +29,7 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   WEB_ORIGIN: z.string().url().default('http://localhost:5173'),
   AUTH_MODE: z.enum(['supabase', 'mock']).default('supabase'),
+  TRUST_PROXY: z.string().trim().default(''),
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_SECRET_KEY: z.string().min(1).optional(),
   DATABASE_URL: z.string().min(1).optional(),
@@ -42,6 +45,14 @@ const envSchema = z.object({
 /** Environments in which mock authentication may ever run. Anything else is treated as production. */
 const MOCK_ALLOWED_ENVS = ['development', 'test'];
 
+function isProxyAddress(entry: string): boolean {
+  const [address = '', prefix, extra] = entry.split('/');
+  if (extra !== undefined || !/^[\da-f:.]+$/i.test(address)) return false;
+  const family = isIP(address);
+  if (!family) return false;
+  return prefix === undefined || (/^[1-9]\d{0,2}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128));
+}
+
 /**
  * Parses and validates environment variables. Fails closed: mock authentication is refused unless
  * NODE_ENV is explicitly "development" or "test" (an unset NODE_ENV counts as production).
@@ -54,11 +65,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const e = parsed.data;
   const nodeEnv = e.NODE_ENV ?? 'production';
+  const trustProxy = e.TRUST_PROXY && e.TRUST_PROXY !== '0' ? e.TRUST_PROXY.split(',').map(entry => entry.trim()) : [];
 
   if (e.AUTH_MODE === 'mock' && !MOCK_ALLOWED_ENVS.includes(nodeEnv)) {
     throw new Error(
       'Refusing to start: AUTH_MODE=mock is only allowed when NODE_ENV is "development" or "test".',
     );
+  }
+  if (trustProxy.length && (nodeEnv !== 'production' || e.AUTH_MODE !== 'supabase')) {
+    throw new Error('Trusted proxies require hosted Supabase authentication in production mode.');
+  }
+  if (trustProxy.some(entry => !isProxyAddress(entry))) {
+    throw new Error('TRUST_PROXY must contain explicit proxy IP addresses or CIDRs. Set it to 0 to disable proxy trust.');
   }
   if (e.AUTH_MODE === 'mock' && (e.SUPABASE_URL || e.SUPABASE_SECRET_KEY
     || (e.DATABASE_URL && e.DATABASE_URL !== 'postgresql://pocket_preview@127.0.0.1:55437/postgres'))) {
@@ -89,6 +107,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: e.API_PORT,
     webOrigin: e.WEB_ORIGIN,
     authMode: e.AUTH_MODE,
+    trustProxy,
     supabaseUrl: e.SUPABASE_URL,
     supabaseSecretKey: e.SUPABASE_SECRET_KEY,
     databaseUrl: e.DATABASE_URL,

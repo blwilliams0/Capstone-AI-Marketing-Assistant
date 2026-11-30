@@ -16,6 +16,8 @@ The full specification is `The_Pocket_AI_Marketing_Assistant_PRD_v0_4.md` and `T
 
 ## 2. Where things stand
 
+The integration candidate keeps Studio's application behavior and schema at `63b030e` and adds the protected Render proposal, explicit proxy configuration and a native Windows PostgreSQL launcher path. The branch is ready for manual acceptance. Hosted staging remains a separate approval. [Release inventory, verification and acceptance](RELEASE_CANDIDATE.md)
+
 The current handoff includes the 100-call cumulative isolated evaluation limit, task-specific response bounds, private draft-photo pinning and migration 040. The API owns production onboarding progress by membership. A browser with an older local completion record imports it when that member next enters. Practice onboarding uses the launcher’s compiled mock-auth mode and resets its session marker on deliberate sign-in. The response reveal is browser presentation of fully available content and is separate from provider dispatch, validation, persistence and settlement. [Current acceptance record](ACCEPTANCE_REMEDIATION.md#targeted-reliability-and-demonstration)
 
 Implemented on the feature branch:

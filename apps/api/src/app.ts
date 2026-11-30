@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { InstagramSettings } from './instagram/connection.js';
 import express from 'express';
 import cors from 'cors';
@@ -24,6 +25,8 @@ export interface AppDeps {
   authenticator: Authenticator;
   authAdmin?: AuthAdmin;
   webOrigin: string;
+  /** Exact addresses or CIDRs of verified ingress proxies, supplied by hosted configuration. */
+  trustProxy?: string[];
   /** Override limits (tests). Defaults: 300 requests per 5 minutes per IP and per signed-in user. */
   rateLimits?: { perIp?: RateLimitOptions; perUser?: RateLimitOptions; ai?: RateLimitOptions };
   /** The AI provider, or null when none is configured. Defaults to null. */
@@ -45,6 +48,7 @@ const FIVE_MINUTES = 5 * 60 * 1000;
 export function createApp(deps: AppDeps): { app: express.Express; policies: PolicyRouter } {
   const app = express();
   app.disable('x-powered-by');
+  if (deps.trustProxy?.length) app.set('trust proxy', deps.trustProxy);
   app.use(requestId);
   app.use(helmet());
   app.use(cors({ origin: deps.webOrigin }));
@@ -80,7 +84,10 @@ export function createApp(deps: AppDeps): { app: express.Express; policies: Poli
     windowMs: FIVE_MINUTES,
     max: 300,
     ...deps.rateLimits?.perIp,
-    key: (req) => `ip:${req.ip ?? 'unknown'}`,
+    key: (req) => {
+      const address = req.ip;
+      return `ip:${address && isIP(address) ? address : req.socket.remoteAddress ?? 'unknown'}`;
+    },
   });
   const perUser = rateLimit({ windowMs: FIVE_MINUTES, max: 300, ...deps.rateLimits?.perUser });
   // Limit by IP before verifying tokens (cheap protection against floods), then per user.
