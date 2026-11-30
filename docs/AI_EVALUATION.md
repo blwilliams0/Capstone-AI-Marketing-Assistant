@@ -18,6 +18,10 @@ The integration tests exercise selected deterministic cases, including review pr
 
 For future approved live runs, fix the model version, token budget, fixtures and prompts. Compare a baseline and a context-enabled condition on the same cases. Shuffle and blind results for staff and management reviewers. Score accuracy, applicability, voice, uncertainty and provenance from 0 to 2 per applicable case, and track latency, usage and review disagreements. Treat private data exposure and unsupported factual claims as separate failure counts. Reuse the cases after changing retrieval or incorporating approved feedback. Report observed differences and reviewer disagreement before drawing conclusions.
 
+## Consolidated live acceptance
+
+The owner reported a successful Test 07 on three ordered images at `d336f51`. The provider identified duplicate imagery, tonal differences, incomplete subject coverage and third-party branding. The live Advisor and Studio photo reviews and both relative-edit attempts failed with sub-second 502s. The SDK capture found the old optional-field excess and verified the compact replacements in isolation. Real-provider acceptance of the replacements remains open. Use the targeted sequence and the current isolated ledger before making an authorized call. [Detailed acceptance record](ACCEPTANCE_REMEDIATION.md#next-separately-authorized-live-acceptance)
+
 ## Phase 3 fixtures and pending evidence
 
 Repeat paired cases for casual greetings and text follow-ups, topic changes, revoked reference images, edit requests that use indirect language, and different grid orderings that contain the same photos. Compare the provider request and rendered pixels separately. For consent-based learning, test an unpublished proposal, its approved exact version, a corrected or superseded version, and the same scenario from another tenant. Use sanitized standalone evidence and verify that neither the private note nor its conversation is included.
@@ -86,7 +90,7 @@ Phase 4F.3 uses mock AI only. Planning entries do not become approved brand fact
 
 On `7bc3e38`, the live menu-awareness test passed. Test 02 exposed a retrieval gap: the provider saw headings but missed the nearby dish lines. The refinement supplies complete indexed small attachments in source order. Oversized material uses relevance-ranked neighboring blocks and includes status headings, table headers and omitted locations. This preserves the source locations available in the extraction. PDFs still depend on selectable text and their text reading order. Private attachment context has a 24 KB serialized budget, with the existing provider and spending caps applied separately.
 
-For the next authorized Test 02 run, attach `apps/api/src/documents/fixtures/seasonal-menu.txt` and ask for three concise fictional Instagram captions. Check that the confirmed dishes are used correctly, the duck remains pending, and the response does not repeat unrelated questions. The provider request was tested with spies and the live outcome remains open.
+For the Test 02 fixture, attach `apps/api/src/documents/fixtures/seasonal-menu.txt` and ask for three concise fictional Instagram captions. In the subsequent employee evaluation, Test 02 passed. The provider used the three confirmed dishes, withheld the pending duck, and kept the fictional booking URL as a placeholder. Follow the consolidated retest order for the remaining photo and grounding cases.
 
 ## Creative and physical-device acceptance
 

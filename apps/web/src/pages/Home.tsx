@@ -113,7 +113,7 @@ export function Home() {
           attachmentTools={photoAdvice && can('content.draft')}
           onSend={(input) => {
             if (!send({ ...input, structuredReview: true })) return false;
-            navigate('/assistant');
+            navigate('/assistant', { state: { startedFromOverview: true } });
             return true;
           }} />}
         <Card title="Today" tour="today" featured>

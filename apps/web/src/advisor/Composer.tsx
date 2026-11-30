@@ -5,7 +5,7 @@ import { useRoutineConsent } from './ResponsibleUse';
 import { pastedImages, prepareAttachments } from './attachment-files';
 import { PhotoIntake } from '../visual/PhotoIntake';
 import { secondaryButtonClass } from '../ui';
-import type { AdvisorInput, AdvisorPhoto } from './submissions';
+import type { AdvisorDraft, AdvisorInput } from './submissions';
 
 export const iconPaths = {
   left: 'm15 5-7 7 7 7', right: 'm9 5 7 7-7 7',
@@ -52,11 +52,22 @@ export function usePhotoAdviceAvailable() {
   return Boolean(canAsk && available);
 }
 
-export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, recovered, onAttachmentsChange, ordinaryDocuments = false, conversational = false, children }: {
+function useStagedList<T>(initial: T[] | undefined, persist: (value: T[]) => void) {
+  const [value, change] = useState<T[]>(initial ?? []);
+  const current = useRef(value);
+  return [value, (update: T[] | ((previous: T[]) => T[])) => {
+    const next = typeof update === 'function' ? update(current.current) : update;
+    current.current = next;
+    persist(next);
+    change(next);
+  }] as const;
+}
+
+export function Composer({ value, onChange, onSend, home, attachmentTools, pending, disabled, autoFocus, documentAction, recovered, onAttachmentsChange, ordinaryDocuments = false, conversational = false, draft, children }: {
   value: string; onChange: (value: string) => void; onSend: (input: AdvisorInput) => boolean;
   home?: boolean; attachmentTools?: boolean; pending?: boolean; disabled?: boolean; autoFocus?: boolean; documentAction?: boolean;
   ordinaryDocuments?: boolean; conversational?: boolean;
-  recovered?: AdvisorInput; onAttachmentsChange?: (present: boolean) => void; children?: ReactNode;
+  draft?: AdvisorDraft; recovered?: AdvisorInput; onAttachmentsChange?: (present: boolean) => void; children?: ReactNode;
 }) {
   const { apiFetch } = useAuth();
   const { consent } = useRoutineConsent();
@@ -65,10 +76,10 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
   const [photos, setPhotos] = useState<VisualAsset[]>([]);
   const [albums, setAlbums] = useState<VisualCollection[]>([]);
   const [album, setAlbum] = useState('');
-  const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
+  const [documents, setDocuments] = useStagedList(draft?.documents, (value) => { if (draft) draft.documents = value; });
   const [documentConsent, setDocumentConsent] = useState(false);
   const documentInput = useRef<HTMLInputElement>(null);
-  const [attachedPhotos, setAttachedPhotos] = useState<AdvisorPhoto[]>([]);
+  const [attachedPhotos, setAttachedPhotos] = useStagedList(draft?.photos, (value) => { if (draft) draft.photos = value; });
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [dragging, setDragging] = useState(false);

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { addCalendarDays, hospitalityOccasions, marketingOccasions, pacificDay, POST_STATUS_LABELS,
+import { addCalendarDays, hospitalityOccasions, marketingOccasions, pacificDay, pacificInstant, POST_STATUS_LABELS,
   type CalendarResponse, type HospitalityOccasion, type MarketingOccasion, type PlanningInput } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { formatDay, formatTime, PlanningDetail, PlanningForm, planningStatus, todayPacific, usePlanningDetail } from '../Planning';
@@ -11,7 +11,7 @@ const categories = { posts: 'Post', events: 'Event', reminders: 'Reminder', fact
 const accents = { posts: 'border-studio-slate', events: 'border-studio-taupe', reminders: 'border-studio-muted', facts: 'border-stone-500',
   federal: 'border-studio-slate', celebration: 'border-studio-taupe', hospitality: 'border-studio-muted' };
 type Category = keyof typeof categories;
-type CalendarItem = { id: string; type: Category; status: string; label?: string; title: string; time?: string; link?: string };
+type CalendarItem = { id: string; type: Category; status: string; label?: string; title: string; time?: string; end?: string; notes?: string; location?: string; link?: string };
 const asDay = (date: Date) => date.toISOString().slice(0, 10);
 const monthAt = (day: string, offset = 0) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1 + offset, 1));
 const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -53,7 +53,8 @@ function calendarItems(day: string, data?: CalendarResponse): CalendarItem[] {
       id: item.id, title: item.title, type: item.kind === 'event' ? 'events' as const : 'reminders' as const,
       status: item.kind === 'event' ? `Scheduled · ${item.category}` : planningStatus(item),
       label: item.day < day && item.time ? 'Continuing event' : undefined,
-      link: item.kind === 'event' ? `/calendar?entry=${item.id}` : `/reminders?entry=${item.id}`,
+      link: item.kind === 'event' ? `/calendar?entry=${item.id}&day=${day}` : `/reminders?entry=${item.id}`,
+      end: (item.endDay ?? item.day) === day && item.endTime ? pacificInstant(day, item.endTime)?.toISOString() : undefined, notes: item.notes, location: item.location,
       time: item.day === day && item.time ? item.dueAt : undefined,
     })),
     ...(data.occasions ?? []).filter((item) => item.day === day).map((item) => ({
@@ -68,9 +69,11 @@ function ItemList({ items, compact = false }: { items: CalendarItem[]; compact?:
   return <ul className="space-y-1">{items.map((item) => {
     const className = `block min-w-0 border-l-2 px-1.5 py-1 text-xs ${accents[item.type]}`;
     const content = <>
-      <span className="block text-studio-muted">{item.time ? formatTime(item.time) : item.label === 'Continuing event' ? 'Continues' : 'All day'} · {item.label ?? categories[item.type]}</span>
+      <span className="block text-studio-muted">{item.time ? `${formatTime(item.time)}${item.end ? '–' + formatTime(item.end) : ''}` : item.label === 'Continuing event' ? item.end ? 'Until ' + formatTime(item.end) : 'Continues' : 'All day'} · {item.label ?? categories[item.type]}</span>
       <span className={`block font-semibold ${compact ? 'truncate' : 'break-words'}`}>{item.title}</span>
       {!compact && item.status && <span className="block text-studio-muted">{item.status}</span>}
+      {!compact && item.location && <span className="block break-words text-studio-muted">{item.location}</span>}
+      {!compact && item.notes && <span className="block whitespace-pre-wrap break-words text-studio-muted">{item.notes}</span>}
     </>;
     return <li key={`${item.type}:${item.id}`}>{item.link
       ? <Link to={item.link} className={`${className} hover:underline`}>{content}</Link>
@@ -93,6 +96,7 @@ export function Calendar() {
     if (!linkedDay || !/^\d{4}-\d{2}-\d{2}$/.test(linkedDay)) return;
     const date = new Date(linkedDay + 'T00:00:00Z');
     if (Number.isFinite(date.getTime()) && asDay(date) === linkedDay) {
+      followsToday.current = false;
       setSelected(linkedDay);
       setMonth(asDay(monthAt(linkedDay)));
     }
@@ -116,10 +120,12 @@ export function Calendar() {
   const days = [];
   for (const date = new Date(start); date <= end; date.setUTCDate(date.getUTCDate() + 1)) days.push(asDay(date));
   const current = useRange(asDay(start), asDay(end), revision);
-  const todays = useRange(today, today, revision);
+  const followsToday = useRef(true);
+  const daily = useRange(selected, selected, revision);
   const showDay = (day: string) => calendarItems(day, current?.data).filter((item) => !hidden.includes(item.type));
-  const enabled = todays?.data?.hospitalityOccasions ?? [];
-  const opportunities = marketingOccasions(addCalendarDays(today, 1), addCalendarDays(today, 30), enabled)
+  const enabled = current?.data ?? daily?.data;
+  const enabledOccasions = enabled?.hospitalityOccasions ?? [];
+  const opportunities = marketingOccasions(addCalendarDays(today, 1), addCalendarDays(today, 30), enabledOccasions)
     .filter(({ category }) => !hidden.includes(category));
 
   async function saveOccasions() {
@@ -137,7 +143,12 @@ export function Calendar() {
   }
 
   useEffect(() => {
-    const refresh = () => { setToday(todayPacific()); setRevision((value) => value + 1); };
+    const refresh = () => {
+      const date = todayPacific();
+      setToday(date);
+      if (followsToday.current) setSelected(date);
+      setRevision((value) => value + 1);
+    };
     const timer = window.setInterval(refresh, 60_000);
     window.addEventListener('planning-changed', refresh);
     window.addEventListener('focus', refresh);
@@ -149,6 +160,7 @@ export function Calendar() {
   }, []);
 
   function chooseDay(day: string) {
+    followsToday.current = day === today;
     setSelected(day);
     if (day.slice(0, 7) !== month.slice(0, 7)) setMonth(asDay(monthAt(day)));
   }
@@ -172,9 +184,9 @@ export function Calendar() {
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_14rem]">
       <section aria-label="Monthly calendar" className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button className={secondaryButtonClass} aria-label="Previous month" onClick={() => chooseDay(asDay(monthAt(month, -1)))}>←</button>
+          <button className={secondaryButtonClass} aria-label="Previous month" onClick={() => setMonth(asDay(monthAt(month, -1)))}>←</button>
           <h2 className="font-serif text-xl">{formatDay(month, { month: 'long', year: 'numeric' })}</h2>
-          <button className={secondaryButtonClass} aria-label="Next month" onClick={() => chooseDay(asDay(monthAt(month, 1)))}>→</button>
+          <button className={secondaryButtonClass} aria-label="Next month" onClick={() => setMonth(asDay(monthAt(month, 1)))}>→</button>
           <button className={secondaryButtonClass} onClick={() => chooseDay(today)}>Today</button>
         </div>
         <fieldset className="flex flex-wrap gap-3 text-sm">
@@ -193,7 +205,7 @@ export function Calendar() {
             const items = showDay(day);
             return <div key={day} className={`min-w-0 sm:min-h-24 ${day.slice(0, 7) === month.slice(0, 7) ? 'bg-studio-pearl' : 'bg-studio-cream'}`}>
               <button className={`w-full px-1 py-2 text-xs sm:text-left ${day === selected ? 'bg-studio-slate font-bold text-white' : day === today ? 'font-bold underline' : ''}`}
-                aria-label={formatDay(day, { dateStyle: 'full' })} aria-pressed={day === selected} onClick={() => chooseDay(day)}>
+                aria-label={formatDay(day, { dateStyle: 'full' })} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined} onClick={() => chooseDay(day)}>
                 {Number(day.slice(-2))}{items.length > 0 && <span className="ml-1 sm:hidden" aria-label={`${items.length} entries`}>·</span>}
               </button>
               <div className="hidden sm:block"><ItemList items={items.slice(0, 3)} compact />
@@ -202,22 +214,20 @@ export function Calendar() {
             </div>;
           })}
         </div>
-        <Card title={formatDay(selected, { dateStyle: 'full' })}>
-          <div className="space-y-3">
-            {current?.data ? <ItemList items={showDay(selected)} /> : !current?.error && <p role="status">Loading plans…</p>}
-            <div className="flex flex-wrap gap-2">
-              {canCreateEvent && <button className={secondaryButtonClass} onClick={() => openForm('event')}>+ Add event</button>}
-              <button className={secondaryButtonClass} onClick={() => openForm('reminder')}>+ Add reminder</button>
-              {canCreateEvent && <Link className={secondaryButtonClass} to={`/posts?day=${selected}`}>Draft a post</Link>}
-            </div>
+      </section>
+      <aside aria-label="Daily agenda and marketing opportunities" className="min-w-0 space-y-4">
+        <Card title={selected === today ? 'Today' : formatDay(selected, { dateStyle: 'full' })}>
+          {selected === today && <p className="mb-3 text-sm font-semibold">{formatDay(today, { dateStyle: 'full' })}</p>}
+          {daily?.error ? <Alert kind="error">{daily.error}</Alert>
+            : daily?.data ? <ItemList items={calendarItems(selected, daily.data).filter(({ type }) => !hidden.includes(type))} />
+              : <p role="status">Loading plans…</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {selected !== today && <button className={secondaryButtonClass} onClick={() => chooseDay(today)}>Back to Today</button>}
+            {canCreateEvent && <button className={secondaryButtonClass} onClick={() => openForm('event')}>+ Add event</button>}
+            <button className={secondaryButtonClass} onClick={() => openForm('reminder')}>+ Add reminder</button>
+            {canCreateEvent && <Link className={secondaryButtonClass} to={`/posts?day=${selected}`}>Draft a post</Link>}
           </div>
         </Card>
-      </section>
-      <aside aria-label="Today’s plans and opportunities" className="space-y-4"><Card title="Today">
-        <p className="mb-3 text-sm font-semibold">{formatDay(today, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-        {todays?.error ? <Alert kind="error">{todays.error}</Alert>
-          : todays?.data ? <ItemList items={calendarItems(today, todays.data)} /> : <p role="status">Loading today’s plans…</p>}
-      </Card>
         <Card title="Upcoming marketing opportunities">
           <p className="mb-2 text-xs text-studio-muted">Next 30 days · Pacific time</p>
           {opportunities.length ? <ul className="max-h-64 space-y-3 overflow-y-auto text-sm">{opportunities.map((occasion) => <li key={`${occasion.id}:${occasion.day}`}>
@@ -225,13 +235,13 @@ export function Calendar() {
             {canPlanWithAi ? <Link className="font-medium underline" to="/assistant" state={{ draftQuestion: occasionPrompt(occasion) }}>{occasion.title}</Link>
               : <span className="font-medium">{occasion.title}</span>}
           </li>)}</ul> : <p className="text-sm text-studio-muted">No occasions in the selected categories.</p>}
-          {canManageOccasions && todays?.data && <details className="mt-3 border-t border-studio-linen pt-2 text-sm">
+          {canManageOccasions && enabled && <details className="mt-3 border-t border-studio-linen pt-2 text-sm">
             <summary className="cursor-pointer font-semibold">Manage marketing occasions</summary>
             <fieldset className="my-2 space-y-1" disabled={savingOccasions}>
               <legend className="sr-only">Optional hospitality occasions</legend>
               {hospitalityOccasions.map(({ id, title }) => <label key={id} className="flex gap-2">
-                <input type="checkbox" checked={(occasionDraft ?? enabled).includes(id)} onChange={(event) => {
-                  const selected = occasionDraft ?? enabled;
+                <input type="checkbox" checked={(occasionDraft ?? enabledOccasions).includes(id)} onChange={(event) => {
+                  const selected = occasionDraft ?? enabledOccasions;
                   setOccasionDraft(event.target.checked ? [...selected, id] : selected.filter((value) => value !== id));
                 }} /> {title}
               </label>)}

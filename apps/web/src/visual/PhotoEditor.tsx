@@ -48,13 +48,14 @@ function encodedJpeg(blob: Blob) {
   });
 }
 
-export function PhotoEditor({ source, save, assetId, label, initialRecipe, initialPrompt, conversationId, handoffs, unsavedInitial, savedReview, savedReviewPending, onDirty }: {
+export function PhotoEditor({ source, save, assetId, label, initialRecipe, initialPrompt, conversationId, handoffs, unsavedInitial, savedReview, savedReviewPending, onDirty, onClose }: {
   source: Blob;
   assetId: string;
   label: string;
   handoffs?: ReactNode;
   unsavedInitial?: boolean;
   onDirty?: (dirty: boolean) => void;
+  onClose?: () => void;
   savedReview?: ReactNode;
   savedReviewPending?: boolean;
   initialRecipe?: VisualRecipe;
@@ -223,7 +224,9 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
     }));
   }
 
-  async function finish(mode: 'download' | 'save') {
+  const [confirmClose, setConfirmClose] = useState(false);
+
+  async function finish(mode: 'download' | 'save', close = false) {
     if (!renderer || !ready || cropDraft || finishing.current) return;
     const controller = new AbortController();
     finishing.current = controller;
@@ -236,6 +239,7 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
         if (blob.size > 10 * 1024 * 1024) throw new Error('This file exceeds the 10 MB library limit. Choose JPEG to save a smaller copy.');
         setBusy('saving');
         await save?.(blob, recipe, assetId, assessment?.conversationId ?? conversationId);
+        if (close) onClose?.();
       }
       else setPrepared({ url: URL.createObjectURL(blob), recipe, format });
     } catch (failure) {
@@ -312,13 +316,29 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
   const activePreset = looks.findIndex((look) => look.id === preset);
   const selectedLook = looks[activePreset];
   const cannotSave = !ready || !!busy || cropMode;
+  const cannotClose = !!busy || asking || reviewing || savedReviewPending;
   return <div className="space-y-4" data-tour="photo-editor">
     <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
       <div className="min-w-0 space-y-2 lg:col-start-2 lg:row-start-1">
-        <div className="relative z-20 flex flex-wrap items-center gap-2 rounded-lg border border-studio-linen bg-studio-cream p-2" role="group" aria-label="Photo actions">
+        <div className="relative z-20 flex flex-wrap items-center gap-2 rounded-lg border border-studio-linen bg-studio-cream p-2 pr-12" role="group" aria-label="Photo actions">
           <button className={secondaryButtonClass} aria-pressed={before} disabled={cropMode}
             onClick={() => setBefore(!before)}>{before ? 'Show adjustments' : 'Show before'}</button>
           {save && <button className={buttonClass} disabled={cannotSave} onClick={() => void finish('save')}>Save edited copy</button>}
+          {onClose && <button type="button" aria-label="Close photo editor" title="Close photo editor"
+            className="absolute right-2 top-2 grid size-8 place-items-center rounded hover:bg-studio-linen"
+            disabled={cannotClose}
+            onClick={() => dirty || cropMode ? setConfirmClose(true) : onClose()}>×</button>}
+          {confirmClose && <div role="group" aria-label="Unsaved adjustments" className="order-last w-full space-y-2 rounded border border-studio-linen p-2"
+            onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setConfirmClose(false); }}>
+            <p className="text-sm">{cropMode ? 'Apply or cancel the active crop before saving.' : 'Save this edited copy before closing?'}</p>
+            <div className="flex flex-wrap gap-2">
+              {save && <button type="button" className={buttonClass} disabled={cannotSave || cannotClose}
+                onClick={() => void finish('save', true)}>Save and close editor</button>}
+              <button type="button" className={secondaryButtonClass} disabled={cannotClose} onClick={onClose}>Discard changes</button>
+              <button type="button" autoFocus className={secondaryButtonClass} disabled={!!busy}
+                onClick={() => setConfirmClose(false)}>Cancel</button>
+            </div>
+          </div>}
           <details className="text-sm sm:relative">
             <summary className={`${secondaryButtonClass} flex cursor-pointer list-none items-center`}>More actions</summary>
             <div className="absolute inset-x-2 top-full z-20 mt-2 sm:inset-x-auto sm:right-0 sm:w-72 space-y-2 rounded-lg border border-studio-taupe bg-studio-pearl p-3 shadow-xl">

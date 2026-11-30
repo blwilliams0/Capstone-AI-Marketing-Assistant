@@ -1,5 +1,9 @@
 # Development Status
 
+## Consolidated acceptance remediation
+
+The approved interface remains frozen. The remediated photo-review and relative-editing contracts use compact validated patches. Live Feed Planner Test 07 passed and its provider contract is unchanged. Live 04C, 05 and 06 require a separately authorized repeat. Advisor grounding, history, performance disclosure and privacy-scoped subtitles were refined. The authorized navigation, editor close and selected-date agenda changes are included. [Evidence and remaining acceptance](ACCEPTANCE_REMEDIATION.md)
+
 ## P.I.P.A. orb and feature freeze
 
 The owner approved the P.I.P.A. orb at `dcb5d33`. Welcome and Advisor share the approved glass artwork, ten independently animated wisps and the static reduced-motion image. Welcome keeps the typed introduction and contracts into the existing guided-tour orb. Advisor docks into the conversation header on the first accepted message. The original mixing bowl continues to show that an AI request is pending. Onboarding progress, role-aware steps, preferences, consent, conversation history and spending controls keep their existing behavior.
@@ -8,7 +12,7 @@ The feature branch removes the earlier portrait renderer, artwork, frame sheets,
 
 Major interface and decorative work is frozen. Remaining work is limited to confirmed defects, separately authorized live AI evaluation, security, reliability, deployment and client handoff. New features or redesigns require explicit owner authorization.
 
-- **Live acceptance.** Repeat Test 02 for working-menu grounding and Test 04C for Advisor and Studio photo review. Finish the applicable conversation, mixed-evidence, revocation, visual/feed, strategy and performance cases. Check provider usage against the existing evaluation ledger and reservations. [Evaluation plan](AI_EVALUATION.md)
+- **Live acceptance.** Test 02 passed in the subsequent employee evaluation. Retest Advisor and Studio photo review and relative editing first, then work through the remaining cases in the current acceptance plan. Check provider usage against the existing evaluation ledger and reservations. [Evaluation plan](AI_EVALUATION.md)
 - **Staging and handoff.** Select an authorized host and owners, provision separate staging and client services, verify Auth and private media, rehearse migration, restore and rollback, and run physical-device and workflow acceptance. Finalize cost and operational ownership, staff and administrator training, and owner sign-off. [Deployment notes](DEPLOYMENT.md) · [Client initialization](CLEAN_CLIENT_INITIALIZATION.md) · [Developer handoff](DEVELOPER_HANDOFF.md)
 
 ## Earlier P.I.P.A. and conversation polish

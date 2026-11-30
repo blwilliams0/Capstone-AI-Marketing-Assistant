@@ -204,8 +204,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 /** Reads a JSON error body from the API in a consistent, user-friendly way. */
 export async function readError(res: Response): Promise<string> {
   try {
-    const body = (await res.json()) as { error?: string; problems?: { field: string; message: string }[] };
+    const body = (await res.json()) as { error?: string; reason?: string; requestId?: string; problems?: { field: string; message: string }[] };
     if (body.problems?.length) return `${body.error ?? 'Invalid input.'} ${body.problems.map((p) => `${p.field}: ${p.message}`).join('; ')}`;
+    if ((body.reason === 'provider_invalid_request' || body.reason === 'provider_schema') && body.requestId) {
+      return `${body.error ?? 'The AI request was rejected.'} Request ID ${body.requestId}.`;
+    }
     return body.error ?? `Request failed (${res.status}).`;
   } catch {
     return `Request failed (${res.status}).`;

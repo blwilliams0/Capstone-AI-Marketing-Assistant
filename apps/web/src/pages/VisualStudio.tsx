@@ -93,6 +93,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const edited = useRef(false);
   const editingChanged = useCallback((changed: boolean) => { edited.current = changed; }, []);
   const editor = useRef<HTMLDivElement>(null);
+  const libraryTrigger = useRef<HTMLButtonElement>(null);
   const [reviewAssetId, setReviewAssetId] = useState<string>();
   const [reviewHistory, setReviewHistory] = useState<{ id: string; result: StudioReview; createdAt: string; assetCount: number;
     simulated: boolean; conversationId?: string | null }[]>([]);
@@ -336,7 +337,7 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
         <button type="button" aria-haspopup="dialog" aria-expanded={intakeOpen}
           className="min-h-12 rounded-lg bg-studio-midnight px-3 text-sm font-bold text-white hover:bg-studio-heritage"
           onClick={() => setIntakeOpen(true)}>+ Add Photos</button>
-        <button type="button" id="visual-library" aria-haspopup="dialog" aria-expanded={libraryOpen}
+        <button ref={libraryTrigger} type="button" id="visual-library" aria-haspopup="dialog" aria-expanded={libraryOpen}
           className="min-h-12 rounded-lg bg-studio-olive px-3 text-sm font-bold text-white hover:bg-studio-black-olive"
           onClick={() => setLibraryOpen(true)}>{advisor ? 'Photos for this review' : 'Media Library'}</button>
       </div>
@@ -378,7 +379,10 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
         </div>}
       </PhotoDialog>
       {selected && <div ref={editor} className="scroll-mt-3"><Card title={selected.label}>
-        <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto} onDirty={editingChanged} savedReview={canReview ? savedReview : undefined} savedReviewPending={awaitingReview}
+        <SelectedPhoto key={`${selected.id}:${reviewPreview?.assetId === selected.id ? reviewPreview.id : ''}`} asset={selected} assets={assets ?? []} onSource={openPhoto} onDirty={editingChanged} onClose={() => {
+            setActive(undefined); setReviewPreview(undefined);
+            requestAnimationFrame(() => libraryTrigger.current?.focus());
+          }} savedReview={canReview ? savedReview : undefined} savedReviewPending={awaitingReview}
           suggested={reviewPreview?.assetId === selected.id ? reviewPreview.recipe : undefined} initialPrompt={selected.id === initialAssetId ? initialPrompt : undefined}
           conversationId={conversationId ?? (reviewPreview?.assetId === selected.id ? reviewConversation : undefined)}
           save={async (blob, edits, parentId, thread) => { await upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits, thread }); }} />
@@ -389,8 +393,8 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   );
 }
 
-function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested, conversationId, savedReview, savedReviewPending, onDirty }: {
-  savedReview?: ReactNode; savedReviewPending?: boolean; onDirty: (dirty: boolean) => void;
+function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested, conversationId, savedReview, savedReviewPending, onDirty, onClose }: {
+  savedReview?: ReactNode; savedReviewPending?: boolean; onDirty: (dirty: boolean) => void; onClose: () => void;
   suggested?: VisualRecipe; initialPrompt?: string; conversationId?: string; asset: VisualAsset; assets: VisualAsset[]; onSource: (id: string) => void;
   save: (blob: Blob, edits: VisualRecipe, parentId: string, thread?: string) => Promise<void>;
 }) {
@@ -439,13 +443,14 @@ function SelectedPhoto({ asset, assets, onSource, save, initialPrompt, suggested
     </div>
   </>;
   return <div id="photo-editor" className="space-y-4">
+    {!image?.blob && <button type="button" className={secondaryButtonClass} onClick={onClose}>Close photo editor</button>}
     {source && <div className="flex flex-wrap gap-3">
       <button className="text-sm font-semibold underline underline-offset-4" type="button" onClick={() => onSource(source.id)}>Open source: {source.label}</button>
       {asset.edits && !suggested && <button className="text-sm underline underline-offset-4" type="button" onClick={() => { if (!changed || window.confirm('Change views and discard unsaved edits?')) setReplay(!replay); }}>
         {replay ? 'Show stored edited copy' : 'Edit recorded recipe from source'}
       </button>}
     </div>}
-    {image?.blob ? <PhotoEditor key={input.id} source={image.blob} label={input.label} onDirty={changedEditor} unsavedInitial={!!suggested} savedReview={savedReview} savedReviewPending={savedReviewPending} handoffs={handoffs} save={input.owned === false ? undefined : save} assetId={input.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} conversationId={conversationId} /> : <p role="status">{image ? 'Photo unavailable.' : 'Loading image…'}</p>}
+    {image?.blob ? <PhotoEditor key={input.id} source={image.blob} label={input.label} onDirty={changedEditor} onClose={onClose} unsavedInitial={!!suggested} savedReview={savedReview} savedReviewPending={savedReviewPending} handoffs={handoffs} save={input.owned === false ? undefined : save} assetId={input.id} initialRecipe={suggested ?? (replaySource ? asset.edits ?? undefined : undefined)} initialPrompt={initialPrompt} conversationId={conversationId} /> : <p role="status">{image ? 'Photo unavailable.' : 'Loading image…'}</p>}
     {error && <Alert kind="error">{error}</Alert>}
   </div>;
 }

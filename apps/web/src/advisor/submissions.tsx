@@ -28,7 +28,22 @@ type InFlight = Attempt & { stopped?: boolean };
 export type Failure = Attempt & { error: string; uncertain: boolean };
 export type Receipt = Attempt & { result: AskResponse | { conversationId: string; event: CreativeEvent }; reconciled?: boolean };
 
+export interface AdvisorDraft {
+  text: string;
+  photos?: AdvisorPhoto[];
+  documents?: DocumentAttachment[];
+  recovered?: Failure;
+  previousText?: string;
+}
+
+interface AdvisorNavigation {
+  recent?: { search: string; time: number };
+  drafts: Map<string, AdvisorDraft>;
+}
+export const advisorResumeMs = 30 * 60_000;
+
 interface Submissions {
+  navigation: AdvisorNavigation;
   active?: InFlight;
   failures: Failure[];
   saved?: Receipt;
@@ -53,6 +68,7 @@ interface ReviewResponse {
 
 export function AdvisorSubmissions({ children }: { children: ReactNode }) {
   const { apiFetch } = useAuth();
+  const navigation = useRef<AdvisorNavigation>({ drafts: new Map() }).current;
   const controller = useRef<AbortController | null>(null);
   const [active, setActive] = useState<InFlight>();
   const [failures, setFailures] = useState<Failure[]>([]);
@@ -97,7 +113,7 @@ export function AdvisorSubmissions({ children }: { children: ReactNode }) {
       if (!response.ok) {
         const { reason } = await response.clone().json().catch(() => ({})) as { reason?: string };
         const error = await readError(response);
-        const rejected = reason === 'budget' || reason === 'evaluation_limit' || reason === 'provider_billing' || reason === 'disabled';
+        const rejected = reason === 'provider_schema' || reason === 'provider_invalid_request' || reason === 'budget' || reason === 'evaluation_limit' || reason === 'provider_billing' || reason === 'disabled';
         if (!request.signal.aborted) setFailures((previous) => [...previous, { ...attempt, error, uncertain: response.status >= 500 && !rejected }]);
         return;
       }
@@ -126,7 +142,7 @@ export function AdvisorSubmissions({ children }: { children: ReactNode }) {
   }
 
   return <SubmissionContext.Provider value={{
-    active, failures, saved, send, reconcile,
+    active, failures, saved, send, reconcile, navigation,
     stopWaiting: () => setActive((current) => current && { ...current, stopped: true }),
     acknowledgeStart: () => setSaved((current) => current && { ...current, conversationId: current.result.conversationId }),
   }}>{children}</SubmissionContext.Provider>;

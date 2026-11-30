@@ -4,7 +4,7 @@ import { advisorSuggestions, conversationLabel } from '../advisor/conversationPr
 import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
 import { Composer, PhotoAttachment, ThinkingBowl } from '../advisor/Composer';
-import { submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
+import { advisorResumeMs, submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -20,6 +20,7 @@ interface Turn {
   answer?: string;
   review?: CreativeEvent;
   sources?: SourceRef[];
+  performanceEvidence?: AskResponse['performanceEvidence'];
   consulted?: AskResponse['consulted'];
   documents?: DocumentAttachment[];
   photos?: AdvisorPhoto[];
@@ -27,7 +28,8 @@ interface Turn {
 
 interface ConversationSummary {
   id: string;
-  title: string;
+  description?: string;
+  customDescription?: string | null;
   created_at: string;
 }
 
@@ -37,7 +39,7 @@ interface ConversationDetails {
   creativeEvents?: CreativeEvent[];
   feed?: { layoutId: string | null; outdated?: boolean };
   messages: { id: string; created_at: string; role: string; content: string; sources: SourceRef[];
-    documentIds?: string[]; photos?: AdvisorPhoto[] | null }[];
+    documentIds?: string[]; photos?: AdvisorPhoto[] | null; performanceEvidence?: AskResponse['performanceEvidence'] }[];
 }
 
 const kindName = (k: string) => KNOWLEDGE_KIND_LABELS[k as KnowledgeKind]?.name ?? k;
@@ -53,7 +55,7 @@ function savedTurn(receipt: Receipt): Turn {
   const { result } = receipt;
   return 'event' in result ? reviewTurn(result.event) : {
     id: result.messageId ?? receipt.id, question: submittedText(receipt), createdAt: receipt.createdAt,
-    answer: result.answer, sources: result.sources, consulted: result.consulted, documents: receipt.documents, photos: receipt.photos,
+    answer: result.answer, sources: result.sources, consulted: result.consulted, performanceEvidence: result.performanceEvidence, documents: receipt.documents, photos: receipt.photos,
   };
 }
 
@@ -66,7 +68,7 @@ function conversationTurns(details?: ConversationDetails): Turn[] {
     const reply = following?.role === 'assistant' ? following : undefined;
     return [{
       id: message.id, question: message.content, createdAt: message.created_at, answer: reply?.content,
-      sources: reply?.sources, photos: message.photos ?? undefined,
+      sources: reply?.sources, performanceEvidence: reply?.performanceEvidence, photos: message.photos ?? undefined,
       documents: message.documentIds?.flatMap((id) => {
         const file = documents.get(id);
         return file ? [file] : [];
@@ -79,20 +81,38 @@ function conversationTurns(details?: ConversationDetails): Turn[] {
 export function Assistant() {
   const location = useLocation();
   const navigate = useNavigate();
-  const handoff = location.state as { question?: string; draftQuestion?: string; assetId?: string; conversationId?: string; feedEvaluationId?: string } | null;
+  const handoff = location.state as {
+    question?: string; draftQuestion?: string; assetId?: string; conversationId?: string; feedEvaluationId?: string;
+    startedFromOverview?: boolean;
+  } | null;
   const params = new URLSearchParams(location.search);
   const conversationId = params.get('conversation') ?? undefined;
   const selectedMode = params.get('mode');
   const mode = selectedMode === 'strategy' || selectedMode === 'brand_consistency' ? selectedMode : undefined;
   const { apiFetch, me } = useAuth();
-  const { active, failures, saved, send, stopWaiting, acknowledgeStart, reconcile } = useAdvisorSubmissions();
+  const { active, failures, saved, send, stopWaiting, acknowledgeStart, reconcile, navigation } = useAdvisorSubmissions();
   const canDraft = me?.capabilities.includes('content.draft') ?? false;
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [loaded, setLoaded] = useState<{ id: string; receiptId?: string; details: ConversationDetails }>();
   const [revision, setRevision] = useState(0);
-  const [question, setQuestion] = useState('');
+  const draftKey = conversationId ?? '';
+  if (!navigation.drafts.has(draftKey)) navigation.drafts.set(draftKey, { text: '' });
+  const draft = navigation.drafts.get(draftKey)!;
+  const { text: question, recovered } = draft;
+  const [, refreshDraft] = useState(0);
   const [draftAttachments, setDraftAttachments] = useState(false);
-  const [recovered, setRecovered] = useState<Failure>();
+  const setQuestion = useCallback((text: string) => { draft.text = text; refreshDraft((count) => count + 1); }, [draft]);
+  function setRecovered(value?: Failure) { draft.recovered = value; refreshDraft((count) => count + 1); }
+  const restored = useRef<string | undefined>(undefined);
+  const entry = useRef({ bare: !location.search && !location.state });
+  const savedSearch = navigation.recent;
+  useLayoutEffect(() => {
+    if (entry.current.bare && savedSearch && Date.now() - savedSearch.time <= advisorResumeMs) {
+      restored.current = new URLSearchParams(savedSearch.search).get('conversation') ?? undefined;
+      navigate('/assistant' + savedSearch.search, { replace: true });
+    }
+    entry.current.bare = false;
+  }, [navigate, savedSearch]);
   const [photoTask, setPhotoTask] = useState<{ assetId: string; question: string; key: string }>();
   const consumed = useRef<string | undefined>(undefined);
   const workspace = useRef<HTMLDivElement>(null);
@@ -108,6 +128,9 @@ export function Assistant() {
   const [documentBusy, setDocumentBusy] = useState(false);
   const [history, setHistory] = useState<ConversationSummary[]>([]);
   const [cursor, setCursor] = useState<string>();
+  const [chatFilter, setChatFilter] = useState('');
+  const [rename, setRename] = useState<{ id: string; value: string }>();
+  const [renaming, setRenaming] = useState(false);
   const [moreLoading, setMoreLoading] = useState(false);
   const [preference, setPreference] = useState<AdvisorPreference>();
   const receipt = saved && (saved.result.conversationId === conversationId ||
@@ -115,6 +138,12 @@ export function Assistant() {
   const receiptId = receipt?.id;
   const current = loaded?.id === conversationId ? loaded : undefined;
   const details = current?.details;
+  useEffect(() => {
+    if (!conversationId || !details) return;
+    const remember = () => { navigation.recent = { search: location.search, time: Date.now() }; };
+    remember();
+    return () => { if (navigation.recent?.search === location.search) remember(); };
+  }, [conversationId, details, location.search, navigation]);
   const attachments = details?.attachments ?? [];
   const creativeEvents = (details?.creativeEvents ?? []).filter((event) => event.kind !== 'review');
   const feed = details?.feed;
@@ -215,6 +244,12 @@ export function Assistant() {
     void (async () => {
       try {
         const res = await apiFetch(`/api/assistant/conversations/${id}`, { signal: control.signal });
+        if (!res.ok && res.status === 404 && restored.current === id && !control.signal.aborted) {
+          restored.current = undefined;
+          navigation.recent = undefined;
+          navigate('/assistant', { replace: true });
+          return;
+        }
         if (!res.ok) throw new Error(await readError(res));
         const data = await res.json() as ConversationDetails;
         if (!control.signal.aborted) {
@@ -228,19 +263,24 @@ export function Assistant() {
       }
     })();
     return () => { control.abort(); };
-  }, [apiFetch, conversationId, receiptId, revision, reconcile]);
+  }, [apiFetch, conversationId, receiptId, revision, reconcile, navigate, navigation]);
 
   useEffect(() => {
-    if (!receipt || conversationId || handoff) return;
+    if (!receipt || conversationId || (handoff && !handoff.startedFromOverview)) return;
     const next = new URLSearchParams(location.search);
     next.set('conversation', receipt.result.conversationId);
+    if (!navigation.drafts.has(receipt.result.conversationId)) {
+      navigation.drafts.set(receipt.result.conversationId, draft);
+      navigation.drafts.delete('');
+    }
     acknowledgeStart();
     navigate(`/assistant?${next}`, { replace: true });
-  }, [receipt, conversationId, handoff, location.search, acknowledgeStart, navigate]);
+  }, [receipt, conversationId, handoff, location.search, acknowledgeStart, navigate, navigation, draft]);
 
   useEffect(() => {
     if (typeof handoff?.draftQuestion === 'string' && consumed.current !== location.key) {
       consumed.current = location.key;
+      if (draft.text && draft.text !== handoff.draftQuestion) draft.previousText = draft.text;
       setQuestion(handoff.draftQuestion);
       navigate(location.pathname + location.search, { replace: true, state: null });
       return;
@@ -250,11 +290,12 @@ export function Assistant() {
     if (handoff.assetId && __MOCK_AUTH__ && canDraft) {
       setPhotoTask({ assetId: handoff.assetId, question: handoff.question, key: location.key });
     } else if (!status.available || !send({ text: handoff.question, conversationId: handoff.conversationId, feedEvaluationId: handoff.feedEvaluationId, mode })) {
+      if (draft.text && draft.text !== handoff.question) draft.previousText = draft.text;
       setQuestion(handoff.question);
     }
     consumed.current = location.key;
     navigate(location.pathname + location.search, { replace: true, state: null });
-  }, [handoff, status, busy, current?.id, canDraft, send, mode, location, navigate]);
+  }, [handoff, status, busy, current?.id, canDraft, send, mode, location, navigate, draft, setQuestion]);
 
   const timeline = [...turns.map((turn) => ({ kind: 'saved' as const, turn })),
     ...relevantFailures.map((turn) => ({ kind: 'failed' as const, turn })),
@@ -315,15 +356,33 @@ export function Assistant() {
   const title = started ? conversationLabel(started) : 'Conversation';
   const suggestions = landing && question.trim() ? advisorSuggestions(question, canDraft, preference) : [];
 
+  async function saveDescription() {
+    if (!rename || renaming) return;
+    setRenaming(true);
+    try {
+      const response = await apiFetch(`/api/assistant/conversations/${rename.id}/description`, {
+        method: 'POST', body: { description: rename.value.trim() || null },
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      setRename(undefined);
+      setRevision((value) => value + 1);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save description.'); }
+    finally { setRenaming(false); }
+  }
+
   function newConversation() {
-    if (busy || opening || draftAttachments) return;
+    if (busy || opening || (!conversationId && draftAttachments)) return;
+    navigation.recent = undefined;
+    if (!conversationId) setQuestion('');
     setError(null);
-    setQuestion('');
     setLoaded(undefined);
     setAttachmentPreview(undefined);
     setPhotoTask(undefined);
     setRecovered(undefined);
-    if (conversationId || mode) navigate('/assistant', { replace: true });
+    if (conversationId || mode) {
+      restored.current = undefined;
+      navigate('/assistant', { replace: true });
+    }
     if (panel.current) panel.current.open = false;
   }
 
@@ -353,10 +412,22 @@ export function Assistant() {
                 <summary className="min-h-10 cursor-pointer px-2 py-2 text-sm font-bold">Recent Chats</summary>
                 <div className="space-y-2 bg-studio-black-olive p-2">
                   <button type="button" className="min-h-9 w-full rounded bg-studio-pearl text-center text-sm font-bold text-studio-olive disabled:opacity-45"
-                    disabled={busy || opening || draftAttachments} onClick={newConversation}>New conversation</button>
+                    disabled={busy || opening || (!conversationId && draftAttachments)} onClick={newConversation}>New conversation</button>
                   {!history.length && <p className="px-1 text-xs">No conversations yet.</p>}
+                  {history.length > 0 && <input type="search" aria-label="Filter loaded conversations" placeholder="Find loaded chats"
+                    className="w-full rounded bg-studio-pearl p-1.5 text-sm" value={chatFilter} onChange={(event) => setChatFilter(event.target.value)} />}
+                  {rename && <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void saveDescription(); }}>
+                    <label className="text-xs">Conversation description
+                      <input className="w-full rounded bg-studio-pearl p-1.5" maxLength={80} value={rename.value}
+                        onChange={(event) => setRename({ ...rename, value: event.target.value })} />
+                    </label>
+                    <button type="submit" className="mr-3 underline" disabled={renaming}>Save</button>
+                    <button type="button" className="underline" disabled={renaming} onClick={() => setRename(undefined)}>Cancel</button>
+                    <p className="text-xs">Leave blank to use the automatic description.</p>
+                  </form>}
                   <ul className="max-h-45 space-y-1 overflow-auto">
-                    {history.map((chat) => <li key={chat.id}><button type="button" aria-current={chat.id === conversationId ? 'true' : undefined}
+                    {history.filter(chat => !chatFilter.trim() || chat.description?.toLowerCase().includes(chatFilter.trim().toLowerCase()))
+                      .map((chat) => <li key={chat.id} className="flex items-center"><button type="button" aria-current={chat.id === conversationId ? 'true' : undefined}
                       className={`min-h-9 w-full rounded px-2 text-left text-sm hover:bg-studio-olive ${chat.id === conversationId ? 'bg-studio-olive font-bold' : ''}`}
                       disabled={busy || opening || Boolean(recovered) || draftAttachments}
                       onClick={() => {
@@ -365,7 +436,10 @@ export function Assistant() {
                         next.set('conversation', chat.id);
                         if (panel.current) panel.current.open = false;
                         navigate(`/assistant?${next}`);
-                      }}>{conversationLabel(chat.created_at)}</button></li>)}
+                      }}><span className="block">{conversationLabel(chat.created_at)}</span>
+                        {chat.description && <span className="block break-words text-xs font-normal">{chat.description}</span>}
+                      </button><button type="button" className="shrink-0 px-1 text-xs underline" aria-label={`Edit description for ${conversationLabel(chat.created_at)}`}
+                        onClick={() => setRename({ id: chat.id, value: chat.customDescription ?? chat.description ?? '' })}>Edit</button></li>)}
                   </ul>
                   {cursor && <button className="min-h-9 px-2 text-sm underline" type="button" disabled={moreLoading} onClick={() => void olderChats()}>{moreLoading ? 'Loading…' : 'Load older chats'}</button>}
                 </div>
@@ -478,9 +552,16 @@ export function Assistant() {
               <ResponseMarkdown text={t.answer} />
               <details className="mt-3 text-sm">
                 <summary className="cursor-pointer font-medium">
-                  {sources.length > 0 ? `Approved sources (${sources.length})` : 'Source status'}
+                  {t.performanceEvidence?.length ? 'Evidence and sources' : sources.length > 0 ? `Approved sources (${sources.length})` : 'Source status'}
                 </summary>
-                {sources.length === 0 && <p className="mt-2 text-xs text-studio-muted">No approved source was cited for this reply.</p>}
+                {sources.length === 0 && <p className="mt-2 text-xs text-studio-muted">No Brand Studio document was cited for this reply.</p>}
+                {!!t.performanceEvidence?.length && <div className="mt-2 text-xs">
+                  <p className="font-semibold">Verified performance evidence supplied</p>
+                  <ul className="mt-1 space-y-1">{t.performanceEvidence.map((item, index) => <li key={index}>
+                    <span className="font-medium">{item.metric}</span> · {item.from} to {item.through} · {item.unit} · {item.coverage} coverage.
+                    <span className="block break-words text-studio-muted">{item.source} · {item.evidenceOwner}</span>
+                  </li>)}</ul>
+                </div>}
                 {sources.length > 0 && <ul className="mt-2 space-y-2">{sources.map((source) => (
                   <li key={source.versionId} className="rounded border border-studio-linen p-2">
                     <span className="font-medium">{source.title}</span>
@@ -524,7 +605,13 @@ export function Assistant() {
             onClick={() => { setQuestion(prompt); workspace.current?.querySelector('textarea')?.focus(); }}>{chip}</button>)}
         </div>}
         <div className="advisor-composer-scroll max-h-[min(47dvh,22rem)] overflow-auto rounded-[1.45rem]">
-        <Composer value={question} onChange={setQuestion} pending={busy} conversational ordinaryDocuments={!mode && !feed} recovered={recovered}
+        {draft.previousText && <p className="px-3 py-1 text-xs">A previous draft is available.
+          <button type="button" className="ml-2 underline" onClick={() => {
+            const previous = draft.previousText!;
+            draft.previousText = question || undefined;
+            setQuestion(previous);
+          }}>Switch draft text</button></p>}
+        <Composer key={draftKey} draft={draft} value={question} onChange={setQuestion} pending={busy} conversational ordinaryDocuments={!mode && !feed} recovered={recovered}
           onAttachmentsChange={setDraftAttachments}
           attachmentTools={canDraft && Boolean(status?.photoAdviceAvailable)}
           disabled={opening || documentBusy || !status?.available || Boolean(conversationId && !details && !receipt)}
