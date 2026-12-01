@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import request from 'supertest';
 import { createHarness, type Harness } from './testing/harness.js';
+import { marketingOccasions } from '@the-pocket/shared';
 
 let h: Harness;
 type U = Awaited<ReturnType<Harness['addUser']>>;
@@ -29,6 +30,35 @@ beforeAll(async () => {
   approver = await h.addUser('approver');
   contributor = await h.addUser('contributor');
   viewer = await h.addUser('viewer');
+});
+
+it('uses OPM rules across year boundaries and applies optional occasions only to their own workspace', async () => {
+  expect(marketingOccasions('2026-01-01', '2026-12-31').filter((item) => item.category === 'federal' && !item.observed)).toHaveLength(11);
+  expect(marketingOccasions('2026-07-03', '2026-07-04')).toEqual([
+    expect.objectContaining({ id: 'independence', day: '2026-07-03', observed: true }),
+    expect.objectContaining({ id: 'independence', day: '2026-07-04' }),
+  ]);
+  expect(marketingOccasions('2027-12-31', '2027-12-31')).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'new-year', observed: true }),
+    expect.objectContaining({ id: 'new-years-eve', category: 'celebration' }),
+  ]));
+  expect(marketingOccasions('2027-03-28', '2027-03-28')).toEqual([expect.objectContaining({ id: 'easter' })]);
+  expect(marketingOccasions('2027-05-09', '2027-05-09')).toEqual([expect.objectContaining({ id: 'mothers' })]);
+  const range = '/api/calendar?from=2027-09-25&to=2027-10-18';
+  expect((await as(viewer).get(range).expect(200)).body.occasions).toEqual([
+    expect.objectContaining({ id: 'columbus' }),
+  ]);
+  await as(contributor).post('/api/calendar', { hospitalityOccasions: ['coffee'] }).expect(403);
+  await as(admin).post('/api/calendar', { hospitalityOccasions: ['coffee', 'coffee'] }).expect(400);
+  await as(admin).post('/api/calendar', { hospitalityOccasions: ['coffee', 'world-food'] }).expect(200);
+  const updated = (await as(viewer).get(range).expect(200)).body;
+  expect(updated.occasions).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'coffee', day: '2027-10-01', category: 'hospitality' }),
+    expect.objectContaining({ id: 'world-food', day: '2027-10-16', category: 'hospitality' }),
+  ]));
+  const other = await h.addUser('admin', { restaurantId: await h.addRestaurant('Other') });
+  expect((await as(other).get(range).expect(200)).body.hospitalityOccasions).toEqual([]);
+  expect(await h.db.query("SELECT id FROM audit_events WHERE action='calendar.occasions_changed'")).toHaveLength(1);
 });
 
 describe('calendar', () => {

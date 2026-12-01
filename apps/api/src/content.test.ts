@@ -244,7 +244,6 @@ describe('review hardening', () => {
 
   it('only the creator or a reviewer can archive a post', async () => {
     const id = await newPost(contributor);
-    await submit(id, contributor);
     const res = await as(contributor2).post(`/api/posts/${id}/archive`);
     expect(res.status).toBe(403);
     expect(res.body.reason).toBe('not_allowed');
@@ -269,13 +268,48 @@ describe('review hardening', () => {
 describe('archiving', () => {
   it('withdraws a waiting request and hides the post from the default list', async () => {
     const id = await newPost();
-    await submit(id);
-    expect((await as(contributor).post(`/api/posts/${id}/archive`)).status).toBe(200);
+    const { approvalId } = await submit(id);
+    expect((await as(contributor).post(`/api/posts/${id}/archive`)).body.reason).toBe('confirm_withdrawal');
+    expect((await detail(id)).status).toBe('in_review');
+    expect((await as(contributor).post(`/api/posts/${id}/archive`, { withdrawPending: true })).status).toBe(200);
     expect((await detail(id)).status).toBe('archived');
+    const [audit] = await h.db.query<{ status: string; withdrawal: boolean }>(
+      `SELECT a.status, EXISTS (SELECT 1 FROM audit_events e WHERE e.target_id=a.id::text AND e.action='post.withdrawn') AS withdrawal
+       FROM approval_requests a WHERE a.id=$1`, [approvalId]);
+    expect(audit).toEqual({ status: 'withdrawn', withdrawal: true });
     const list = (await as(viewer).get('/api/posts')).body.posts as { id: string }[];
     expect(list.find((p) => p.id === id)).toBeUndefined();
     const all = (await as(viewer).get('/api/posts?archived=true')).body.posts as { id: string }[];
     expect(all.find((p) => p.id === id)).toBeTruthy();
     expect((await as(contributor).post(`/api/posts/${id}/submit`)).status).toBe(409);
+  });
+
+  it('protects an approval recorded before a stale withdraw-and-archive action', async () => {
+    const id = await newPost();
+    const { approvalId } = await submit(id);
+    expect((await as(approver).post(`/api/approvals/${approvalId}/approve`)).status).toBe(200);
+    expect((await as(contributor).post(`/api/posts/${id}/archive`, { withdrawPending: true })).body.reason).toBe('approval_changed');
+    expect((await detail(id)).status).toBe('approved');
+  });
+});
+
+describe('workspace onboarding', () => {
+  it('opens the welcome once per membership and keeps completion across entries and replays', async () => {
+    expect((await request(h.app).post('/api/onboarding').send({ action: 'enter' })).status).toBe(401);
+    const enter = () => as(contributor).post('/api/onboarding', { action: 'enter' });
+    expect((await enter()).body).toEqual({ state: 'welcome' });
+    expect((await enter()).body).toEqual({ state: 'paused', step: 'today' });
+    await as(contributor).post('/api/onboarding', { action: 'save', progress: { state: 'paused', step: 'calendar' } });
+    expect((await enter()).body).toEqual({ state: 'paused', step: 'calendar' });
+    await as(contributor).post('/api/onboarding', { action: 'save', progress: { state: 'done' } });
+    await as(contributor).post('/api/onboarding', { action: 'save', progress: { state: 'paused', step: 'advisor' } });
+    expect((await enter()).body).toEqual({ state: 'done' });
+    expect((await as(contributor2).post('/api/onboarding', { action: 'enter' })).body).toEqual({ state: 'welcome' });
+    expect((await as(outsider).post('/api/onboarding', { action: 'enter', userId: contributor.userId })).status).toBe(400);
+    expect((await as(outsider).post('/api/onboarding', { action: 'enter' })).body).toEqual({ state: 'welcome' });
+    expect((await as(viewer).post('/api/onboarding', { action: 'enter', previous: { state: 'done' } })).body).toEqual({ state: 'done' });
+    const [table] = await h.db.query<{ relrowsecurity: boolean }>(
+      `SELECT relrowsecurity FROM pg_class WHERE relname='studio_onboarding'`);
+    expect(table?.relrowsecurity).toBe(true);
   });
 });

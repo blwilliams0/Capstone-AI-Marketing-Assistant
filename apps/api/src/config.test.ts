@@ -28,6 +28,49 @@ describe('configuration safety', () => {
     expect(loadConfig({ NODE_ENV: 'test', AUTH_MODE: 'mock' }).authMode).toBe('mock');
   });
 
+  it('requires explicit verified proxy ranges and rejects forwarded trust in local authentication', () => {
+    expect(loadConfig({ ...real }).trustProxy).toEqual([]);
+    expect(loadConfig({ NODE_ENV: 'development', AUTH_MODE: 'mock', TRUST_PROXY: '0' }).trustProxy).toEqual([]);
+    expect(loadConfig({ ...real, TRUST_PROXY: '192.0.2.14, 2001:db8::/48' }).trustProxy)
+      .toEqual(['192.0.2.14', '2001:db8::/48']);
+    for (const setting of ['1', 'true', 'uniquelocal', '0.0.0.0/0', '::/0', '192.0.2.0/33', '192.0.2.14,']) {
+      expect(() => loadConfig({ ...real, TRUST_PROXY: setting })).toThrow(/explicit proxy IP addresses/);
+    }
+    expect(() => loadConfig({ NODE_ENV: 'development', AUTH_MODE: 'mock', TRUST_PROXY: '192.0.2.14' }))
+      .toThrow(/hosted Supabase authentication/);
+  });
+
+  it('keeps live photo advice opt-in and ignores live AI configuration in practice auth', () => {
+    const paid = { ANTHROPIC_API_KEY: 'fictional-test-key' };
+    expect(loadConfig({ ...real, ...paid }).livePhotoAdvice).toBe(false);
+    expect(loadConfig({ ...real, ...paid, AI_LIVE_PHOTO_ADVICE: 'true' }).livePhotoAdvice).toBe(true);
+    expect(loadConfig({ NODE_ENV: 'test', AUTH_MODE: 'mock', ...paid, AI_LIVE_PHOTO_ADVICE: 'true' })).toMatchObject({
+      aiMode: 'mock', livePhotoAdvice: false,
+    });
+  });
+
+  it('enables isolated evaluation only for the explicit loopback preview configuration', () => {
+    const evaluation = {
+      NODE_ENV: 'development', AUTH_MODE: 'mock', AI_ISOLATED_EVALUATION: 'true',
+      ANTHROPIC_API_KEY: 'fictional-only', AI_MONTHLY_BUDGET_USD: '1', AI_EVALUATION_MAX_CALLS: '3',
+      WEB_ORIGIN: 'http://127.0.0.1:5173', DATABASE_URL: 'postgresql://pocket_preview@127.0.0.1:55437/postgres',
+    };
+    expect(loadConfig(evaluation)).toMatchObject({ aiMode: 'claude', evaluationMaxCalls: 3, livePhotoAdvice: false });
+    expect(loadConfig({ ...evaluation, AI_LIVE_PHOTO_ADVICE: 'true', AI_LIVE_REFERENCE_IMAGES: 'true' }))
+      .toMatchObject({ livePhotoAdvice: true, liveReferenceImages: true });
+    expect(loadConfig({ ...evaluation, AI_MONTHLY_BUDGET_USD: '10', AI_EVALUATION_MAX_CALLS: '100' }))
+      .toMatchObject({ aiMonthlyBudgetUsd: 10, evaluationMaxCalls: 100 });
+    expect(() => loadConfig({ ...evaluation, ...real })).toThrow(/practice database/);
+    expect(() => loadConfig({ ...evaluation, AI_MONTHLY_BUDGET_USD: '10.01' })).toThrow(/isolated/);
+    expect(() => loadConfig({ ...evaluation, AI_MONTHLY_BUDGET_USD: '0' })).toThrow(/isolated/);
+    expect(() => loadConfig({ ...evaluation, AI_EVALUATION_MAX_CALLS: '101' })).toThrow(/AI_EVALUATION_MAX_CALLS/);
+  });
+
+  it('rejects a non-practice database with mock auth and rejects practice flags with real auth', () => {
+    expect(() => loadConfig({ NODE_ENV: 'development', AUTH_MODE: 'mock', DATABASE_URL: real.DATABASE_URL })).toThrow(/practice database/);
+    expect(() => loadConfig({ NODE_ENV: 'production', ...real, POCKET_PREVIEW_MEDIA_DIR: '/tmp/practice' })).toThrow(/Practice configuration/);
+  });
+
   it('defaults to real Supabase authentication, never mock', () => {
     expect(loadConfig({ NODE_ENV: 'development', ...real }).authMode).toBe('supabase');
   });

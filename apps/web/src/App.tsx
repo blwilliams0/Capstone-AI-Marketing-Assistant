@@ -1,8 +1,10 @@
+import { lazy } from 'react';
+import { InstagramCallback } from './visual/InstagramConnection';
 import { Navigate, Route, Routes } from 'react-router';
 import { useAuth } from './auth';
+import { AdvisorSubmissions } from './advisor/submissions';
 import { Layout } from './Layout';
 import { Activity } from './pages/Activity';
-import { Assistant } from './pages/Assistant';
 import { Calendar } from './pages/Calendar';
 import { PhotoGuide } from './pages/PhotoGuide';
 import { Reminders } from './pages/Reminders';
@@ -13,14 +15,25 @@ import { Posts } from './pages/Posts';
 import { ReadyToPost } from './pages/ReadyToPost';
 import { Draft } from './pages/Draft';
 import { Home } from './pages/Home';
-import { Knowledge } from './pages/Knowledge';
 import { SetPassword } from './pages/SetPassword';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
 import { AuthShell, secondaryButtonClass } from './ui';
 
+const Assistant = lazy(() => import('./pages/Assistant').then((module) => ({ default: module.Assistant })));
+
+const VisualStudio = lazy(() => import('./pages/VisualStudio').then((module) => ({ default: module.VisualStudio })));
+
+const FeedPlanner = lazy(() => import('./pages/FeedPlanner').then((module) => ({ default: module.FeedPlanner })));
+
+const Performance = lazy(() => import('./pages/Performance').then((module) => ({ default: module.Performance })));
+
+const Settings = lazy(() => import('./pages/Settings').then((module) => ({ default: module.Settings })));
+
+const Knowledge = lazy(() => import('./pages/Knowledge').then((module) => ({ default: module.Knowledge })));
+
 export default function App() {
-  const { status, message, signOut } = useAuth();
+  const { status, message, signOut, me } = useAuth();
   switch (status) {
     case 'loading':
       return (
@@ -46,10 +59,15 @@ export default function App() {
       );
     case 'ready':
       return (
+        <AdvisorSubmissions key={`${me?.restaurantId}:${me?.userId}`}>
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="assistant" element={<Assistant />} />
+            <Route path="visual" element={<VisualStudio />} />
+            <Route path="instagram/callback" element={<InstagramCallback />} />
+            <Route path="feed-planner" element={<FeedPlanner />} />
+            <Route path="performance" element={<Performance />} />
             <Route path="create" element={<Draft />} />
             <Route path="posts" element={<Posts />} />
             <Route path="posts/:itemId" element={<PostDetail />} />
@@ -62,9 +80,11 @@ export default function App() {
             <Route path="interviews" element={<Interviews />} />
             <Route path="interviews/:sessionId" element={<Interview />} />
             <Route path="staff" element={<Staff />} />
+            <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
+        </AdvisorSubmissions>
       );
   }
 }

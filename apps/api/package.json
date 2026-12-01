@@ -22,9 +22,14 @@
     "@the-pocket/db": "*",
     "@the-pocket/shared": "*",
     "cors": "^2.8.5",
+    "csv-parse": "^7.0.3",
     "express": "^5.0.1",
+    "fast-xml-parser": "^5.12.1",
     "helmet": "^8.0.0",
     "jose": "^5.9.6",
+    "pdfjs-dist": "^6.5.438",
+    "sharp": "^0.35.5",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -32,6 +37,7 @@
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
     "@types/supertest": "^6.0.2",
+    "@types/yauzl": "^3.4.0",
     "supertest": "^7.0.0",
     "tsx": "^4.19.2",
     "vitest": "^5.1.0"

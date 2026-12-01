@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+import type { InstagramSettings } from './instagram/connection.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -23,6 +25,8 @@ export interface AppDeps {
   authenticator: Authenticator;
   authAdmin?: AuthAdmin;
   webOrigin: string;
+  /** Exact addresses or CIDRs of verified ingress proxies, supplied by hosted configuration. */
+  trustProxy?: string[];
   /** Override limits (tests). Defaults: 300 requests per 5 minutes per IP and per signed-in user. */
   rateLimits?: { perIp?: RateLimitOptions; perUser?: RateLimitOptions; ai?: RateLimitOptions };
   /** The AI provider, or null when none is configured. Defaults to null. */
@@ -31,6 +35,12 @@ export interface AppDeps {
   media?: MediaStore;
   /** Monthly AI budget in US dollars (estimated cost). Defaults to 25. */
   aiBudgetUsd?: number;
+  practiceInstagram?: boolean;
+  instagram?: InstagramSettings;
+  livePhotoAdvice?: boolean;
+  liveFeedReview?: boolean;
+  liveReferenceImages?: boolean;
+  evaluationMaxCalls?: number;
 }
 
 const FIVE_MINUTES = 5 * 60 * 1000;
@@ -38,12 +48,15 @@ const FIVE_MINUTES = 5 * 60 * 1000;
 export function createApp(deps: AppDeps): { app: express.Express; policies: PolicyRouter } {
   const app = express();
   app.disable('x-powered-by');
+  if (deps.trustProxy?.length) app.set('trust proxy', deps.trustProxy);
   app.use(requestId);
   app.use(helmet());
   app.use(cors({ origin: deps.webOrigin }));
-  // Interview transcripts can be long (up to 150,000 characters); every other request stays small.
+  // The photo review route owns its bounded JSON parser after authentication and rate limits.
   app.use(/^\/api\/interviews\/[^/]+\/transcripts$/, express.json({ limit: '700kb' }));
-  app.use(express.json({ limit: '100kb' }));
+  const json = express.json({ limit: '100kb' });
+  app.use((req, res, next) => req.method === 'POST' && /^\/api\/visual\/review\/?$/i.test(req.path)
+    ? next() : json(req, res, next));
   app.use(requestLogger);
 
   // Public: liveness only. Reveals nothing about configuration.
@@ -58,6 +71,12 @@ export function createApp(deps: AppDeps): { app: express.Express; policies: Poli
     authAdmin: deps.authAdmin,
     ai: deps.ai ?? null,
     aiBudgetUsd: deps.aiBudgetUsd ?? 25,
+    practiceInstagram: deps.practiceInstagram,
+    instagram: deps.instagram,
+    livePhotoAdvice: deps.livePhotoAdvice,
+    liveFeedReview: deps.liveFeedReview,
+    liveReferenceImages: deps.liveReferenceImages,
+    evaluationMaxCalls: deps.evaluationMaxCalls,
     aiLimit,
     media: deps.media,
   });
@@ -65,11 +84,15 @@ export function createApp(deps: AppDeps): { app: express.Express; policies: Poli
     windowMs: FIVE_MINUTES,
     max: 300,
     ...deps.rateLimits?.perIp,
-    key: (req) => `ip:${req.ip ?? 'unknown'}`,
+    key: (req) => {
+      const address = req.ip;
+      return `ip:${address && isIP(address) ? address : req.socket.remoteAddress ?? 'unknown'}`;
+    },
   });
   const perUser = rateLimit({ windowMs: FIVE_MINUTES, max: 300, ...deps.rateLimits?.perUser });
   // Limit by IP before verifying tokens (cheap protection against floods), then per user.
-  app.use('/api', perIp, authenticate(deps.authenticator), perUser, policies.router);
+  app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); },
+    perIp, authenticate(deps.authenticator), perUser, policies.router);
 
   app.use(notFound);
   app.use(errorHandler);

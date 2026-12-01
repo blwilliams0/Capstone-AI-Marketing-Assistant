@@ -1,0 +1,111 @@
+.pipa-glass {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  isolation: isolate;
+  pointer-events: none;
+  margin-inline: auto;
+}
+.pipa-glass--advisor { width: min(100%, 24rem, 54dvh); }
+.pipa-handoff { position: relative; width: min(100%, 25rem, 56dvh); margin-inline: auto; }
+
+.pipa-glass-still, .pipa-glass-layers, .pipa-glass-wisp, .pipa-glass-breath, .pipa-glass-light {
+  position: absolute;
+  inset: 0;
+}
+.pipa-glass img { position: absolute; max-width: none; }
+.pipa-glass-placeholder { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+.pipa-glass-layers { visibility: hidden; }
+.pipa-glass[data-live="true"] .pipa-glass-layers { visibility: visible; }
+.pipa-glass[data-live="true"] .pipa-glass-still { visibility: hidden; }
+.pipa-glass--welcome .pipa-glass-layers { animation: pipa-orb-gather 780ms cubic-bezier(.19,.66,.22,1) both; }
+.pipa-glass--welcome[data-live="false"] .pipa-glass-still { animation: pipa-orb-gather 780ms ease-out both; }
+@keyframes pipa-orb-gather {
+  from { opacity: .18; transform: scale(.90); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.pipa-glass-breath, .pipa-glass-wisp, .pipa-glass-light, .pipa-handoff-art {
+  transform-origin: var(--pipa-anchor-x) var(--pipa-anchor-y);
+}
+.pipa-glass-breath {
+  animation: pipa-orb-breath 5.8s ease-in-out infinite;
+  transition: scale .54s ease, filter .56s ease;
+  scale: 1;
+}
+.pipa-glass[data-introducing="true"] .pipa-glass-breath {
+  scale: 1.045;
+  filter: brightness(1.12) saturate(1.045);
+}
+@keyframes pipa-orb-breath {
+  0%, 100% { transform: translate(-.2%, .22%) scale(.989, .994); }
+  46% { transform: translate(.25%, -.52%) scale(1.017, 1.012); }
+  73% { transform: translate(.02%, -.17%) scale(1.002, 1.006); }
+}
+
+[data-light="inner-blue"] { animation: pipa-orb-light-blue 6.4s -1.5s ease-in-out infinite; }
+[data-light="inner-ivory"] { animation: pipa-orb-light-ivory 9.4s -3.2s ease-in-out infinite; }
+@keyframes pipa-orb-light-blue {
+  0%, 100% { transform: translate(-1.2%, .7%) rotate(-5deg); opacity: .24; }
+  53% { transform: translate(2.2%, -1.6%) rotate(8deg); opacity: .85; }
+}
+@keyframes pipa-orb-light-ivory {
+  0%, 100% { transform: translate(-1%, -.4%) rotate(6deg); opacity: .72; }
+  44% { transform: translate(1.9%, 1.3%) rotate(-4deg); opacity: .22; }
+  74% { opacity: .49; }
+}
+
+.pipa-glass-wisp { animation: pipa-orb-wisp var(--period) var(--phase) ease-in-out infinite; }
+/* A clockwise arc, counter arc or push and return, each at a different phase. */
+[data-wisp="wisp-01"] { --period: 8.8s; --phase: -2s; --x: -3%; --y: -.8%; --r: 8deg; --return-x: 1.4%; --return-y: 2.3%; --return-r: -3deg; --low: .49; --high: .91; }
+[data-wisp="wisp-02"] { --period: 6.3s; --phase: -4s; --x: 1.1%; --y: -3.2%; --r: -10deg; --return-x: -1.5%; --return-y: 1.7%; --return-r: 4deg; --low: .55; --high: .96; }
+[data-wisp="wisp-03"] { --period: 10.7s; --phase: -5s; --x: 1.3%; --y: -2.2%; --r: 6deg; --return-x: -.7%; --return-y: 2.5%; --return-r: -6deg; --low: .42; --high: .88; }
+[data-wisp="wisp-04"] { --period: 7.6s; --phase: -1.5s; --x: 3.1%; --y: -1.8%; --r: -8deg; --return-x: -1.8%; --return-y: .6%; --return-r: 6deg; --low: .52; --high: .96; }
+[data-wisp="wisp-05"] { --period: 5.4s; --phase: -3.4s; --x: 2.4%; --y: 1.5%; --r: 10deg; --return-x: -1.2%; --return-y: -1.9%; --return-r: -5deg; --low: .45; --high: .86; }
+[data-wisp="wisp-06"] { --period: 9.2s; --phase: -6s; --x: -3.6%; --y: 1.4%; --r: -7deg; --return-x: 1.2%; --return-y: -2.6%; --return-r: 5deg; --low: .47; --high: .93; }
+[data-wisp="wisp-07"] { --period: 6.9s; --phase: -4.6s; --x: -1.3%; --y: 2.3%; --r: 7deg; --return-x: 1.8%; --return-y: -2.2%; --return-r: -7deg; --low: .44; --high: .94; }
+[data-wisp="wisp-08"] { --period: 11.5s; --phase: -2.5s; --x: .8%; --y: 2.2%; --r: 8deg; --return-x: -.8%; --return-y: -2%; --return-r: -5deg; --low: .56; --high: .95; }
+[data-wisp="wisp-09"] { --period: 8.1s; --phase: -4.1s; --x: 1.8%; --y: 2.7%; --r: -10deg; --return-x: -1.3%; --return-y: -1.9%; --return-r: 4deg; --low: .42; --high: .92; }
+[data-wisp="wisp-10"] { --period: 9.9s; --phase: -7s; --x: 3.3%; --y: .9%; --r: 8deg; --return-x: -2.1%; --return-y: -1.7%; --return-r: -6deg; --low: .46; --high: .9; }
+@keyframes pipa-orb-wisp {
+  0%, 100% { transform: translate(var(--return-x), var(--return-y)) rotate(var(--return-r)) scale(.965, .98); opacity: var(--low); }
+  49% { transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(1.045, 1.015); opacity: var(--high); }
+  77% { transform: translate(0, .3%) rotate(.4deg) scale(1.004, .99); }
+}
+.pipa-glass[data-paused="true"] * { animation-play-state: paused; }
+
+.pipa-handoff-marker {
+  position: absolute;
+  left: var(--pipa-anchor-x);
+  top: var(--pipa-anchor-y);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0;
+}
+.pipa-handoff[data-handoff="true"] .pipa-handoff-art { animation: pipa-orb-contract var(--pipa-handoff-duration) both; }
+.pipa-handoff[data-handoff="true"] .pipa-handoff-marker { animation: pipa-orb-glide var(--pipa-handoff-duration) both; }
+.pipa-handoff[data-handoff="true"] .pipa-glass-wisp img {
+  animation: pipa-orb-release var(--pipa-handoff-duration) both;
+}
+@keyframes pipa-orb-release {
+  0% { opacity: 1; }
+  18% { opacity: .9; }
+  57%, 100% { opacity: 0; }
+}
+@keyframes pipa-orb-contract {
+  0% { transform: scale(1); filter: brightness(1); opacity: 1; animation-timing-function: ease-out; }
+  16% { transform: scale(1.055); filter: brightness(1.15); opacity: 1; animation-timing-function: cubic-bezier(.43,.08,.24,1); }
+  66% { transform: scale(var(--pipa-handoff-scale)); filter: brightness(1.05); opacity: 1; }
+  77%, 100% { transform: scale(var(--pipa-handoff-scale)); filter: brightness(1.05); opacity: 0; }
+}
+@keyframes pipa-orb-glide {
+  0%, 64% { transform: translate(-50%, -50%); opacity: 0; }
+  76% { transform: translate(-50%, -50%); opacity: 1; animation-timing-function: cubic-bezier(.42,0,.22,1); }
+  100% { transform: translate(calc(-50% + clamp(62px, 22vw, 136px)), -50%); opacity: 1; }
+}
+.pipa-chat-avatar { display: block; flex: none; width: 2.25rem; height: 2.25rem; object-fit: contain; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pipa-glass *, .pipa-handoff *, .pipa-chat-avatar { animation: none !important; transition: none !important; }
+  .pipa-glass[data-live="true"] .pipa-glass-layers { visibility: hidden; }
+  .pipa-glass[data-live="true"] .pipa-glass-still { visibility: visible; }
+}

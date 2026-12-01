@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { MeResponse, Role } from '@the-pocket/shared';
+import { startPracticeVisit } from './onboarding/storage';
 
 const MOCK_KEY = 'the-pocket-mock-role';
 
@@ -32,6 +33,8 @@ export const supabase: SupabaseClient | null =
 
 type Status = 'loading' | 'signed_out' | 'needs_password' | 'ready' | 'no_access' | 'error';
 
+type ApiOptions = { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal };
+
 interface AuthState {
   status: Status;
   me: MeResponse | null;
@@ -44,7 +47,7 @@ interface AuthState {
   sendResetLink(email: string): Promise<string | null>;
   setPassword(password: string): Promise<string | null>;
   signOut(): Promise<void>;
-  apiFetch(path: string, init?: { method?: string; body?: unknown }): Promise<Response>;
+  apiFetch(path: string, init?: ApiOptions): Promise<Response>;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -73,16 +76,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const needsPassword = useRef(arrivedToSetPassword && !__MOCK_AUTH__);
   const meRef = useRef<MeResponse | null>(null);
 
-  const apiFetch = useCallback(async (path: string, init?: { method?: string; body?: unknown }) => {
+  const apiFetch = useCallback(async (path: string, init?: ApiOptions) => {
     const token = await currentToken();
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...init?.headers };
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (init?.body !== undefined) headers['Content-Type'] = 'application/json';
+    const body = init?.body;
+    if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? body.type : 'application/json';
     try {
       return await fetch(`${__API_URL__}${path}`, {
         method: init?.method ?? 'GET',
+        cache: 'no-store',
+        signal: init?.signal,
         headers,
-        body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+        body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch {
       // Network failure (server stopped, Wi-Fi dropped): answer like an error response, so every
@@ -156,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       signInMock(role) {
         if (!__MOCK_AUTH__) return; // compiled out of production builds
+        startPracticeVisit();
         sessionStorage.setItem(MOCK_KEY, role);
         void loadMe();
       },
@@ -199,8 +206,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 /** Reads a JSON error body from the API in a consistent, user-friendly way. */
 export async function readError(res: Response): Promise<string> {
   try {
-    const body = (await res.json()) as { error?: string; problems?: { field: string; message: string }[] };
+    const body = (await res.json()) as { error?: string; reason?: string; requestId?: string; problems?: { field: string; message: string }[] };
     if (body.problems?.length) return `${body.error ?? 'Invalid input.'} ${body.problems.map((p) => `${p.field}: ${p.message}`).join('; ')}`;
+    if ((body.reason === 'provider_invalid_request' || body.reason === 'provider_schema') && body.requestId) {
+      return `${body.error ?? 'The AI request was rejected.'} Request ID ${body.requestId}.`;
+    }
     return body.error ?? `Request failed (${res.status}).`;
   } catch {
     return `Request failed (${res.status}).`;

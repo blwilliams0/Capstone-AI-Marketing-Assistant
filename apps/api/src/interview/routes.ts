@@ -1,3 +1,4 @@
+import { handleAiError } from '../ai/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import {
@@ -9,7 +10,7 @@ import {
   updateInterviewSchema,
   uploadTranscriptSchema,
 } from '@the-pocket/shared';
-import { AiUnavailableError, type AiDeps } from '../ai/assistant.js';
+import { type AiDeps } from '../ai/assistant.js';
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
 import {
@@ -30,22 +31,11 @@ import {
 const sessionParam = z.object({ sessionId: z.string().uuid() });
 const fail = (res: Response, status: number, error: string, reason: string) => res.status(status).json({ error, reason });
 
-const AI_UNAVAILABLE: Record<AiUnavailableError['reason'], [number, string]> = {
-  disabled: [503, 'The AI assistant is not set up. You can still record answers and draft rules by hand.'],
-  budget: [503, "This month's AI budget has been reached. Answers are still saved."],
-  provider_error: [502, 'The AI is not responding right now. Your answers are saved; please try again in a minute.'],
-};
-
 async function withAi(res: Response, fn: () => Promise<void>) {
   try {
     await fn();
   } catch (err) {
-    if (err instanceof AiUnavailableError) {
-      const [status, message] = AI_UNAVAILABLE[err.reason];
-      fail(res, status, message, err.reason);
-      return;
-    }
-    throw err;
+    if (!handleAiError(err, res)) throw err;
   }
 }
 

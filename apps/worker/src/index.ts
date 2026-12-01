@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createPgDb } from '@the-pocket/db';
 import { buildHandlers, REMINDER_INTERVAL_MS, runLoop, scheduleReminderScans } from './worker.js';
 
+import { configureReminderEmail } from './reminder-email.js';
+
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   console.error('DATABASE_URL is not set. The worker needs a database connection (server-side only).');
@@ -30,7 +32,7 @@ log('worker started');
 const schedule = () => scheduleReminderScans(db).catch((err: unknown) => log(`could not schedule reminders: ${err instanceof Error ? err.message : String(err)}`));
 await schedule();
 const timer = setInterval(() => void schedule(), Math.min(REMINDER_INTERVAL_MS, 5 * 60 * 1000));
-await runLoop(db, workerId, buildHandlers(db), { pollIntervalMs, signal: controller.signal, log });
+await runLoop(db, workerId, buildHandlers(db, configureReminderEmail(process.env)), { pollIntervalMs, signal: controller.signal, log });
 clearInterval(timer);
 await db.close();
 log('worker stopped');

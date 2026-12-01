@@ -236,8 +236,7 @@ export async function suggestFollowUp(deps: AiDeps, actor: AuthContext, sessionI
   const ai = await guard(deps, actor, 'interview');
   const transcript = answers.map((a) => `Q: ${oneLine(a.questionText)}\nA: ${a.answer.replace(/[<>]/g, '')}`).join('\n\n');
   const prompt = `<interview_excerpt>\n${transcript}\n</interview_excerpt>\n\nThe interview guide suggests this follow-up, if useful: "${q.followUp ?? ''}"\nSuggest the next follow-up question.`;
-  const res = await callProvider(deps, actor, 'interview', ai, () =>
-    ai.structured({
+  const res = await callProvider(deps, actor, 'interview', ai, (dispatch) => dispatch.structured({
       system: INTERVIEW_FOLLOW_UP_SYSTEM,
       documents: [],
       prompt,
@@ -382,8 +381,7 @@ export async function extractProposals(deps: AiDeps, actor: AuthContext, session
     'Write the proposed brand rules and facts now.',
   ].join('\n');
 
-  const res = await callProvider(deps, actor, 'extract', ai, () =>
-    ai.structured({
+  const res = await callProvider(deps, actor, 'extract', ai, (dispatch) => dispatch.structured({
       system: INTERVIEW_EXTRACT_SYSTEM,
       documents: docs,
       prompt,
@@ -619,8 +617,7 @@ export async function fillFromTranscript(
     "Copy the interviewee's own words under the questions they answer.",
   ].join('\n');
 
-  const res = await callProvider(deps, actor, 'interview', ai, () =>
-    ai.structured({
+  const res = await callProvider(deps, actor, 'interview', ai, (dispatch) => dispatch.structured({
       system: INTERVIEW_TRANSCRIPT_SYSTEM,
       documents: [],
       prompt,

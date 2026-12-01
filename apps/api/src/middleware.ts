@@ -1,11 +1,14 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import type { Authenticator } from './auth/authenticator.js';
 
+export const requestScope = new AsyncLocalStorage<string>();
+
 export const requestId: RequestHandler = (req, res, next) => {
   req.requestId = randomUUID();
   res.setHeader('X-Request-Id', req.requestId);
-  next();
+  requestScope.run(req.requestId, next);
 };
 
 /** One structured line per request. Never logs headers, bodies or query strings. */
