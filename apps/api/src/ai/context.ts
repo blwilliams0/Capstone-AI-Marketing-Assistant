@@ -68,14 +68,15 @@ export async function buildContext(
   for (const h of hits) {
     if (added >= limits.maxSections) break;
     if (included.has(h.versionId)) continue; // already included in full
-    const tokens = estimateTokens(h.body);
+    const text = h.sourceNote ? `${h.body}\n\n(Source: ${h.sourceNote})` : h.body;
+    const tokens = estimateTokens(text);
     if (used + tokens > limits.sectionTokenBudget) continue;
     used += tokens;
     added += 1;
     docs.push({
       key: `D${docs.length + 1}`,
       title: `${h.title} — ${h.heading}`,
-      text: h.body,
+      text,
       versionId: h.versionId,
       kind: h.kind,
       core: false,

@@ -16,13 +16,15 @@ Base URL in development: `http://localhost:3000`. All routes under `/api` requir
 | `GET /api/knowledge` | `knowledge.view` | The library. People who can propose also see pending proposals and retired items; viewers see only approved, current items. |
 | `GET /api/knowledge/brand-core` | `knowledge.view` | What the assistant always receives: approved, current, unexpired brand rules and facts marked for the core, with word count and limit. |
 | `GET /api/knowledge/search?q=...&limit=8` | `knowledge.view` | Full-text search over sections of approved, current content only. |
-| `GET /api/knowledge/:itemId` | `knowledge.view` | Version history (viewers: approved and superseded only). |
+| `GET /api/knowledge/:itemId` | `knowledge.view` | Version history. Viewers see approved and superseded versions and receive 404 for proposal-only items. |
 | `POST /api/knowledge` | `knowledge.propose` | New item `{ kind, title, body, sourceNote?, expiresAt? }`. Always saved as a proposal. |
 | `POST /api/knowledge/:itemId/versions` | `knowledge.propose` | Propose a change `{ body, sourceNote?, expiresAt? }`. The approved version stays in use until the change is approved. |
 | `POST /api/knowledge/versions/:versionId/approve` | `brand.approve` (admin) | Approve exactly that version `{ note?, confirmSelfApproval? }`. Supersedes the previous approved version. Your own proposal needs `confirmSelfApproval: true` (409 otherwise) and is audited as self-approved. 409 if expired or the brand core would exceed its limit. |
 | `POST /api/knowledge/versions/:versionId/reject` | `brand.approve` (admin) | Reject `{ note }` (reason required). |
 | `POST /api/knowledge/:itemId/retire` | `brand.approve` (admin) | Stop using an item `{ reason }`. Cannot be undone. |
 | `POST /api/knowledge/:itemId/brand-core` | `brand.approve` (admin) | `{ inBrandCore }`. Only brand rules and facts. |
+
+Brand package imports are performed with the authorized operator CLI. There is no public import endpoint. [Private import and repeat-run procedure](BRAND_INTELLIGENCE.md#storage-and-repeatable-import)
 
 | `GET /api/assistant/status` | any member | `{ available, provider }`: `anthropic`, `mock` (practice mode, development only) or `disabled`. |
 | `POST /api/assistant/ask` | `assistant.use` | `{ question, conversationId? }` → answer, cited sources (approved knowledge versions), what the assistant was given. Stored in the asker's own conversation. |

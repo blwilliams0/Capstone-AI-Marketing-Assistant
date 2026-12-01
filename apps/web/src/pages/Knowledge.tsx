@@ -1,5 +1,5 @@
 import { VisualStandards } from '../visual/VisualStandards';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   KNOWLEDGE_KIND_LABELS,
@@ -33,6 +33,16 @@ const ORIGIN_LABELS: Record<KnowledgeVersionView['origin'], string> = {
 };
 
 const fmt = (iso: string) => new Date(iso).toLocaleString();
+const setupTopics = [
+  ['Marketing priorities', 'What one or two marketing priorities should the team focus on now?'],
+  ['Customer audiences', 'Which guests or dining occasions should current campaigns focus on?'],
+  ['Staff capacity', 'Who can contribute and how much time can the team spend on marketing?'],
+  ['Channel responsibilities', 'Who currently owns each channel or approves work for it?'],
+  ['Content frequency', 'What publication rhythm can staff realistically sustain?'],
+  ['Performance information', 'Which aggregate measurements are available, and who can verify them?'],
+  ['Campaigns and opportunities', 'Which campaigns, dates or upcoming opportunities should staff plan around?'],
+] as const;
+type ProposalPrefill = { title: string; body: string; setupQuestion?: string };
 
 export function Knowledge() {
   const { me, apiFetch } = useAuth();
@@ -43,17 +53,18 @@ export function Knowledge() {
   const [core, setCore] = useState<BrandCore | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(() => params.get('proposal') === '1');
   const [learningIds, setLearningIds] = useState<string[]>([]);
   const [learningPatterns, setLearningPatterns] = useState<LearningPattern[]>([]);
   const [learningStatus, setLearningStatus] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
-  const [prefill, setPrefill] = useState<{ title: string; body: string }>();
+  const [prefill, setPrefill] = useState<ProposalPrefill>();
   const [onlyLearnings, setOnlyLearnings] = useState(false);
   const [search, setSearch] = useState('');
 
   const canPropose = me?.capabilities.includes('knowledge.propose') ?? false;
   const canApprove = me?.capabilities.includes('brand.approve') ?? false;
+  const canExplore = me?.capabilities.includes('assistant.use') ?? false;
 
   const load = useCallback(async () => {
     const [a, b] = await Promise.all([apiFetch('/api/knowledge'), apiFetch('/api/knowledge/brand-core')]);
@@ -102,9 +113,12 @@ export function Knowledge() {
   }
 
   const query = search.trim().toLowerCase();
-  const shown = (items ?? []).filter((item) =>
-    item.kind === kind && (!onlyLearnings || learningIds.includes(item.id)) && (!query || item.title.toLowerCase().includes(query) || item.current?.body.toLowerCase().includes(query)),
-  );
+  const shown = (items ?? []).filter((item) => {
+    if (item.kind !== kind || (onlyLearnings && !learningIds.includes(item.id))) return false;
+    const versions = [item.current, ...item.pending];
+    return !query || item.title.toLowerCase().includes(query) || versions.some((version) =>
+      version && [version.body, version.sourceNote].some((text) => text?.toLowerCase().includes(query)));
+  });
   const pendingCount = (k: KnowledgeKind) => (items ?? []).filter((i) => i.kind === k && i.pending.length > 0).length;
 
   return (
@@ -113,7 +127,7 @@ export function Knowledge() {
         <div>
           <h1 data-tour="knowledge" className="text-2xl font-semibold">Brand Studio</h1>
           <p className="text-sm text-stone-600">
-            Only approved, current items are used by the assistant. Proposals wait here until an administrator approves the exact wording.
+            Advisor uses approved, current knowledge. You can explore a proposal separately as working evidence while it waits for approval.
           </p>
         </div>
         {canPropose && (
@@ -131,9 +145,36 @@ export function Knowledge() {
       )}
       {error && <Alert kind="error">{error}</Alert>}
       {notice && <Alert kind="success">{notice}</Alert>}
+      {canApprove && items && <details className="rounded-lg border border-studio-linen bg-studio-pearl p-4">
+        <summary className="cursor-pointer font-semibold">Optional marketing setup</summary>
+        <p className="mb-3 mt-2 text-sm">Choose one topic to answer when you are ready. Each answer becomes a proposal you can revise or approve here.</p>
+        <ul className="flex flex-wrap gap-2">
+          {setupTopics.map(([topic, question]) => {
+            const title = `Marketing setup: ${topic}`;
+            const existing = items.find((item) => item.title === title && item.kind === 'strategy' && !item.retired);
+            return <li key={topic}><button type="button" className={secondaryButtonClass} onClick={() => {
+              setOnlyLearnings(false);
+              setParams({ kind: 'strategy' });
+              setSearch(existing ? title : '');
+              setPrefill(existing ? undefined : { title, body: '', setupQuestion: question });
+              setAdding(!existing);
+            }}>{topic}{existing ? ' · Review' : ''}</button></li>;
+          })}
+        </ul>
+      </details>}
+      {adding && canPropose && (
+        <AddForm
+          key={prefill?.title ?? 'blank'}
+          prefill={prefill}
+          initialKind={kind}
+          onSubmit={async (body) => {
+            if (await act('/api/knowledge', body, 'Saved as a proposal. An administrator needs to approve it before the assistant uses it.')) setAdding(false);
+          }}
+        />
+      )}
       <VisualStandards propose />
       {canApprove && <button type="button" className={secondaryButtonClass} aria-pressed={onlyLearnings}
-        onClick={() => { setOnlyLearnings(!onlyLearnings); setParams({ kind: 'brand_rule' }); }}>
+        onClick={() => { setOnlyLearnings(!onlyLearnings); setSearch(''); setParams({ kind: 'brand_rule' }); }}>
         {onlyLearnings ? 'Show all brand rules' : 'Review staff learning proposals'}
       </button>}
 
@@ -163,23 +204,12 @@ export function Knowledge() {
           }}>Edit as proposal</button>}
         </section>)}</PipaResponse></div>}
       </Card>}
-      {adding && (
-        <AddForm
-          key={prefill?.title ?? "blank"}
-          prefill={prefill}
-          initialKind={kind}
-          onSubmit={async (body) => {
-            if (await act('/api/knowledge', body, 'Saved as a proposal. An administrator needs to approve it before the assistant uses it.')) setAdding(false);
-          }}
-        />
-      )}
-
       <div className="flex flex-wrap gap-2 border-b border-stone-200">
         {KNOWLEDGE_KINDS.map((k) => (
           <button
             aria-pressed={k === kind}
             key={k}
-            onClick={() => { setOnlyLearnings(false); setParams({ kind: k }); }}
+            onClick={() => { setOnlyLearnings(false); setSearch(''); setParams({ kind: k }); }}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${k === kind ? 'border-stone-900 font-medium' : 'border-transparent text-stone-600'}`}
           >
             {KNOWLEDGE_KIND_LABELS[k].name}
@@ -197,15 +227,18 @@ export function Knowledge() {
       {items && shown.length === 0 && <p className="text-sm text-stone-500">{query ? 'No items match this filter.' : 'Nothing here yet.'}</p>}
       <div className="space-y-4">
         {shown.map((item) => (
-          <ItemCard key={item.id} item={item} canPropose={canPropose} canApprove={canApprove} myId={me?.userId ?? ''} act={act} />
+          <ItemCard key={item.id} item={item} canPropose={canPropose} canApprove={canApprove} canExplore={canExplore} myId={me?.userId ?? ''} act={act} />
         ))}
       </div>
+      {me?.capabilities.includes('interview.conduct') &&
+        <Link to="/interviews" className="text-sm underline">Brand interview records</Link>}
     </div>
   );
 }
 
-function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKind; prefill?: { title: string; body: string }; onSubmit: (body: object) => Promise<void> }) {
-  const [kind, setKind] = useState<KnowledgeKind>(initialKind);
+function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKind; prefill?: ProposalPrefill; onSubmit: (body: object) => Promise<void> }) {
+  const setupQuestion = prefill?.setupQuestion;
+  const [kind, setKind] = useState<KnowledgeKind>(setupQuestion ? 'strategy' : initialKind);
   const [title, setTitle] = useState(prefill?.title ?? '');
   const [body, setBody] = useState(prefill?.body ?? '');
   const [sourceNote, setSourceNote] = useState('');
@@ -240,10 +273,11 @@ function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKin
 
   return (
     <Card title="Add to the knowledge library">
+      {setupQuestion && <p className="mb-3 text-sm font-medium">{setupQuestion}</p>}
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-sm font-medium">
           Type
-          <select className={inputClass} value={kind} onChange={(e) => setKind(e.target.value as KnowledgeKind)}>
+          <select className={inputClass} value={kind} disabled={Boolean(setupQuestion)} onChange={(e) => setKind(e.target.value as KnowledgeKind)}>
             {KNOWLEDGE_KINDS.map((k) => (
               <option key={k} value={k}>
                 {KNOWLEDGE_KIND_LABELS[k].name}
@@ -254,7 +288,7 @@ function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKin
         </label>
         <label className="block text-sm font-medium">
           Title
-          <input className={inputClass} required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input className={inputClass} required maxLength={200} value={title} readOnly={Boolean(setupQuestion)} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label className="block text-sm font-medium">
           Text
@@ -298,7 +332,8 @@ function VersionText({ v }: { v: KnowledgeVersionView }) {
       )}
       <p className="text-xs text-stone-500">
         Version {v.version} · {ORIGIN_LABELS[v.origin]} · proposed by {v.proposedBy.name} {fmt(v.proposedAt)}
-        {v.decidedBy && v.status !== 'proposed' && ` · approved by ${v.decidedBy.name} ${fmt(v.decidedAt!)}`}
+        {v.decidedBy && v.decidedAt && ` · ${v.status === 'rejected' ? 'rejected' : 'approved'} by ${v.decidedBy.name} ${fmt(v.decidedAt)}`}
+        {v.decisionNote && ` · Decision note: ${v.decisionNote}`}
         {v.sourceNote && ` · Source: ${v.sourceNote}`}
         {v.expiresAt && ` · ${v.expired ? 'Expired' : 'Expires'} ${fmt(v.expiresAt)}`}
       </p>
@@ -310,22 +345,39 @@ function ItemCard({
   item,
   canPropose,
   canApprove,
+  canExplore,
   myId,
   act,
 }: {
   item: KnowledgeItemView;
   canPropose: boolean;
   canApprove: boolean;
+  canExplore: boolean;
   myId: string;
   act: (path: string, body: object, success: string) => Promise<boolean>;
 }) {
+  const { apiFetch } = useAuth();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [versions, setVersions] = useState<KnowledgeVersionView[]>();
+  const [historyError, setHistoryError] = useState('');
+  useEffect(() => {
+    if (!historyOpen) return;
+    const abort = new AbortController();
+    setHistoryError('');
+    void apiFetch(`/api/knowledge/${item.id}`, { signal: abort.signal }).then(async (response) => {
+      if (!response.ok) throw new Error(await readError(response));
+      const data = await response.json() as { versions: KnowledgeVersionView[] };
+      if (!abort.signal.aborted) setVersions(data.versions);
+    }).catch((error: unknown) => {
+      if (!abort.signal.aborted) setHistoryError(error instanceof Error ? error.message : 'Could not load version history.');
+    });
+    return () => abort.abort();
+  }, [apiFetch, historyOpen, item]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.current?.body ?? '');
   const [sourceNote, setSourceNote] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
-  /** Opens the edit box filled from the CURRENT approved version (not stale text from earlier). */
-  const startEditing = () => {
-    const cur = item.current;
+  const startEditing = (cur = item.current ?? item.pending.at(-1)) => {
     setDraft(cur?.body ?? '');
     setSourceNote(cur?.sourceNote ?? '');
     setExpiresAt(cur?.expiresAt && !cur.expired ? toLocalInput(cur.expiresAt) : '');
@@ -350,6 +402,24 @@ function ItemCard({
         <div key={p.id} className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3">
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-amber-900">Proposed change, waiting for approval</p>
           <VersionText v={p} />
+          {canPropose && !item.retired && <button type="button" className="mt-2 text-sm underline" onClick={() => startEditing(p)}>
+            Revise this proposal
+          </button>}
+          {canExplore && !item.retired && (item.kind === 'strategy' || item.kind === 'brand_rule') && <details className="mt-2 text-sm">
+            <summary className="cursor-pointer font-medium">Explore with P.I.P.A.</summary>
+            <p className="my-2">Save an excerpt and attach it in Advisor as working evidence. The proposal stays in Brand Studio for management review.</p>
+            <button type="button" className={secondaryButtonClass} onClick={() => {
+              const excerpt = p.body.slice(0, 12_000);
+              const text = `Unapproved Brand Studio proposal. Internal exploration only.\nTitle: ${item.title}\n${excerpt}${excerpt.length < p.body.length ? '\n[Excerpt ends here.]' : ''}`;
+              const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+              const anchor = document.createElement('a');
+              anchor.href = url;
+              anchor.download = `brand-proposal-${p.id.slice(0, 8)}.txt`;
+              anchor.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}>Save proposal excerpt</button>
+            <Link className="ml-3 underline" to="/assistant" state={{ draftQuestion: 'Help me evaluate the attached unapproved proposal as working evidence. Explain trade-offs, suggest one small test, and flag anything management needs to confirm.' }}>Open Advisor</Link>
+          </details>}
           {canApprove && (
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <button
@@ -442,6 +512,14 @@ function ItemCard({
           </button>
         </div>
       )}
+      <details className="mt-4 text-sm" onToggle={(event) => { setHistoryOpen(event.currentTarget.open); }}>
+        <summary className="cursor-pointer font-medium">Version history</summary>
+        {historyError && <Alert kind="error">{historyError}</Alert>}
+        {versions?.map((version) => <div className="border-t border-studio-linen py-2" key={version.id}>
+          <p className="font-medium capitalize">{version.status}</p>
+          <VersionText v={version} />
+        </div>)}
+      </details>
     </section>
   );
 }

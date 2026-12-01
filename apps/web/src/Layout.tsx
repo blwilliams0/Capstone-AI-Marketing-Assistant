@@ -31,7 +31,6 @@ const groups: { title: string; items: NavItem[] }[] = [
     { to: '/knowledge', label: 'Brand Studio', icon: 'book', needs: 'knowledge.view' },
     { to: '/visual#visual-standards', label: 'Visual Standards', icon: 'grid', needs: 'content.draft' },
     { to: '/photo-guide', label: 'Photo Guide', icon: 'photo', needs: 'content.view' },
-    { to: '/interviews', label: 'Brand Interviews', icon: 'chat', needs: 'interview.conduct' },
   ] },
   { title: 'Management', items: [
     { to: '/posts?filter=review', label: 'Approvals', icon: 'check', needs: 'post.approve' },

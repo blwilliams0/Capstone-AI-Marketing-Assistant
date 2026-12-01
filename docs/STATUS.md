@@ -1,5 +1,9 @@
 # Development Status
 
+## Brand Intelligence candidate
+
+The revised package can be imported as source-traceable Brand Studio proposals with a dry run and repeat-safe keys. Administrators can answer optional setup topics, approve revisions and retire guidance through the existing data model. Advisor keeps draft exploration separate from approved retrieval. The photography archive remains on rights hold. [Package mapping, isolated practice, and hosted handoff](BRAND_INTELLIGENCE.md)
+
 ## Accepted integration baseline
 
 The team accepted the application at `eabaf6c5951842064d132db256b1671c880c00f9` for source integration through PR #8. The owner reported passes for all six targeted live retests, including a qualitative personalization pass and a minor audience-classification finding. The annotated `integration-baseline-2026-11-30` tag identifies the new `main` baseline once the merge and post-merge checks pass. Hosted deployment and client acceptance remain separate. [PR #8](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/8) · [Owner evidence and remaining work](ACCEPTANCE_REMEDIATION.md#final-owner-acceptance)

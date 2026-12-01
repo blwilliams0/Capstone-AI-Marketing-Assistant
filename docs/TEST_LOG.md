@@ -1,5 +1,13 @@
 # Test Log
 
+## November 30, 2026 Brand Intelligence gate
+
+- Build, typecheck and ESLint passed. The production guard checked 55 files, including install metadata and the network-only service worker. Vite retains its existing main-chunk warning. The full suite passed 329 tests. The final focused API and photographic suite passed 37 tests after the last prompt change. The three standalone launcher checks passed.
+- Disposable PostgreSQL 17.11 applied all 40 migrations from empty and 30 on the 010 upgrade fixture. The 040 fixture needed zero. Reruns applied zero, retained the seeded records, and passed RLS and direct-grant assertions. This change adds no migration.
+- The revised private manifest dry run proposed 19 new keys without writing. Apply created 19 proposals and their provenance markers. A rerun flagged all 19 as already imported. A mismatched local cluster directory blocked apply. The synthetic provider-spy and API tests confirmed permission checks, approved retrieval, provenance, isolation, history, revocation and preservation of later management versions on reimport.
+- Desktop Chromium and a 390-pixel Viewer checked the imported private-event update, the fictional fixture approval workflow, saved setup after reload, version history, working-proposal attachment consent and explicit mock send, Advisor's proposal link and the role-gated interview access. The focused browser check caught and verified a fix for setup entered from the Facts tab. Existing Advisor recovery and cross-role acceptance scripts passed, including exact photo approvals and private conversations. [Repeatable isolated browser check](../scripts/acceptance/brand-intelligence.browser.mjs)
+- Forty evaluation prompts and the matching, separately stored rubrics were validated as fixtures. No live model judged them. The disposable browser ledger recorded zero Anthropic usage, zero evaluation calls and zero spending reservations. The original evaluation workspace and shared Supabase stayed outside the harness. Native Safari and macOS, hosted import and authorized live answers remain acceptance checks. [Brand Intelligence walkthrough](BRAND_INTELLIGENCE.md)
+
 ## November 30, 2026 final integration gate
 
 - The accepted runtime tree was `eabaf6c5951842064d132db256b1671c880c00f9`. Node 24.22.3 completed the forced build, typecheck, ESLint and the full 327-test suite. Three standalone launcher tests passed. The production scan passed across 55 files, also with `AUTH_MODE=mock` set during the production build. The suite includes role and tenant boundaries, real-auth enforcement with test identities, intercepted SDK transport, spending and reservation checks, worker delivery, migration security, and RLS. Vite retains its large main-chunk warning.

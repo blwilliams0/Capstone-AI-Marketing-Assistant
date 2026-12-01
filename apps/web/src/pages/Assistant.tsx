@@ -458,6 +458,11 @@ export function Assistant() {
                   {cursor && <button className="min-h-9 px-2 text-sm underline" type="button" disabled={moreLoading} onClick={() => void olderChats()}>{moreLoading ? 'Loading…' : 'Load older chats'}</button>}
                 </div>
               </details>
+              {me?.capabilities.includes('knowledge.propose') && (
+                <Link className="block rounded-md px-2 py-2 text-sm underline" to="/knowledge?kind=fact&proposal=1">
+                  Propose a restaurant update
+                </Link>
+              )}
               <details className="rounded-md border border-studio-ivory/45">
                 <summary className="min-h-10 cursor-pointer px-2 py-2 text-sm font-bold">Disclosure</summary>
                 <p className="px-2 pb-2 text-sm">Answers use The Pocket's approved brand rules, facts and strategy. Always check anything marked "Please confirm" before acting.</p>
