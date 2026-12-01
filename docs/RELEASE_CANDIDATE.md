@@ -1,6 +1,8 @@
 # Pocket Marketing Studio release candidate
 
-Integration branch `integration/pocket-release-candidate` contains the main baseline `c653f22b403bdbbdf719592ddc74083f91a3d364` and uses Studio `63b030e` as its authoritative application baseline. Studio was 88 commits ahead of main and zero behind on the verified remote. PRs #1–6 were already merged into the baseline. PR #7 was the open Studio draft. The initial working tree was clean and the requested integration branch name was available. Draft PR #8 starts with integration checkpoint `c272329` and carries subsequent targeted stabilization. [Findings and manual retests](ACCEPTANCE_REMEDIATION.md#final-release-stabilization)
+PR #8 carries the integrated application accepted at `eabaf6c5951842064d132db256b1671c880c00f9`. The final changes to the candidate record acceptance and launch procedures in documentation. The merge commit shown on PR #8 and the annotated `integration-baseline-2026-11-30` tag identify the resulting source baseline after post-merge verification. Original Studio PR #7 needs no separate merge because its head is already in the integration history. [PR #8](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/8) · [Final owner acceptance](ACCEPTANCE_REMEDIATION.md#final-owner-acceptance) · [Mac update and recovery](STUDIO_PREVIEW.md#update-an-existing-mac-checkout)
+
+Integration branch `integration/pocket-release-candidate` contains the original main baseline `c653f22b403bdbbdf719592ddc74083f91a3d364` and uses Studio `63b030e` as its authoritative application baseline. Studio was 88 commits ahead of the original main and zero behind on the verified remote. PRs #1–6 were already merged into that baseline. PR #7 was the open Studio draft. The initial working tree was clean and the requested integration branch name was available. PR #8 starts with integration checkpoint `c272329` and carries subsequent targeted stabilization. [Findings and manual retests](ACCEPTANCE_REMEDIATION.md#final-release-stabilization)
 
 ## Repository inventory and decisions
 
@@ -18,6 +20,10 @@ Integration branch `integration/pocket-release-candidate` contains the main base
 Studio and Blake's two branches share the exact current main commit as their merge base. The initial candidate recorded Studio in merge `6cf9079`. A provisional merge `a0c0c70` encountered conflicts in Advisor imports and conversation rendering. When Blake confirmed the branch was superseded, `fbad260` removed its app changes with a forward commit. At integration checkpoint `c272329`, the full web source matched Studio `63b030e`. Stabilization subsequently corrects Advisor navigation and photo and grounding behavior. The Render adaptation cites the original checkpoint and carries it into the current API and worker architecture.
 
 The local `work` branch also pointed at main, and the approved orb review was in another worktree. Local recovery refs are under `refs/checkpoints/pocket-release-20261130/`. The pre-integration Git bundle was verified with all eight tip refs and archive tags `archive/pipa-character-e94295f` and `archive/pipa-layered-5a6d789`. The original branches and pull requests remain available for review.
+
+## Main merge checks
+
+GitHub reported the original main as unprotected, with no repository rulesets. The accepted candidate had no pending check runs or status contexts, and the repository supports merge commits. The final acceptance diff from `eabaf6c` is documentation only. The source trees have no GitHub Actions or deployment scripts that run on a push to main. GitHub Pages was disabled. All three proposed Render services reference the integration branch with automatic deployment disabled. External hosting dashboards and private hooks were outside this repository check, and the project records hosting as a future, separately authorized task. [Verification log](TEST_LOG.md#november-30-2026-final-integration-gate) · [Deployment proposal](DEPLOYMENT.md)
 
 ## Conflict-resolution register
 
@@ -42,7 +48,9 @@ Before a future shared upgrade, verify its actual ledger, take a supported datab
 
 The isolated evaluation ceiling is 100 cumulative calls with a maximum $10 application allowance. Each request reserves its actual bounded input and output allowance. Current limits are 2,400 for Advisor structured photos, 1,800 for ordinary isolated conversation, 2,400 for ordinary Strategy, and 3,600 for mixed photo/document evidence, Strategy with a selected performance window and numbered multi-part requests. Studio photo review retains 2,350, relative editing 2,000 and Feed Planner 1,800. Photo review effort is low. Ordinary answers use medium effort, and Strategy with a selected performance window uses low effort. Prior spending, holds and explicit retry behavior carry forward.
 
-## Mac acceptance setup
+## Historical candidate acceptance setup
+
+Use the [merged main instructions](STUDIO_PREVIEW.md#update-an-existing-mac-checkout) after PR #8 merges. The commands below preserve the distinct candidate checkout used during acceptance.
 
 Stop an existing preview with **Control-C** before opening a second preview. Both launchers use the same loopback ports. Use the separate checkout below for mock practice so its fixture data stays separate from the original checkout. The one-time commands start in the existing Mac repository.
 

@@ -1,5 +1,12 @@
 # Test Log
 
+## November 30, 2026 final integration gate
+
+- The accepted runtime tree was `eabaf6c5951842064d132db256b1671c880c00f9`. Node 24.22.3 completed the forced build, typecheck, ESLint and the full 327-test suite. Three standalone launcher tests passed. The production scan passed across 55 files, also with `AUTH_MODE=mock` set during the production build. The suite includes role and tenant boundaries, real-auth enforcement with test identities, intercepted SDK transport, spending and reservation checks, worker delivery, migration security, and RLS. Vite retains its large main-chunk warning.
+- Disposable PostgreSQL 17.11 applied all 40 migrations from empty and 30 from the migration-010 fixture, preserving 16 populated tables. The existing migration-040 fixture applied zero and preserved 21 populated tables, including its budget, usage, calls and holds. Repeated runs applied zero, and RLS and direct browser grants passed. The first scratch run was missing its simulated `anon` and `authenticated` roles. Adding those roles to the harness corrected the setup. Application and migration files remained identical.
+- Desktop and phone-width Chromium passed Administrator practice sign-in and re-entry, the approved welcome, tour and reduced motion, At a Glance, Advisor history and failure recovery, attachment staging, Visual Studio and edits, Feed Planner, draft submission, exact-version approval and withdrawal/archive, Calendar's selected agenda, Brand Studio, Performance Insights, Staff Management and Settings. The additional Feed Planner check saved a named layout and reopened the exact reordered photo positions after reload. Its scratch script needed the installed image-library entry point and existing tile order before it passed. An independent worker delivered one private in-app notification and one mock email after two scans.
+- The six targeted live results came from the owner. This integration gate used mock providers, intercepted SDK transport and disposable data. The original local evaluation, shared Supabase and hosted services were outside the test harness. [Owner-observed acceptance, historical ledger and remaining findings](ACCEPTANCE_REMEDIATION.md#final-owner-acceptance)
+
 ## November 30, 2026 release stabilization
 
 - Build, typecheck, ESLint and the 55-file production bundle check passed. The production build also passed with `AUTH_MODE=mock` set. The compiled evaluation configuration accepts 100 calls. Vite retains its large main-chunk warning.

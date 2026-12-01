@@ -1,8 +1,34 @@
 # Acceptance remediation
 
+## Final owner acceptance
+
+The owner reported these live retests against the integrated `eabaf6c5951842064d132db256b1671c880c00f9` checkpoint and confirmed the team's acceptance of source integration. These observations are separate from the automated and mock checks. The original provider request IDs, token counts and exact timestamps were outside this record.
+
+| Case | Owner-observed result |
+| --- | --- |
+| 04C · Ordinary Advisor photo review | **Pass.** The response completed with a publication verdict, specific composition and lighting observations, intentional mood versus lost detail, actionable edits, Instagram and behind-the-scenes placement, and relevant ownership and staff permission checks. Guidance remained provisional where approved standards were unavailable. |
+| 04C · Follow-up and photo switching | **Pass.** Advisor discussed the earlier chef photo without another upload, distinguished the later sauce-pour photo, identified its watermark, and gave direct publishing advice without truncation. |
+| 08 · Mixed photo and document | **Pass.** The response assessed both inputs, recommended an edit and addressed rights and branding. It completed both captions and the verification section, used the fictional seasonal menu as working evidence, withheld the unconfirmed duck, and avoided unsupported identification of photographed dishes. |
+| 12B · Verified performance | **Pass with a minor finding.** The response gave all three priorities with evidence, next steps and measurement suggestions. It explained 80 first-time and 120 repeat reservations as 40% and 60% of 200 recorded segments, distinguished measured zero inquiries from unknown bookings, and avoided fabricated revenue or attribution. First-time reservations alone do not identify tourists. |
+| 10A · Continuity and attribution | **Pass.** Advisor retained “A Seat at Our Table,” no emojis and no hashtags. It initially asked the two requested questions, then provided three captions when asked to proceed, kept both speaker roles straight, and completed without unsupported restaurant facts or truncation. |
+| 10C · Personalization | **Qualitative pass.** Both replies followed the same explicit brief in separate chats. The brief, storytelling-enabled reply was consistent with a relationship-oriented approach. One paired example is limited evidence. The owner restored their original preferences. |
+
+The owner confirmed that their isolated evaluation workspace had no approved Brand Studio knowledge. Advisor's disclosures about unavailable approved guidance were consistent with that workspace. Live retrieval in a populated workspace remains a separate acceptance case. Earlier successful tests and limitations are retained below, including the need for a full manual inspection of the Studio rubric and exact unrelated photo controls.
+
+### Historical evaluation ledger snapshot
+
+The owner recorded a **$10.00** budget, **$1.8254** in known estimated spend, **$4.9276** in held reservations, and **$3.247** in remaining allowance. **74 of 100** calls were reserved, leaving **26**, with **15** unsettled reservations. These are historical in-app estimates and holds. Use the current ledger and provider invoice for current balances and charges. Existing holds, subsequent records, and the owner's local data carry forward.
+
+### Later refinements and acceptance
+
+- Keep reservation history separate from audience classification. First-time reservations alone do not identify tourists, and repeat reservations alone do not identify locals.
+- Reduce repetitive evidence disclaimers, omit an empty **Source status** heading, and prefer asking for an authorized original photograph when a watermark matters.
+- Verify approved knowledge retrieval in a populated, authorized workspace and continue qualitative personalization evaluation.
+- Complete native Windows, Safari, physical iPhone and Android, camera and installed PWA checks. Hosted acceptance also covers invitations and recovery, ingress, multi-user synchronization, actual notification delivery, private storage, backup and restoration, and approved client configuration. [Integrated release record](RELEASE_CANDIDATE.md) · [Deployment and restore requirements](DEPLOYMENT.md)
+
 ## Final release stabilization
 
-This pass starts at release candidate `c272329`. The reported Mac checkout `7325100` is an ancestor. Use draft PR #8 for manual acceptance.
+This historical pass started at release candidate `c272329`. The reported Mac checkout `7325100` is an ancestor. The owner-observed results from its subsequent retest appear above.
 
 - **04C photo review.** The available live diagnostic proves a successful HTTP response with `end_turn` followed by local output rejection. The old `output` field was the request's limit, so the identical 2,400 and Studio's 2,350 do not establish actual output usage. The SDK's transmitted schema matched the reported 26 properties, 9 optional fields, depth 4 and 3,562 bytes. It described the two-item and 200-character limits in prose. Three observations, for example, matched the provider grammar but failed the local contract. The original response body and actual output count were unavailable, so the offending field and any influence from the token ceiling remain unverified. Advisor now uses explicit slots for a verdict, visible evidence, an actionable recommendation, relevant fit, placement and checks. The SDK schema is 2,303 bytes with 21 properties and 8 optional fields. It still validates the converted result, source IDs, presets and image indexes. Diagnostics distinguish the configured limit, provider-reported output tokens and the rejection stage without storing response text. The Studio rubric, its schema and its 2,350-token allowance are preserved.
 - **Photo follow-ups.** A review saved through the structured route wrote a creative event instead of a normal message. The old photo lookup only read message photo dependencies. Advisor now finds the latest eligible ordered photo set from both routes and rechecks access. It can discuss the saved findings of a temporary render without substituting the source image for that render. Existing thread privacy, document and evidence revocation checks still apply.

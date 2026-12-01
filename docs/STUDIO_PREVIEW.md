@@ -17,19 +17,20 @@ The preview is a private practice workspace. It uses a dedicated local PostgreSQ
    node --version
    ```
 
-3. Clone the team repository after the feature branch is available on GitHub. Use your normal GitHub access if prompted. For an existing clone, run `git fetch origin` and `git switch feat/marketing-studio` from that folder.
+3. For a first-time installation, clone the team repository after [PR #8](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/8) merges. Use your normal GitHub access. For an existing clone use the [update procedure](#update-an-existing-mac-checkout), especially when it contains the live evaluation data.
 
    ```bash
    git clone https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant.git
    cd Capstone-AI-Marketing-Assistant
-   git switch feat/marketing-studio
+   git switch main
    npm ci
    ```
 
 4. Start the preview. There is no need to run `brew services start` or enter any Supabase or Claude credentials.
 
    ```bash
-   POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
+   POCKET_PREVIEW_LIVE_EVALUATION=false \
+     POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
    ```
 
 5. In Safari or Chrome open **http://127.0.0.1:5173**. Leave Terminal open while testing. Press **Control-C** there to stop the web server, API and dedicated PostgreSQL cluster. Practice data persists in the ignored `.tmp/preview` directory. Repeat step 4 whenever you want to preview. If a port is busy, stop your other development server first.
@@ -47,16 +48,33 @@ Invitations and real provider responses require their respective real services. 
 
 ## Update an existing Mac checkout
 
-Stop the running preview, open Terminal in your existing repository, then run:
+After PR #8 merges, stop the running preview with **Control-C**. Use the original repository that contains your evaluation data even if it is currently detached at `eabaf6c`. Run these commands in Terminal:
 
 ```bash
-git switch feat/marketing-studio
-git pull --ff-only origin feat/marketing-studio
-export PATH="$(brew --prefix node@24)/bin:$PATH"
-POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
+cd "$HOME/Developer/Capstone-AI-Marketing-Assistant" &&
+  git status --short &&
+  test -z "$(git status --porcelain --untracked-files=no)" &&
+  test -s .tmp/live-evaluation/postgres/PG_VERSION &&
+  git fetch origin refs/heads/main:refs/remotes/origin/main &&
+  git merge-base --is-ancestor eabaf6c origin/main &&
+  git diff --exit-code eabaf6c origin/main -- db/migrations &&
+  git switch main &&
+  git merge --ff-only origin/main &&
+  git branch --show-current &&
+  git log -1 --oneline
 ```
 
-Wait for the terminal to print the preview URL. The launcher checks the API before starting the browser app and applies new migrations to the existing practice database. This update leaves the dependency lockfile unchanged. If the folder is inside a cloud-synchronized Desktop and build performance remains poor, consider keeping the checkout in a local development directory. The cause of the original Mac delay was not established.
+Check that the branch is `main` and compare the printed commit to PR #8's merge commit. Untracked `.DS_Store` metadata can stay in place. If the tracked-edit, database or migration check stops the update, keep the existing checkout and its data intact. The lockfile is unchanged from `eabaf6c`. Reuse a current Node 24 dependency install.
+
+### Launch practice on main
+
+```bash
+export PATH="$(brew --prefix node@24)/bin:$PATH"
+POCKET_PREVIEW_LIVE_EVALUATION=false \
+  POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
+```
+
+Wait for the printed preview URL. Practice uses `.tmp/preview` and mock services. Use **Control-C** before starting a different preview on the same ports.
 
 Each deliberate practice sign-in offers the welcome again. Navigation and refresh preserve the current visit. Settings offers Replay or Resume. The demo uses the ordinary mock launcher above. The separate authorized evaluation below reopens the same local evaluation data after an update.
 
@@ -69,26 +87,43 @@ Phase 3's first launch applies migration 015. It keeps existing media and collec
 Ordinary preview still strips the Claude key and uses the existing practice data. Live evaluation requires explicit spending and credential authorization. Use fictional materials only. It uses a separate loopback-only database and media directory under `.tmp/live-evaluation`. It does not use shared Supabase or the ordinary preview's media.
 
 1. Obtain an authorized Anthropic API credential assigned to the evaluation. Keep it in your password manager, and use an approved provider-side spending limit if available.
-2. Stop the ordinary preview with **Control-C**. From the repository folder start Bash and enter the credential at the hidden prompt. The value is kept in the shell environment only.
+2. Stop the ordinary preview with **Control-C**. In the original repository confirm `test -s .tmp/live-evaluation/postgres/PG_VERSION` succeeds before starting the existing evaluation. Run the following block from Bash or Zsh. A temporary Bash process reads the credential at a hidden prompt.
 
    ```bash
-   bash
    export PATH="$(brew --prefix node@24)/bin:$PATH"
-   read -r -s -p "Authorized Anthropic key: " ANTHROPIC_API_KEY
-   printf '\n'
-   export ANTHROPIC_API_KEY
-   export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=100 AI_MONTHLY_BUDGET_USD=10
-   export AI_LIVE_PHOTO_ADVICE=false AI_LIVE_FEED_REVIEW=false AI_LIVE_REFERENCE_IMAGES=false
-   POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
+   test -s .tmp/live-evaluation/postgres/PG_VERSION && bash -c '
+     read -r -s -p "Authorized Anthropic key: " ANTHROPIC_API_KEY
+     printf "\n"
+     test -n "$ANTHROPIC_API_KEY" || exit 1
+     export ANTHROPIC_API_KEY
+     export POCKET_PREVIEW_LIVE_EVALUATION=true AI_EVALUATION_MAX_CALLS=100 AI_MONTHLY_BUDGET_USD=10
+     export AI_LIVE_PHOTO_ADVICE=false AI_LIVE_FEED_REVIEW=false AI_LIVE_REFERENCE_IMAGES=false
+     POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
+   '
    ```
 
 3. Use the printed loopback address, choose a role and open **AI Advisor**. Check that it says **Live Claude evaluation is active** before submitting fictional text. The launcher reopens the existing `.tmp/live-evaluation` database and media. The commands above select the permitted maxima for this evaluation. Lower values remain configurable through the same variables. The ceiling is cumulative. If 50 calls are already recorded, the counter continues at 50 of 100 and new dispatches still require sufficient unreserved budget. If an Administrator previously saved a lower monthly limit in **Performance Insights → AI operating costs**, that value still applies until an Administrator saves a new one.
 
    Before submitting, sign in as the mock Administrator and inspect **Performance Insights → AI operating costs**. Compare recorded evaluation calls and the configured cap, known estimates, held amounts, unknown costs and available allowance. Each new evaluation request reserves an estimate from the prepared input and capped output. Check the Anthropic Console credit balance, invoice and provider-side limit separately without sharing credentials. Known usage settles against the estimate. Unknown charges remain held in evaluation mode across month boundaries. Closing the tab or cancelling a request does not cancel a dispatched provider request.
 4. For authorized subject-photo tests, change `AI_LIVE_PHOTO_ADVICE=false` to `AI_LIVE_PHOTO_ADVICE=true` in the launch commands. For authorized reference comparisons, also set `AI_LIVE_REFERENCE_IMAGES=true`. In Brand Studio approve an eligible on-brand photo version and have the image owner explicitly allow that version for live evaluation. Current team sharing remains required. Confirm photo privacy before each edit request.
-5. To stop, press **Control-C**, run `unset ANTHROPIC_API_KEY POCKET_PREVIEW_LIVE_EVALUATION AI_EVALUATION_MAX_CALLS AI_MONTHLY_BUDGET_USD AI_LIVE_PHOTO_ADVICE AI_LIVE_FEED_REVIEW AI_LIVE_REFERENCE_IMAGES`, and start the usual preview. Advisor should say it is using practice mode. Exit the temporary Bash shell when finished.
+5. To stop, press **Control-C**. The temporary Bash process exits and its newly entered key is discarded. Restart from the explicit practice command above to see simulated replies.
 
 Do not put the credential in the repository, app interface or chat. These instructions were reviewed against the code and exercised with test providers. No paid request was sent.
+
+### Open the recovery checkpoint
+
+Stop the preview and verify that your tracked working tree is clean. Fetch the annotated source baseline and compare migrations before switching in the original checkout:
+
+```bash
+cd "$HOME/Developer/Capstone-AI-Marketing-Assistant" &&
+  test -z "$(git status --porcelain --untracked-files=no)" &&
+  git fetch origin tag integration-baseline-2026-11-30 &&
+  git diff --exit-code HEAD integration-baseline-2026-11-30 -- db/migrations &&
+  git switch --detach integration-baseline-2026-11-30 &&
+  git log -1 --oneline
+```
+
+Use the same launcher and data directories. Return with `git switch main`. Stop if the database has been upgraded beyond the checkpoint's migrations and verify compatibility first.
 
 ### Inspect unsettled evaluation reservations
 

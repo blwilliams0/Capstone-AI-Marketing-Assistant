@@ -1,8 +1,12 @@
 # Development Status
 
+## Accepted integration baseline
+
+The team accepted the application at `eabaf6c5951842064d132db256b1671c880c00f9` for source integration through PR #8. The owner reported passes for all six targeted live retests, including a qualitative personalization pass and a minor audience-classification finding. The annotated `integration-baseline-2026-11-30` tag identifies the new `main` baseline once the merge and post-merge checks pass. Hosted deployment and client acceptance remain separate. [PR #8](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/8) · [Owner evidence and remaining work](ACCEPTANCE_REMEDIATION.md#final-owner-acceptance)
+
 ## Release stabilization
 
-Draft PR #8 carries the bounded Advisor photo contract, explicit fresh-conversation selection, approved guidance retrieval, and larger isolated response allocations for mixed evidence, selected-window performance and numbered multi-part requests. The existing on-screen experience, Studio rubric, migration sequence and evaluation authorization carry forward. [Findings and exact retest checklist](ACCEPTANCE_REMEDIATION.md#final-release-stabilization)
+The stabilization checkpoint introduced the bounded Advisor photo contract, explicit fresh-conversation selection, approved guidance retrieval, and larger isolated response allocations for mixed evidence, selected-window performance and numbered multi-part requests. The existing on-screen experience, Studio rubric, migration sequence and evaluation authorization carried forward. [Findings and retest procedure](ACCEPTANCE_REMEDIATION.md#final-release-stabilization)
 
 ## Controlled release candidate
 
@@ -24,7 +28,7 @@ The feature branch removes the earlier portrait renderer, artwork, frame sheets,
 
 Major interface and decorative work is frozen. Remaining work is limited to confirmed defects, separately authorized live AI evaluation, security, reliability, deployment and client handoff. New features or redesigns require explicit owner authorization.
 
-- **Live acceptance.** Test 02 passed in the subsequent employee evaluation. Retest Advisor and Studio photo review and relative editing first, then work through the remaining cases in the current acceptance plan. Check provider usage against the existing evaluation ledger and reservations. [Evaluation plan](AI_EVALUATION.md)
+- **Live acceptance.** Test 02 and the six targeted reliability cases passed according to the owner. A full manual Studio rubric inspection, exact unrelated edit-control checks and populated approved-knowledge retrieval remain open. Check provider usage against the existing ledger before any separately authorized live run. [Evaluation plan](AI_EVALUATION.md)
 - **Staging and handoff.** Select an authorized host and owners, provision separate staging and client services, verify Auth and private media, rehearse migration, restore and rollback, and run physical-device and workflow acceptance. Finalize cost and operational ownership, staff and administrator training, and owner sign-off. [Deployment notes](DEPLOYMENT.md) · [Client initialization](CLEAN_CLIENT_INITIALIZATION.md) · [Developer handoff](DEVELOPER_HANDOFF.md)
 
 ## Earlier P.I.P.A. and conversation polish
