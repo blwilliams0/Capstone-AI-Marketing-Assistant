@@ -4,12 +4,13 @@ import type { AuthContext } from '../types.js';
 import type { Db } from '@the-pocket/db';
 import { canReplayDocumentHistory } from '../documents/routes.js';
 import { visibleAsset } from '../media/collections.js';
+import { canReplayPersonalHistory } from './conversation-recall.js';
 import { authorizedReferenceVersions } from '../media/standards.js';
 
 type EventKind = 'review' | 'recommendation' | 'derivative';
 
 export async function ownsConversation(db: Db, actor: AuthContext, id: string) {
-  return Boolean((await db.query('SELECT 1 FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3',
+  return Boolean((await db.query('SELECT 1 FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3 AND deleted_at IS NULL',
     [id, actor.restaurantId, actor.userId])).length);
 }
 
@@ -46,7 +47,7 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
   const [feed] = await db.query<{ id: string | null }>(
     'SELECT feed_evaluation_id AS id FROM conversations WHERE restaurant_id=$1 AND user_id=$2 AND id=$3', [actor.restaurantId, actor.userId, id]);
   const feedAllowed = feed && (!feed.id || (await ownedFeedEvaluations(db, actor, feed.id)).length > 0);
-  const [documentsAllowed, knowledgeAllowed, performanceAllowed, photosAllowed] = await Promise.all([
+  const [documentsAllowed, knowledgeAllowed, performanceAllowed, photosAllowed, personalHistoryAllowed] = await Promise.all([
     canReplayDocumentHistory(db, actor.restaurantId, actor.userId, id),
     canReplayKnowledge(db, actor, id),
     canReplayPerformance(db, actor, id),
@@ -55,7 +56,7 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
       WHERE m.conversation_id=$4 AND m.restaurant_id=$1
         AND (NOT $5::boolean OR NOT EXISTS (SELECT 1 FROM visual_assets a WHERE a.id=subject.id AND ${visibleAsset}))
     ) AS allowed`, [actor.restaurantId, actor.userId, actor.role === 'admin', id, actor.capabilities.includes('content.draft')]),
-
+    canReplayPersonalHistory(db, actor, id),
   ]);
   const events = await db.query<{ id: string; kind: EventKind; assetIds: string[]; payload: unknown;
     references: string[]; live: boolean; visible: boolean; createdAt: string }>(`
@@ -76,6 +77,7 @@ export async function creativeContext(db: Db, actor: AuthContext, id: string) {
     && event.references.every((version) => (event.live ? consented : eligible).has(version)));
   const withheld = [!feedAllowed && 'linked feed evaluation', !documentsAllowed && 'private document evidence',
     !knowledgeAllowed && 'an earlier-approved knowledge version', !performanceAllowed && 'performance evidence',
+    !personalHistoryAllowed && 'an earlier private conversation',
     (photosAllowed[0]?.allowed !== true || authorized.length !== events.length) && 'private photo evidence or creative findings'].filter(Boolean);
   const replay = withheld.length === 0;
   return {

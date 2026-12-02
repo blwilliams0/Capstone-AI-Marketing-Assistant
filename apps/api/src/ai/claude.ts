@@ -57,10 +57,12 @@ function earlierMessages(history: AnswerRequest['history']): Anthropic.Beta.Mess
   ]);
 }
 
+const INPUT_LIMIT = 175_000;
+
 function boundInput(text: string, documents: AiDocument[], imageAllowance = 0) {
   const bytes = Buffer.byteLength(text) + documents.reduce((sum, document) =>
     sum + Buffer.byteLength(document.text) + Buffer.byteLength(document.title) + 256, 0);
-  if (bytes + imageAllowance > 175_000) throw new ProviderInputError('Provider request exceeds the reserved context limit');
+  if (bytes + imageAllowance > INPUT_LIMIT) throw new ProviderInputError('Provider request exceeds the reserved context limit');
   // Charge a token per UTF-8 byte, with headroom for provider framing and schema processing.
   return bytes + imageAllowance + INPUT_HEADROOM;
 }
@@ -95,8 +97,11 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
       const context = req.supportingContext;
       const latest = context === undefined ? req.question : req.displayQuestion ?? req.question;
       const output = evaluation ? req.evaluationMaxTokens ?? 1800 : req.productionMaxTokens ?? 4000;
-      const input = boundInput(req.system + latest + (context ?? '') + JSON.stringify(req.history),
+      const currentInput = boundInput(req.system + latest + (context ?? '') + JSON.stringify(req.history),
         req.documents, await imageAllowance(req.images ?? []));
+      const optionalBytes = req.personalContext ? Buffer.byteLength(req.personalContext) + 64 : 0;
+      const personal = optionalBytes && currentInput - INPUT_HEADROOM + optionalBytes <= INPUT_LIMIT ? req.personalContext : undefined;
+      const input = currentInput + (personal ? optionalBytes : 0);
       const params = {
         model: CLAUDE_MODEL,
         max_tokens: output,
@@ -107,6 +112,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         messages: [...history, {
           role: 'user' as const,
           content: [...(history.length ? [] : documents), ...(context ? [{ type: 'text' as const, text: context }] : []),
+            ...(personal ? [{ type: 'text' as const, text: personal }] : []),
             ...(req.images ?? []).map(({ bytes, mediaType }) => ({
               type: 'image' as const, source: { type: 'base64' as const, media_type: mediaType, data: Buffer.from(bytes).toString('base64') },
             })), { type: 'text' as const, text: latest }],
@@ -132,7 +138,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
           }
         }
       }
-      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false, truncated: hitResponseLimit(response.stop_reason), diagnostics };
+      return { text: text.trim(), citations, usage: usageOf(response.usage), model: response.model, refused: false, truncated: hitResponseLimit(response.stop_reason), personalContextIncluded: Boolean(personal), diagnostics };
     },
 
     async structured<T>(req: StructuredRequest<T>) {

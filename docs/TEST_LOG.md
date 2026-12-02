@@ -1,5 +1,12 @@
 # Test Log
 
+## December 2 private conversation recall and floating arrow
+
+- Build, typecheck, lint, the 56-file production bundle scan and the full 340-test suite passed. The focused rerun passed 29 tests after final retrieval changes. Existing frontend chunk-size and dependency annotation warnings remain in the build output.
+- Provider spies verified default opt-out, authenticated account and workspace isolation, current-thread continuity, Pacific date phrases, unrelated queries, UTF-8 bounds, removal and revocation, deletion, and precedence of approved evidence. Proposal tests covered unsaved, pending, approved, rejected and superseded states, authorized revision and duplicate suppression. The intercepted Anthropic SDK test measured the input reservation delta for a multilingual excerpt and confirmed that it is omitted first at the ceiling.
+- Native PostgreSQL 17.11 passed a fresh 43-migration install, a populated 042-to-043 upgrade and idempotent reruns. The original message, pending exact-version proposal, evaluation call and unsettled hold in the upgrade fixture were preserved. RLS and denied direct access for the public client roles were verified.
+- Chromium exercised desktop keyboard focus, mobile touch with reduced motion, long and short replies, Show full response, source and proposal expansion, manual scrolling, restoration, simulated keyboard viewport resize, opt-in persistence and reopening an earlier discussion. Both screenshots use fictional mock practice data. Native Safari, physical devices and the owner’s one-call live follow-up are still pending. [Mac update and acceptance sequence](BRAND_REMEDIATION.md#cross-conversation-advisor-acceptance)
+
 ## December 2 Advisor evidence and reading position
 
 - The owner passed live BI-08A, B, C and E on `8d1d49b`. BI-08D retained its photo-review pass. The owner also passed the redesigned practice workflows and saved the suggested pricing update through Advisor. Cross-turn evidence drift, false cutoff language, repeated proposal offers and the completion scroll jump were the remaining findings. [Observed outcomes and two follow-up retests](BRAND_REMEDIATION.md#december-2-follow-up)

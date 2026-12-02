@@ -7,9 +7,9 @@ import { ResponseMarkdown } from './ResponseMarkdown';
 const kindName = (value: string) => KNOWLEDGE_KIND_LABELS[value as KnowledgeKind]?.name ?? value;
 const recordLink = (itemId: string) => `/knowledge?record=${encodeURIComponent(itemId)}`;
 
-export function WrittenAnswer({ text, sources, consulted, performance, fresh, onPresent }: {
+export function WrittenAnswer({ text, sources, consulted, performance, personalReferences, fresh, onPresent }: {
   text: string; sources: SourceRef[]; consulted?: AskResponse['consulted']; performance?: AskResponse['performanceEvidence'];
-  fresh: boolean; onPresent: () => void;
+  personalReferences?: string[] | null; fresh: boolean; onPresent: () => void;
 }) {
   const [copyStatus, setCopyStatus] = useState('');
   const cited = [...new Map(sources.filter(source => source.title?.trim() && source.versionId).map(source => [source.versionId, {
@@ -54,6 +54,12 @@ export function WrittenAnswer({ text, sources, consulted, performance, fresh, on
         </li>)}</ul>
       </div>}
     </details>}
+    {!!personalReferences?.length && <div className="mt-3 text-xs text-studio-muted">
+      {personalReferences.map((id, index) => <Link className="mr-3 inline-block min-h-7 underline underline-offset-2"
+        key={id} to={`/assistant?conversation=${encodeURIComponent(id)}`}>
+        {personalReferences.length === 1 ? 'Earlier conversation' : `Earlier conversation ${index + 1}`}
+      </Link>)}
+    </div>}
     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
       <button className="min-h-9 underline underline-offset-2" type="button" onClick={() => void copy()}>Copy response</button>
       <span role="status" className="text-studio-muted">{copyStatus}</span>

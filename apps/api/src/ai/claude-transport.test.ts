@@ -203,3 +203,24 @@ it('sends the bounded production allowance, keeps model defaults and uses one di
     expect(result).toMatchObject({ truncated: false, usage: { outputTokens: 23 } });
   }
 });
+
+it('reserves the added personal UTF-8 input and drops it first at the provider ceiling', async () => {
+  const request = { system: 'Fixture system', documents: [], question: 'Continue that campaign.', history: [],
+    effort: 'medium' as const, evaluationMaxTokens: 5200 as const, productionMaxTokens: 6500 as const };
+  const personalContext = 'Fictional prior work 🥐';
+  const wire = intercepted('Fixture');
+  await wire.provider.answer(request);
+  const base = wire.bounds as { input: number; output: number };
+  const withHistory = await wire.provider.answer({ ...request, personalContext });
+  expect(withHistory.personalContextIncluded).toBe(true);
+  expect(wire.bounds).toEqual({ input: base.input + Buffer.byteLength(personalContext) + 64, output: 5200 });
+  expect(JSON.stringify(wire.captured.at(-1)?.messages)).toContain(personalContext);
+  const atLimit = { ...request, displayQuestion: request.question, supportingContext: 'x'.repeat(174_900) };
+  await wire.provider.answer(atLimit);
+  const largeBase = wire.bounds;
+  const omitted = await wire.provider.answer({ ...atLimit, personalContext });
+  expect(omitted.personalContextIncluded).toBe(false);
+  expect(wire.bounds).toEqual(largeBase);
+  expect(JSON.stringify(wire.captured.at(-1)?.messages)).not.toContain(personalContext);
+  expect(wire.captured).toHaveLength(4);
+});

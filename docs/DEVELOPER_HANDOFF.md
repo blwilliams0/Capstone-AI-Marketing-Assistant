@@ -1,5 +1,7 @@
 # Developer handoff
 
+The Brand Intelligence candidate adds private Advisor recall and a populated 042-to-043 upgrade path. Verify personal recall and existing proposal status in the same preserved evaluation workspace. [Architecture, Mac update, and owner acceptance](BRAND_REMEDIATION.md#cross-conversation-advisor-acceptance)
+
 Welcome. This page is for a teammate who will write code on The Pocket AI Marketing Assistant. Read it once before your first change. It takes about 15 minutes.
 
 Start independently authorized follow-on work from the verified `main` merge in PR #8. The annotated `integration-baseline-2026-11-30` tag identifies the recoverable source baseline after post-merge verification. It retains the accepted `eabaf6c` application tree, migrations 001–040, and both authentication modes. Hosting, real sign-in and client acceptance have their own gates. [Integration record](RELEASE_CANDIDATE.md) · [Deployment prerequisites](DEPLOYMENT.md)

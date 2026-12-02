@@ -22,7 +22,36 @@ export async function readRoutineConsent(db: Db, actor: AuthContext): Promise<Ro
   return { enabled: Boolean(row), policyVersion: ROUTINE_DOCUMENT_POLICY, confirmedAt: row?.confirmedAt ?? null };
 }
 
+async function readConversationRecall(db: Db, actor: AuthContext) {
+  const rows = await db.query('SELECT 1 FROM advisor_conversation_recall WHERE restaurant_id=$1 AND user_id=$2',
+    [actor.restaurantId, actor.userId]);
+  return { enabled: rows.length > 0 };
+}
+
 export function addMemoryRoutes(router: PolicyRouter, db: Db) {
+  router.get('/assistant/conversation-recall', 'assistant.use', async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await readConversationRecall(db, req.auth!));
+  });
+
+  router.post('/assistant/conversation-recall', 'assistant.use', async (req, res) => {
+    const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose whether Advisor can remember your previous conversations.' });
+    const actor = req.auth!;
+    const { enabled } = parsed.data;
+    const state = await db.transaction(async tx => {
+      const keys = [actor.restaurantId, actor.userId];
+      const changed = enabled
+        ? await tx.query(`INSERT INTO advisor_conversation_recall (restaurant_id,user_id) VALUES ($1,$2)
+            ON CONFLICT DO NOTHING RETURNING user_id`, keys)
+        : await tx.query('DELETE FROM advisor_conversation_recall WHERE restaurant_id=$1 AND user_id=$2 RETURNING user_id', keys);
+      if (changed.length) await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, requestId: req.requestId,
+        action: enabled ? 'advisor.conversation_recall_enabled' : 'advisor.conversation_recall_disabled',
+        targetType: 'advisor_conversation_recall', targetId: actor.userId });
+      return readConversationRecall(tx, actor);
+    });
+    return res.set('Cache-Control', 'no-store').json(state);
+  });
+
   router.get('/assistant/responsible-use', 'assistant.use', async (req, res) => {
     res.json(await readRoutineConsent(db, req.auth!));
   });
@@ -76,7 +105,7 @@ export function addMemoryRoutes(router: PolicyRouter, db: Db) {
     const value = checked.data;
     const result = await db.transaction(async (tx) => {
       const relation = value.conversationId ? 'conversations' : 'visual_reviews';
-      if (!(await tx.query(`SELECT id FROM ${relation} WHERE id = $1 AND restaurant_id = $2 AND user_id = $3`,
+      if (!(await tx.query(`SELECT id FROM ${relation} WHERE id = $1 AND restaurant_id = $2 AND user_id = $3${value.conversationId ? ' AND deleted_at IS NULL' : ''}`,
         [value.conversationId ?? value.reviewId, actor.restaurantId, actor.userId])).length) return null;
       const [saved] = await tx.query<{ id: string }>(
         `INSERT INTO advisor_feedback (restaurant_id, user_id, conversation_id, visual_review_id, rating, note)

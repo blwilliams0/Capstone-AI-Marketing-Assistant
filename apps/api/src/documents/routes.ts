@@ -97,9 +97,10 @@ export function addDocumentRoutes(router: PolicyRouter, db: Db, uploadLimit: Req
     if (!id.success) return res.status(400).json({ error: 'Choose a valid attachment.' });
     const actor = req.auth!;
     const [document] = await db.query<{ name: string; content: string; blocks: DocumentBlock[] | null }>(
-      `SELECT name, left(content, 1500) AS content, blocks FROM advisor_documents
+      `SELECT name, left(content, 1500) AS content, blocks FROM advisor_documents d
        WHERE id = $1 AND restaurant_id = $2 AND owner_id = $3 AND conversation_id IS NOT NULL
-         AND expires_at > now() AND deleted_at IS NULL`, [id.data, actor.restaurantId, actor.userId]);
+         AND expires_at > now() AND deleted_at IS NULL AND EXISTS (
+        SELECT 1 FROM conversations c WHERE c.id=d.conversation_id AND c.restaurant_id=$2 AND c.user_id=$3 AND c.deleted_at IS NULL)`, [id.data, actor.restaurantId, actor.userId]);
     if (!document) return res.status(404).json({ error: 'Attachment unavailable.' });
     const excerpts = document.blocks?.slice(0, 4).map((block) => ({ ...block, text: block.text.slice(0, 500) }))
       ?? [{ location: 'Text preview', text: document.content }];

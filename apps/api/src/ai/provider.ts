@@ -33,6 +33,8 @@ export interface AnswerRequest {
   displayQuestion?: string;
   /** Supplemental evidence supplied separately from the latest employee request. */
   supportingContext?: string;
+  /** Optional private working context, dropped before current evidence at the provider limit. */
+  personalContext?: string;
   /** Selected earlier and recent turns, oldest first, as plain text. */
   history: { question: string; answer: string }[];
   /** Optional isolated evaluation allowance for a complex Advisor answer. */
@@ -49,6 +51,7 @@ export interface AnswerResult {
   model: string;
   refused: boolean;
   truncated?: boolean;
+  personalContextIncluded?: boolean;
   diagnostics?: ProviderDiagnostics;
 }
 
@@ -114,9 +117,10 @@ export function createMockAiProvider(): AiProvider {
       return {
         text: greeting ? 'Hi! How can I help?' : acknowledgment ? 'Got it.' : `[MOCK ANSWER - no AI was called] You asked: "${message.slice(0, 200)}". ${
           first ? `The most relevant approved source is "${first.title}".` : 'No approved knowledge matched this question yet.'
-        }${preview}`,
+        }${req.personalContext ? ' The earlier discussion may help with this practice request. [[H1]]' : ''}${preview}`,
+        personalContextIncluded: Boolean(req.personalContext),
         citations: first ? [{ documentKey: first.key, citedText: first.text.slice(0, 160) }] : [],
-        usage: { ...ZERO, inputTokens: Math.ceil((req.question.length + req.documents.reduce((n, d) => n + d.text.length, 0)) / 4), outputTokens: 40 },
+        usage: { ...ZERO, inputTokens: Math.ceil((req.question.length + (req.personalContext?.length ?? 0) + req.documents.reduce((n, d) => n + d.text.length, 0)) / 4), outputTokens: 40 },
         model: 'mock',
         refused: false,
       };

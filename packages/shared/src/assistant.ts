@@ -104,6 +104,7 @@ export interface AskResponse {
   answer: string;
   sources: SourceRef[];
   knowledgeSuggestions?: AdvisorKnowledgeSuggestion[];
+  personalReferences?: string[];
   performanceEvidence?: PerformanceEvidence[];
   /** Everything the assistant was given for this question (brand core first, then relevant sections). */
   consulted: ConsultedKnowledge[];

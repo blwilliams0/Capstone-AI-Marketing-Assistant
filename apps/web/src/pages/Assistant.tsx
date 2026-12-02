@@ -26,6 +26,7 @@ interface Turn {
   performanceEvidence?: AskResponse['performanceEvidence'];
   consulted?: AskResponse['consulted'];
   suggestions?: AskResponse['knowledgeSuggestions'];
+  personalReferences?: string[] | null;
   documents?: DocumentAttachment[];
   photos?: AdvisorPhoto[];
 }
@@ -44,7 +45,7 @@ interface ConversationDetails {
   feed?: { layoutId: string | null; outdated?: boolean };
   messages: { id: string; created_at: string; role: string; content: string; sources: SourceRef[];
     documentIds?: string[]; photos?: AdvisorPhoto[] | null; performanceEvidence?: AskResponse['performanceEvidence']; consulted?: AskResponse['consulted'] | null;
-    knowledgeSuggestions?: AskResponse['knowledgeSuggestions'] }[];
+    knowledgeSuggestions?: AskResponse['knowledgeSuggestions']; personalReferences?: string[] | null }[];
 }
 
 function reviewTurn(event: CreativeEvent): Turn {
@@ -59,7 +60,7 @@ function savedTurn(receipt: Receipt): Turn {
   return 'event' in result ? reviewTurn(result.event) : {
     id: result.messageId ?? receipt.id, question: submittedText(receipt), createdAt: receipt.createdAt,
     answer: result.answer, sources: result.sources, consulted: result.consulted, suggestions: result.knowledgeSuggestions,
-    performanceEvidence: result.performanceEvidence, documents: receipt.documents, photos: receipt.photos,
+    personalReferences: result.personalReferences, performanceEvidence: result.performanceEvidence, documents: receipt.documents, photos: receipt.photos,
   };
 }
 
@@ -72,7 +73,7 @@ function conversationTurns(details?: ConversationDetails): Turn[] {
     const reply = following?.role === 'assistant' ? following : undefined;
     return [{
       id: message.id, question: message.content, createdAt: message.created_at, answer: reply?.content,
-      sources: reply?.sources, consulted: reply?.consulted ?? undefined, performanceEvidence: reply?.performanceEvidence, photos: message.photos ?? undefined,
+      sources: reply?.sources, personalReferences: reply?.personalReferences, consulted: reply?.consulted ?? undefined, performanceEvidence: reply?.performanceEvidence, photos: message.photos ?? undefined,
       suggestions: reply?.knowledgeSuggestions,
       documents: message.documentIds?.flatMap((id) => {
         const file = documents.get(id);
@@ -140,6 +141,7 @@ export function Assistant() {
   const [history, setHistory] = useState<ConversationSummary[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [chatFilter, setChatFilter] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [rename, setRename] = useState<{ id: string; value: string }>();
   const [renaming, setRenaming] = useState(false);
   const [moreLoading, setMoreLoading] = useState(false);
@@ -402,6 +404,23 @@ export function Assistant() {
   const title = started ? conversationLabel(started) : 'Conversation';
   const suggestions = landing && question.trim() ? advisorSuggestions(question, canDraft, preference) : [];
 
+  async function deleteConversation() {
+    if (!conversationId || busy || opening || deleting || documentBusy || draftAttachments) return;
+    if (!window.confirm('Remove this conversation from your history? Advisor will stop recalling it. Saved Brand Studio proposals will remain.')) return;
+    setDeleting(true);
+    try {
+      const response = await apiFetch(`/api/assistant/conversations/${conversationId}/delete`, { method: 'POST' });
+      if (!response.ok) throw new Error(await readError(response));
+      setHistory(chats => chats.filter(chat => chat.id !== conversationId));
+      navigation.drafts.delete(conversationId);
+      navigation.scrollPositions.delete(conversationId);
+      if (panel.current) panel.current.open = false;
+      navigate('/assistant', { replace: true, state: freshAdvisorConversation });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not delete the conversation.');
+    } finally { setDeleting(false); }
+  }
+
   async function saveDescription() {
     if (!rename || renaming) return;
     setRenaming(true);
@@ -478,6 +497,10 @@ export function Assistant() {
                       </button><button type="button" className="shrink-0 px-1 text-xs underline" aria-label={`Edit description for ${conversationLabel(chat.created_at)}`}
                         onClick={() => setRename({ id: chat.id, value: chat.customDescription ?? chat.description ?? '' })}>Edit</button></li>)}
                   </ul>
+                  {conversationId && <button type="button" className="min-h-9 px-2 text-sm underline"
+                    disabled={busy || opening || deleting || documentBusy || draftAttachments} onClick={() => void deleteConversation()}>
+                    Delete current conversation
+                  </button>}
                   {cursor && <button className="min-h-9 px-2 text-sm underline" type="button" disabled={moreLoading} onClick={() => void olderChats()}>{moreLoading ? 'Loading…' : 'Load older chats'}</button>}
                 </div>
               </details>
@@ -503,7 +526,7 @@ export function Assistant() {
       {conversationId && feed && <Link className="shrink-0 text-sm underline" to={`/feed-planner?${new URLSearchParams({ conversation: conversationId, ...(feed.layoutId ? { layout: feed.layoutId } : {}) })}`}>
         {feed.outdated ? 'Open the current Feed Planner arrangement' : 'Return to Feed Planner'}
       </Link>}
-      <div ref={list} className="advisor-transcript min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-2"
+      <div ref={list} tabIndex={0} aria-label="Conversation messages" role="region" className="advisor-transcript min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-2"
         onWheel={scroll.yieldScroll} onPointerDown={scroll.yieldScroll}
         onKeyDown={(event) => { if (['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(event.key)) scroll.yieldScroll(); }}>
         {status?.provider === 'mock' && (
@@ -604,7 +627,7 @@ export function Assistant() {
             {t.review && conversationId && <CreativeEntry event={t.review} conversation={conversationId} fresh={fresh} onPresent={markPresented} />}
             {!assigningConversation && t.answer !== undefined && <div className="max-w-prose space-y-1 border-l border-studio-ivory px-3 py-2 text-studio-ink">
               <WrittenAnswer text={t.answer} sources={sources} consulted={t.consulted}
-                performance={t.performanceEvidence} fresh={fresh} onPresent={markPresented} />
+                performance={t.performanceEvidence} personalReferences={t.personalReferences} fresh={fresh} onPresent={markPresented} />
               {me?.capabilities.includes('knowledge.propose') && t.suggestions?.map(suggestion =>
                 <KnowledgeProposal key={suggestion.submissionId} conversationId={conversationId} suggestion={suggestion} />)}
               {canDraft && (
@@ -616,7 +639,7 @@ export function Assistant() {
           </div></div>;
         })}
 
-        {creativeEvents.length > 0 && <div className="space-y-3">
+        {creativeEvents.length > 0 && <div data-advisor-tail className="space-y-3">
           <h2 className="font-semibold">Creative work in this conversation</h2>
           {mode === 'brand_consistency' && canDraft && <Link className={secondaryButtonClass} to="/create">Open content drafting</Link>}
           {[...creativeEvents].reverse().map((event) => <CreativeEntry key={event.id} event={event} conversation={conversationId!} />)}
@@ -626,8 +649,13 @@ export function Assistant() {
         {error && <Alert kind="error">{error}</Alert>}
       </div>
       <div className="relative z-20 mx-auto w-full max-w-3xl shrink-0 pb-[env(safe-area-inset-bottom)]">
-        {scroll.showJump && <button type="button" className="absolute -top-10 right-2 z-10 min-h-8 rounded-full border border-studio-taupe bg-studio-pearl px-3 text-xs font-semibold shadow-sm"
-          onClick={scroll.jump}>Jump to latest</button>}
+        {scroll.showJump && <button type="button" aria-label="Jump to latest" title="Jump to latest"
+          className="absolute -top-12 left-1/2 z-10 grid size-10 -translate-x-1/2 place-items-center rounded-full border border-studio-taupe bg-studio-pearl text-studio-olive shadow-sm hover:bg-studio-linen focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-studio-olive"
+          onClick={event => scroll.jump(event.detail === 0)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 4v15m-6-6 6 6 6-6" />
+          </svg>
+        </button>}
         {suggestions.length > 0 && <div aria-label="Suggested prompts" className="advisor-suggestions absolute inset-x-1 bottom-full mb-2 flex flex-wrap gap-1.5">
           {suggestions.map(({ key, chip, prompt }, index) => <button type="button" key={key} title={prompt}
             className="advisor-suggestion min-h-9 rounded-full border border-studio-ivory bg-studio-linen px-3 text-xs font-bold text-studio-midnight hover:border-studio-olive hover:text-studio-olive"
