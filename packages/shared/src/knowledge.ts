@@ -100,6 +100,7 @@ export interface KnowledgeItemView {
   title: string;
   inBrandCore: boolean;
   retired: boolean;
+  visual?: boolean;
   current: KnowledgeVersionView | null;
   pending: KnowledgeVersionView[];
 }

@@ -66,6 +66,7 @@ interface ItemRow {
   title: string;
   in_brand_core: boolean;
   retired_at: Date | string | null;
+  visual?: boolean;
 }
 
 /**
@@ -74,7 +75,9 @@ interface ItemRow {
  */
 export async function listItems(db: Db, restaurantId: string, opts: { includePending: boolean }): Promise<KnowledgeItemView[]> {
   const items = await db.query<ItemRow>(
-    `SELECT id, kind, title, in_brand_core, retired_at FROM knowledge_items WHERE restaurant_id = $1 ORDER BY kind, title`,
+    `SELECT i.id, i.kind, i.title, i.in_brand_core, i.retired_at, EXISTS (
+      SELECT 1 FROM knowledge_versions v JOIN visual_standards s ON s.version_id=v.id WHERE v.item_id=i.id
+    ) AS visual FROM knowledge_items i WHERE i.restaurant_id = $1 ORDER BY i.kind, i.title`,
     [restaurantId],
   );
   const statuses = opts.includePending ? ['approved', 'proposed'] : ['approved'];
@@ -97,6 +100,7 @@ export async function listItems(db: Db, restaurantId: string, opts: { includePen
       title: i.title,
       inBrandCore: i.in_brand_core,
       retired,
+      ...(i.visual && { visual: true }),
       current: current ? toView(current) : null,
       pending: vs.filter((v) => v.status === 'proposed').map(toView),
     });

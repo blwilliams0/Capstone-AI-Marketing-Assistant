@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createKnowledgeSchema, knowledgeKindSchema } from './knowledge.js';
 
 export const advisorDocumentSchema = z.object({
   name: z.string().trim().min(5).max(100).regex(/^[^/\\<>\p{Cc}]+\.(txt|csv)$/iu),
@@ -51,11 +52,38 @@ export type AskRequest = z.infer<typeof askSchema>;
 
 export interface SourceRef {
   versionId: string;
+  itemId?: string;
   title: string;
   kind: string;
   /** Short quotes the answer relied on, when the model cited them. */
   quotes: string[];
 }
+
+export interface ConsultedKnowledge {
+  title: string;
+  kind: string;
+  core: boolean;
+  versionId?: string;
+  itemId?: string;
+}
+
+const evidenceLocator = z.object({ location: z.string().trim().min(1).max(120), quote: z.string().trim().min(5).max(280) }).strict();
+export const knowledgeSuggestionSchema = z.object({
+  title: z.string().trim().min(1).max(200), kind: knowledgeKindSchema, body: z.string().trim().min(1).max(4500),
+  evidence: evidenceLocator.extend({ attachment: z.number().int().min(1).max(6) }).optional(),
+}).strict();
+export type AdvisorKnowledgeSuggestion = Omit<z.infer<typeof knowledgeSuggestionSchema>, 'evidence'> & {
+  submissionId: string;
+  savedItemId?: string;
+  evidence?: z.infer<typeof evidenceLocator> & { documentId: string; name: string };
+};
+
+export const saveAdvisorKnowledgeSchema = createKnowledgeSchema.extend({
+  submissionId: z.uuid(), confirmShare: z.literal(true),
+  target: z.object({ itemId: z.uuid(), approvedVersionId: z.uuid().nullable() }).strict().optional(),
+  evidence: evidenceLocator.extend({ documentId: z.uuid() }).strict().optional(),
+}).strict();
+export type SaveAdvisorKnowledge = z.infer<typeof saveAdvisorKnowledgeSchema>;
 
 export interface PerformanceEvidence {
   metric: string;
@@ -73,9 +101,10 @@ export interface AskResponse {
   messageId: string;
   answer: string;
   sources: SourceRef[];
+  knowledgeSuggestions?: AdvisorKnowledgeSuggestion[];
   performanceEvidence?: PerformanceEvidence[];
   /** Everything the assistant was given for this question (brand core first, then relevant sections). */
-  consulted: { title: string; kind: string; core: boolean }[];
+  consulted: ConsultedKnowledge[];
   refused: boolean;
   provider: 'anthropic' | 'mock';
 }

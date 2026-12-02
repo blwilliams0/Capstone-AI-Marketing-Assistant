@@ -89,7 +89,18 @@ const KEY_LIST = String.raw`D\d+(?:\s*(?:[-–—,&]|and|to)\s*D\d+)*`;
  */
 export function scrubDocumentKeys(text: string, docs: AiDocument[], opts: { remove?: boolean } = {}): string {
   const titles = new Map(docs.map((d) => [d.key, d.title]));
-  let out = text.replace(new RegExp(String.raw`\s?[(\[]\s*${KEY_LIST}\s*[)\]]`, 'g'), '');
+  const marker = String.raw`[(\[]\s*${KEY_LIST}\s*[)\]]`;
+  const stripped = text.split('\n').flatMap((line) => {
+    if (!new RegExp(marker).test(line)) return [line];
+    const cleaned = line.replace(new RegExp(String.raw`[ \t]?(?:["“']${marker}["”']|${marker})`, 'g'), '');
+    return /^(?:\s|[-+*>#]|\d+[.)]|["“”'\x60:.,;])+$/u.test(cleaned) || !cleaned ? [] : [cleaned];
+  });
+  for (let index = stripped.length - 1; index >= 0; index--) {
+    if (!stripped[index]!.trim()) continue;
+    if (/^\s*(?:[#*]+\s*)?(?:(?:approved |cited )?sources|citations|references)\s*[:*]*\s*$/i.test(stripped[index]!)) stripped.splice(index);
+    break;
+  }
+  let out = stripped.join('\n').trim();
   if (opts.remove) {
     return out
       .replace(/\s?\bD\d+(?:\s*[-–—]\s*D\d+)?\b/g, (m) => (titles.has(m.trim().split(/\s*[-–—]\s*/)[0]!) ? '' : m))

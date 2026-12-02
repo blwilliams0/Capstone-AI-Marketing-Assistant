@@ -13,6 +13,7 @@ import { toLocalInput } from './PostDetail';
 import { Alert, Card, buttonClass, inputClass, secondaryButtonClass } from '../ui';
 import { PipaResponse } from '../advisor/PipaResponse';
 import { ThinkingBowl } from '../advisor/Composer';
+import { MarketingSetup, hasMarketingSetupDraft } from '../onboarding/MarketingSetup';
 
 interface LearningPattern {
   topic: string;
@@ -33,27 +34,29 @@ const ORIGIN_LABELS: Record<KnowledgeVersionView['origin'], string> = {
 };
 
 const fmt = (iso: string) => new Date(iso).toLocaleString();
-const setupTopics = [
-  ['Marketing priorities', 'What one or two marketing priorities should the team focus on now?'],
-  ['Customer audiences', 'Which guests or dining occasions should current campaigns focus on?'],
-  ['Staff capacity', 'Who can contribute and how much time can the team spend on marketing?'],
-  ['Channel responsibilities', 'Who currently owns each channel or approves work for it?'],
-  ['Content frequency', 'What publication rhythm can staff realistically sustain?'],
-  ['Performance information', 'Which aggregate measurements are available, and who can verify them?'],
-  ['Campaigns and opportunities', 'Which campaigns, dates or upcoming opportunities should staff plan around?'],
-] as const;
-type ProposalPrefill = { title: string; body: string; setupQuestion?: string };
+const categories = { all: 'All knowledge', fact: 'Restaurant Facts', brand_rule: 'Brand Identity', strategy: 'Marketing Strategy',
+  visual: 'Visual Standards', reference: 'Research & References' } as const;
+const addLabels = { fact: 'Add restaurant fact', brand_rule: 'Add brand guidance', strategy: 'Add marketing guidance', reference: 'Add research or reference' };
+const reviewNeeded = (item: KnowledgeItemView) => !item.retired && [item.current, ...item.pending]
+  .some(version => version?.expiresAt && Date.parse(version.expiresAt) < Date.now() + 30 * 86_400_000);
+type ProposalPrefill = { title: string; body: string };
+type RecordFilter = 'all' | 'approved' | 'pending' | 'review' | 'retired';
 
 export function Knowledge() {
   const { me, apiFetch } = useAuth();
   const [params, setParams] = useSearchParams();
   const selectedKind = params.get('kind');
-  const kind = KNOWLEDGE_KINDS.find((value) => value === selectedKind) ?? 'brand_rule';
+  const kind = selectedKind === 'visual' ? 'visual' : KNOWLEDGE_KINDS.find((value) => value === selectedKind) ?? 'all';
+  const recordId = params.get('record');
   const [items, setItems] = useState<KnowledgeItemView[] | null>(null);
   const [core, setCore] = useState<BrandCore | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [addKind, setAddKind] = useState<KnowledgeKind>();
   const [adding, setAdding] = useState(() => params.get('proposal') === '1');
+  const [formKey, setFormKey] = useState(0);
+  const [setupOpen, setSetupOpen] = useState(() => params.get('setup') === '1');
+  const [filter, setFilter] = useState<RecordFilter>('all');
   const [learningIds, setLearningIds] = useState<string[]>([]);
   const [learningPatterns, setLearningPatterns] = useState<LearningPattern[]>([]);
   const [learningStatus, setLearningStatus] = useState('');
@@ -79,19 +82,23 @@ export function Knowledge() {
   }, [apiFetch, canApprove]);
 
   useEffect(() => {
-    void load();
+    void load().catch(() => setError('Could not open the knowledge library. Refresh to try again.'));
   }, [load]);
 
   const act = async (path: string, body: object, success: string) => {
     setError(null);
     setNotice(null);
-    const res = await apiFetch(path, { method: 'POST', body });
-    if (res.ok) {
-      setNotice(success);
-      await load();
-      return true;
+    try {
+      const res = await apiFetch(path, { method: 'POST', body });
+      if (res.ok) {
+        setNotice(success);
+        await load().catch(() => setError('Saved. Refresh to see the latest knowledge.'));
+        return true;
+      }
+      setError(await readError(res));
+    } catch {
+      setError('Could not reach Brand Studio. Your draft is still here.');
     }
-    setError(await readError(res));
     return false;
   };
 
@@ -114,70 +121,94 @@ export function Knowledge() {
 
   const query = search.trim().toLowerCase();
   const shown = (items ?? []).filter((item) => {
-    if (item.kind !== kind || (onlyLearnings && !learningIds.includes(item.id))) return false;
+    if (recordId) return item.id === recordId;
+    if ((kind !== 'all' && (item.visual || item.kind !== kind)) || (onlyLearnings && !learningIds.includes(item.id))) return false;
+    if (filter === 'approved' && (!item.current || item.current.expired || item.retired)) return false;
+    if (filter === 'pending' && (!item.pending.length || item.retired)) return false;
+    if (filter === 'review' && !reviewNeeded(item)) return false;
+    if (filter === 'retired' && !item.retired) return false;
     const versions = [item.current, ...item.pending];
     return !query || item.title.toLowerCase().includes(query) || versions.some((version) =>
       version && [version.body, version.sourceNote].some((text) => text?.toLowerCase().includes(query)));
   });
-  const pendingCount = (k: KnowledgeKind) => (items ?? []).filter((i) => i.kind === k && i.pending.length > 0).length;
+  const canReadVisual = me?.capabilities.includes('content.draft');
+  const count = (match: (item: KnowledgeItemView) => boolean) => (items ?? []).filter(match).length;
+  function changeCategory(next: keyof typeof categories) {
+    setOnlyLearnings(false); setSearch(''); setFilter('all');
+    setParams(next === 'all' ? {} : { kind: next });
+  }
+  function openForm(next: KnowledgeKind) {
+    setAddKind(next);
+    setAdding(true);
+  }
+  function closeSetup() {
+    setSetupOpen(false);
+    if (params.has('setup')) { const next = new URLSearchParams(params); next.delete('setup'); setParams(next, { replace: true }); }
+  }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <header className="editorial-frame flex flex-wrap items-start justify-between gap-4 p-5 sm:p-7">
         <div>
-          <h1 data-tour="knowledge" className="text-2xl font-semibold">Brand Studio</h1>
-          <p className="text-sm text-stone-600">
-            Advisor uses approved, current knowledge. You can explore a proposal separately as working evidence while it waits for approval.
-          </p>
+          <h1 data-tour="knowledge" className="font-serif text-4xl leading-tight sm:text-5xl">Brand Studio</h1>
+          <p className="mt-2 text-sm text-studio-muted">Everything Pipa knows about The Pocket. Explore approved knowledge and propose updates as the restaurant changes.</p>
         </div>
-        {canPropose && (
-          <button className={buttonClass} onClick={() => { setPrefill(undefined); setAdding(!adding); }}>
-            {adding ? 'Close' : 'New proposal'}
-          </button>
-        )}
-      </div>
-
-      {core && (
-        <Alert kind="info">
-          <strong>Brand core</strong> (sent with every assistant request): {core.entries.length} items, {core.words.toLocaleString()} of{' '}
-          {core.maxWords.toLocaleString()} words.
-        </Alert>
-      )}
+        {canApprove && <button className={secondaryButtonClass} type="button" onClick={() => setSetupOpen(true)}>
+          {me && hasMarketingSetupDraft(me.restaurantId, me.userId) ? 'Resume marketing setup' : 'Start marketing setup'}
+        </button>}
+        {items && <dl className="grid w-full grid-cols-2 gap-3 border-t border-studio-linen pt-4 text-sm sm:grid-cols-4">
+          <div><dt>Knowledge records</dt><dd className="font-serif text-2xl">{items.length}</dd></div>
+          {canPropose && <div><dt>Awaiting approval</dt><dd className="font-serif text-2xl">{count(item => !item.retired && item.pending.length > 0)}</dd></div>}
+          <div><dt>Review needed</dt><dd className="font-serif text-2xl">{count(reviewNeeded)}</dd></div>
+          {core && <div><dt>Brand Core</dt><dd className="font-serif text-2xl">{core.entries.length} <span className="text-sm">approved</span></dd>
+            <dd className="text-xs text-studio-muted">{core.words.toLocaleString()} of {core.maxWords.toLocaleString()} words</dd></div>}
+        </dl>}
+      </header>
       {error && <Alert kind="error">{error}</Alert>}
       {notice && <Alert kind="success">{notice}</Alert>}
-      {canApprove && items && <details className="rounded-lg border border-studio-linen bg-studio-pearl p-4">
-        <summary className="cursor-pointer font-semibold">Optional marketing setup</summary>
-        <p className="mb-3 mt-2 text-sm">Choose one topic to answer when you are ready. Each answer becomes a proposal you can revise or approve here.</p>
-        <ul className="flex flex-wrap gap-2">
-          {setupTopics.map(([topic, question]) => {
-            const title = `Marketing setup: ${topic}`;
-            const existing = items.find((item) => item.title === title && item.kind === 'strategy' && !item.retired);
-            return <li key={topic}><button type="button" className={secondaryButtonClass} onClick={() => {
-              setOnlyLearnings(false);
-              setParams({ kind: 'strategy' });
-              setSearch(existing ? title : '');
-              setPrefill(existing ? undefined : { title, body: '', setupQuestion: question });
-              setAdding(!existing);
-            }}>{topic}{existing ? ' · Review' : ''}</button></li>;
-          })}
-        </ul>
-      </details>}
-      {adding && canPropose && (
-        <AddForm
-          key={prefill?.title ?? 'blank'}
-          prefill={prefill}
-          initialKind={kind}
-          onSubmit={async (body) => {
-            if (await act('/api/knowledge', body, 'Saved as a proposal. An administrator needs to approve it before the assistant uses it.')) setAdding(false);
-          }}
-        />
-      )}
-      <VisualStandards propose />
-      {canApprove && <button type="button" className={secondaryButtonClass} aria-pressed={onlyLearnings}
-        onClick={() => { setOnlyLearnings(!onlyLearnings); setSearch(''); setParams({ kind: 'brand_rule' }); }}>
-        {onlyLearnings ? 'Show all brand rules' : 'Review staff learning proposals'}
-      </button>}
-
+      {canApprove && items && setupOpen && <MarketingSetup records={items} close={closeSetup}
+        onSaved={() => { setNotice('Marketing setup answers saved for review.'); void load(); }} />}
+      <nav aria-label="Knowledge categories" className="flex flex-wrap gap-2 border-b border-studio-linen pb-2">
+        {Object.entries(categories).filter(([value]) => value !== 'visual' || canReadVisual).map(([value, label]) => <button type="button" key={value}
+          aria-pressed={kind === value && !recordId} className={kind === value && !recordId ? buttonClass : secondaryButtonClass}
+          onClick={() => changeCategory(value as keyof typeof categories)}>{label}</button>)}
+      </nav>
+      {canReadVisual && <section hidden={kind !== 'visual'} aria-label="Visual Standards collection" className="space-y-3">
+        <VisualStandards propose compact active={kind === 'visual'} onChanged={() => { void load(); }} />
+        {canPropose && (items ?? []).some(item => item.visual && item.retired) && <details>
+          <summary className="cursor-pointer text-sm underline">Retired visual standards</summary>
+          <ul className="pl-4 text-sm">{(items ?? []).filter(item => item.visual && item.retired).map(item =>
+            <li key={item.id}><Link className="underline" to={`/knowledge?record=${item.id}`}>{item.title}</Link></li>)}</ul>
+        </details>}
+      </section>}
+      {kind !== 'visual' && <>
+        {recordId && <button className={secondaryButtonClass} type="button" onClick={() => changeCategory('all')}>Back to all knowledge</button>}
+        {!recordId && <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-0 grow text-sm font-semibold">Search knowledge
+            <input aria-label="Search knowledge" value={search} onChange={event => setSearch(event.target.value)} type="search" placeholder="Search title, guidance or source" className={inputClass} />
+          </label>
+          <label className="text-sm font-semibold">Status<select aria-label="Status" className={inputClass} value={filter} onChange={event => setFilter(event.target.value as RecordFilter)}>
+            <option value="all">All statuses</option><option value="approved">Approved</option>
+            {canPropose && <option value="pending">Pending approval</option>}
+            <option value="review">Review needed</option>{canPropose && <option value="retired">Retired</option>}
+          </select></label>
+          {canPropose && (kind === 'all' ? <details className="relative"><summary className={`${secondaryButtonClass} cursor-pointer list-none`}>Add knowledge</summary>
+            <div className="absolute right-0 z-10 mt-1 grid w-51 gap-1 rounded border border-studio-linen bg-studio-pearl p-2 shadow">
+              {KNOWLEDGE_KINDS.map(value => <button type="button" className="min-h-9 rounded px-2 text-left text-sm hover:bg-studio-cream" key={value}
+                onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); openForm(value); }}>{addLabels[value]}</button>)}
+            </div>
+          </details> : <button className={buttonClass} type="button" onClick={() => openForm(kind)}>{addLabels[kind]}</button>)}
+        </div>}
+      </>}
+        {canPropose && (adding || addKind) && <div hidden={!adding || kind === 'visual'}>
+          <AddForm key={formKey} prefill={prefill} initialKind={addKind ?? (kind === 'all' || kind === 'visual' ? 'fact' : kind)} close={() => setAdding(false)}
+            onSubmit={async body => {
+              if (await act('/api/knowledge', body, 'Saved as a proposal for management review.')) {
+                setAdding(false); setAddKind(undefined); setPrefill(undefined); setFormKey(value => value + 1);
+              }
+            }} />
+        </div>}
+      {kind !== 'visual' && <>
       {onlyLearnings && <Card title="Recurring staff guidance">
         <p className="mb-2 text-sm text-studio-muted">Analyze explicitly shared, recent proposals for related corrections. Review the evidence before proposing consolidated guidance.</p>
         <button className={secondaryButtonClass} disabled={analyzing} onClick={() => void analyzeLearnings()}>
@@ -199,52 +230,40 @@ export function Knowledge() {
             </ul>
           </details>
           {canPropose && <button className={secondaryButtonClass} onClick={() => {
+            if (addKind && !window.confirm('Replace the current unsaved form with this proposal?')) return;
             setPrefill({ title: entry.topic, body: entry.guidance });
-            setAdding(true);
+            setFormKey(value => value + 1); openForm('brand_rule');
           }}>Edit as proposal</button>}
         </section>)}</PipaResponse></div>}
       </Card>}
-      <div className="flex flex-wrap gap-2 border-b border-stone-200">
-        {KNOWLEDGE_KINDS.map((k) => (
-          <button
-            aria-pressed={k === kind}
-            key={k}
-            onClick={() => { setOnlyLearnings(false); setSearch(''); setParams({ kind: k }); }}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${k === kind ? 'border-stone-900 font-medium' : 'border-transparent text-stone-600'}`}
-          >
-            {KNOWLEDGE_KIND_LABELS[k].name}
-            {canPropose && pendingCount(k) > 0 && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900">{pendingCount(k)}</span>}
-          </button>
-        ))}
+      {!items && !error && <p className="text-sm text-studio-muted">Loading…</p>}
+      {items && shown.length === 0 && <p className="rounded-lg border border-studio-linen p-4 text-sm text-studio-muted">
+        {recordId ? 'That record is unavailable.' : query || filter !== 'all' ? 'No records match this search and status.' : 'No records in this category yet.'}</p>}
+      <div className="space-y-2">
+        {shown.map(item => <ItemCard key={item.id} item={item} selected={item.id === recordId}
+          canPropose={canPropose} canApprove={canApprove} canExplore={canExplore} myId={me?.userId ?? ''} act={act} />)}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-stone-600">{KNOWLEDGE_KIND_LABELS[kind].description}</p>
-        <input aria-label="Filter knowledge in this category" value={search} onChange={(event) => setSearch(event.target.value)}
-          placeholder="Filter this category" type="search" className="rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" />
-      </div>
-
-      {!items && !error && <p className="text-sm text-stone-500">Loading…</p>}
-      {items && shown.length === 0 && <p className="text-sm text-stone-500">{query ? 'No items match this filter.' : 'Nothing here yet.'}</p>}
-      <div className="space-y-4">
-        {shown.map((item) => (
-          <ItemCard key={item.id} item={item} canPropose={canPropose} canApprove={canApprove} canExplore={canExplore} myId={me?.userId ?? ''} act={act} />
-        ))}
-      </div>
-      {me?.capabilities.includes('interview.conduct') &&
-        <Link to="/interviews" className="text-sm underline">Brand interview records</Link>}
+      </>}
+      {(canApprove || me?.capabilities.includes('interview.conduct')) && <footer className="flex flex-wrap gap-4 border-t border-studio-linen pt-3 text-sm">
+        {canApprove && <button type="button" className="underline" aria-pressed={onlyLearnings}
+          onClick={() => { setOnlyLearnings(!onlyLearnings); setSearch(''); setFilter('all'); setParams({ kind: 'brand_rule' }); }}>
+          {onlyLearnings ? 'Show all brand rules' : 'Review staff learning proposals'}</button>}
+        {me?.capabilities.includes('interview.conduct') && <Link to="/interviews" className="underline">Brand interview records</Link>}
+      </footer>}
     </div>
   );
 }
 
-function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKind; prefill?: ProposalPrefill; onSubmit: (body: object) => Promise<void> }) {
-  const setupQuestion = prefill?.setupQuestion;
-  const [kind, setKind] = useState<KnowledgeKind>(setupQuestion ? 'strategy' : initialKind);
+function AddForm({ initialKind, prefill, close, onSubmit }: { initialKind: KnowledgeKind; prefill?: ProposalPrefill; close: () => void; onSubmit: (body: object) => Promise<void> }) {
+  const [kind, setKind] = useState<KnowledgeKind>(initialKind);
   const [title, setTitle] = useState(prefill?.title ?? '');
   const [body, setBody] = useState(prefill?.body ?? '');
   const [sourceNote, setSourceNote] = useState('');
   const [expires, setExpires] = useState('');
   const [busy, setBusy] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  const pristine = !title && !body && !sourceNote && !expires;
+  useEffect(() => { if (pristine) setKind(initialKind); }, [initialKind, pristine]);
 
   async function readFile(e: ChangeEvent<HTMLInputElement>) {
     setFileError(null);
@@ -272,12 +291,11 @@ function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKin
   }
 
   return (
-    <Card title="Add to the knowledge library">
-      {setupQuestion && <p className="mb-3 text-sm font-medium">{setupQuestion}</p>}
+    <Card title={addLabels[kind]}>
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-sm font-medium">
           Type
-          <select className={inputClass} value={kind} disabled={Boolean(setupQuestion)} onChange={(e) => setKind(e.target.value as KnowledgeKind)}>
+          <select className={inputClass} value={kind} onChange={(e) => setKind(e.target.value as KnowledgeKind)}>
             {KNOWLEDGE_KINDS.map((k) => (
               <option key={k} value={k}>
                 {KNOWLEDGE_KIND_LABELS[k].name}
@@ -288,7 +306,7 @@ function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKin
         </label>
         <label className="block text-sm font-medium">
           Title
-          <input className={inputClass} required maxLength={200} value={title} readOnly={Boolean(setupQuestion)} onChange={(e) => setTitle(e.target.value)} />
+          <input className={inputClass} required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label className="block text-sm font-medium">
           Text
@@ -314,35 +332,30 @@ function AddForm({ initialKind, prefill, onSubmit }: { initialKind: KnowledgeKin
         <button className={buttonClass} disabled={busy}>
           {busy ? 'Saving…' : 'Save as proposal'}
         </button>
+        <button type="button" className={`ml-2 ${secondaryButtonClass}`} onClick={close} disabled={busy}>Close form</button>
       </form>
     </Card>
   );
 }
 
 function VersionText({ v }: { v: KnowledgeVersionView }) {
-  const [full, setFull] = useState(false);
-  const long = v.body.length > 1200;
   return (
     <div className="space-y-1">
-      <p className="whitespace-pre-wrap text-sm">{long && !full ? `${v.body.slice(0, 1200)}…` : v.body}</p>
-      {long && (
-        <button className="text-xs underline" onClick={() => setFull((f) => !f)}>
-          {full ? 'Show less' : `Show the full text (${v.body.length.toLocaleString()} characters) before approving`}
-        </button>
-      )}
-      <p className="text-xs text-stone-500">
+      <p className="whitespace-pre-wrap break-words text-sm">{v.body}</p>
+      <details className="text-xs text-studio-muted"><summary className="cursor-pointer underline">Source and version {v.version}</summary><p className="break-words">
         Version {v.version} · {ORIGIN_LABELS[v.origin]} · proposed by {v.proposedBy.name} {fmt(v.proposedAt)}
         {v.decidedBy && v.decidedAt && ` · ${v.status === 'rejected' ? 'rejected' : 'approved'} by ${v.decidedBy.name} ${fmt(v.decidedAt)}`}
         {v.decisionNote && ` · Decision note: ${v.decisionNote}`}
         {v.sourceNote && ` · Source: ${v.sourceNote}`}
         {v.expiresAt && ` · ${v.expired ? 'Expired' : 'Expires'} ${fmt(v.expiresAt)}`}
-      </p>
+      </p></details>
     </div>
   );
 }
 
 function ItemCard({
   item,
+  selected,
   canPropose,
   canApprove,
   canExplore,
@@ -350,6 +363,7 @@ function ItemCard({
   act,
 }: {
   item: KnowledgeItemView;
+  selected: boolean;
   canPropose: boolean;
   canApprove: boolean;
   canExplore: boolean;
@@ -386,15 +400,26 @@ function ItemCard({
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState('');
 
+  const excerpt = (item.current?.body ?? item.pending.at(-1)?.body ?? '').replace(/^#+\s*/, '').replace(/\s+/g, ' ').trim();
+
   return (
-    <section className={`rounded-lg bg-white p-5 shadow-sm ring-1 ${item.retired ? 'opacity-60 ring-stone-200' : 'ring-stone-200'}`}>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h3 className="font-medium">{item.title}</h3>
-        {item.inBrandCore && <span className="rounded bg-stone-900 px-1.5 text-xs text-white">Brand core</span>}
-        {item.retired && <span className="rounded bg-stone-200 px-1.5 text-xs">Retired</span>}
-        {!item.current && !item.retired && <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-900">Not approved yet</span>}
-        {item.current?.expired && <span className="rounded bg-red-100 px-1.5 text-xs text-red-800">Expired</span>}
-      </div>
+    <section className="rounded-lg border border-studio-linen bg-studio-pearl">
+      <details open={selected || undefined}>
+        <summary className="cursor-pointer rounded-lg px-4 py-3 marker:text-studio-olive focus-visible:outline-2 focus-visible:outline-studio-olive">
+          <span className="ml-1 break-words font-serif text-xl font-semibold">{item.title}</span>
+          <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-studio-muted">
+            <span>{categories[item.visual ? 'visual' : item.kind]}</span>
+            <span className="rounded bg-studio-cream px-2 py-0.5 font-medium text-studio-ink">
+              {item.retired ? 'Retired' : item.current?.expired ? 'Expired' : item.current ? 'Approved' : item.pending.length ? 'Pending approval' : 'No approved version'}
+            </span>
+            {!item.retired && item.current && item.pending.length > 0 && <span>Changes pending</span>}
+            {!item.retired && item.inBrandCore && <span>Brand Core</span>}
+            {reviewNeeded(item) && <span>Review needed</span>}
+          </span>
+          {excerpt && <span className="mt-1 block truncate text-sm text-studio-muted">{excerpt.slice(0, 145)}{excerpt.length > 145 ? '…' : ''}</span>}
+        </summary>
+        <div className="border-t border-studio-linen p-4">
+      {item.visual && canExplore && !item.retired && <Link className="mb-2 block text-sm underline" to="/knowledge?kind=visual">Review visual standard in the collection</Link>}
 
       {item.current ? <VersionText v={item.current} /> : <p className="text-sm text-stone-500">No approved version yet.</p>}
 
@@ -402,7 +427,7 @@ function ItemCard({
         <div key={p.id} className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3">
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-amber-900">Proposed change, waiting for approval</p>
           <VersionText v={p} />
-          {canPropose && !item.retired && <button type="button" className="mt-2 text-sm underline" onClick={() => startEditing(p)}>
+          {canPropose && !item.visual && !item.retired && <button type="button" className="mt-2 text-sm underline" onClick={() => startEditing(p)}>
             Revise this proposal
           </button>}
           {canExplore && !item.retired && (item.kind === 'strategy' || item.kind === 'brand_rule') && <details className="mt-2 text-sm">
@@ -420,7 +445,7 @@ function ItemCard({
             }}>Save proposal excerpt</button>
             <Link className="ml-3 underline" to="/assistant" state={{ draftQuestion: 'Help me evaluate the attached unapproved proposal as working evidence. Explain trade-offs, suggest one small test, and flag anything management needs to confirm.' }}>Open Advisor</Link>
           </details>}
-          {canApprove && (
+          {canApprove && !item.visual && (
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <button
                 className={buttonClass}
@@ -455,7 +480,7 @@ function ItemCard({
 
       {!item.retired && (canPropose || canApprove) && (
         <div className="mt-4 flex flex-wrap gap-2">
-          {canPropose && (
+          {canPropose && !item.visual && (
             <button className={secondaryButtonClass} onClick={() => (editing ? setEditing(false) : startEditing())}>
               {editing ? 'Cancel' : 'Propose a change'}
             </button>
@@ -486,7 +511,9 @@ function ItemCard({
 
       {editing && (
         <div className="mt-3 space-y-2">
-          <textarea className={`${inputClass} min-h-32 text-sm`} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <label className="block text-sm font-medium">Proposed wording
+            <textarea className={`${inputClass} min-h-32 text-sm`} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          </label>
           <label className="block text-sm font-medium">
             Source (who confirmed it, and when)
             <input className={inputClass} maxLength={500} value={sourceNote} onChange={(e) => setSourceNote(e.target.value)} />
@@ -519,6 +546,8 @@ function ItemCard({
           <p className="font-medium capitalize">{version.status}</p>
           <VersionText v={version} />
         </div>)}
+      </details>
+        </div>
       </details>
     </section>
   );

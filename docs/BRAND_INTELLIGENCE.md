@@ -1,5 +1,7 @@
 # Brand Intelligence
 
+The December 2 candidate adds a compact library, guided setup and in-conversation proposals. Use the existing-checkout commands if you have already imported the original package. [Remediation and updated Mac instructions](BRAND_REMEDIATION.md)
+
 The revised November 30 package is the working source for this rollout. The private handoff contains a curated JSON manifest, Advisor prompts, and a separate reviewer rubric. Keep it outside the repository. Earlier research and client-facing drafts remain historical evidence. Use the existing Brand Studio approval process for anything the assistant should treat as organizational knowledge.
 
 ## What goes where
@@ -21,8 +23,8 @@ Source dates, document fingerprints and an import key record where each proposal
 ## Working in Brand Studio
 
 - Search within a knowledge category by title, text or source. Administrators can propose revised wording, approve the exact version, replace it, or retire the item. Open **Version history** to see the decisions and prior wording. Approval of a revision supersedes the previous version. Retired, expired and superseded guidance are excluded from new retrieval.
-- **Optional marketing setup** gives administrators one topic at a time. Skip any topic and return from another device. Saved answers are ordinary strategy proposals. Use the existing item to revise an answer. Personal preferences still control how one employee receives responses.
-- In Advisor, use **Propose a restaurant update** to open a blank fact proposal. Staff can also explicitly share guidance from the existing feedback workflow. Conversation text stays private unless the employee chooses what to share.
+- Choose **Start marketing setup** in Brand Studio. The optional guide presents one topic at a time. Resume unfinished answers in the same browser. Submitted answers are ordinary strategy proposals that administrators can revise from any device. Personal preferences still control how one employee receives responses.
+- In Advisor, use **Propose a restaurant update** to review and save wording in place. Pipa can also offer a draft based on a reported change. Explicitly share the wording you choose. The rest of the conversation remains private.
 - In a pending brand rule or strategy, open **Explore with P.I.P.A.**, save the excerpt, and attach the text file in Advisor. Review the attachment consent and click **Send** explicitly when authorized. Advisor treats the excerpt as working evidence. Regular retrieval still uses only current approved records.
 - **Brand interview records** are available at the bottom of Brand Studio to roles with interview access. Existing records, permissions, routes and knowledge dependencies are retained.
 
@@ -71,7 +73,7 @@ Review the preview, then repeat it with `--apply`. A third run should show the s
 
 1. In mock practice, walk through the existing welcome, then open Brand Studio. Inspect the restaurant-scope, event and source proposals. Review a short record and explicitly approve it **in this local practice workspace**. Check Advisor's consulted sources before and after approval. Mock answers show evidence delivery but do not assess model quality.
 2. Open an audience campaign proposal using **Explore with P.I.P.A.**. Attach its excerpt as working evidence. Check consent and the explicitly provisional wording. Verify that it never appears in ordinary answers as approved strategy.
-3. Answer one **Optional marketing setup** topic, reload Brand Studio, and find the proposal again. Propose and approve a revision, inspect history, then retire the item. Check that the approved retrieval stops. Verify a Viewer cannot use the management actions.
+3. Start marketing setup, answer one topic, and save and finish later. Resume and submit the proposal, then find it in Brand Studio. Propose and approve a revision, inspect history, then retire the item. Check that approved retrieval stops. Verify a Viewer cannot use the management actions.
 4. Open Visual Studio and Feed Planner. Use separate fictional or already cleared restaurant photos. Explain why the inspiration archive is held. Keep the December 2 decisions in Brand Studio proposals.
 
 For a separately authorized later live evaluation, use the existing evaluation launch workflow and only eligible inputs. Check the actual remaining ledger before each dispatch. The recorded 74 of 100 is historical. [Isolated evaluation launcher](STUDIO_PREVIEW.md#authorized-live-claude-evaluation)

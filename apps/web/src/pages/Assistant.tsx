@@ -1,15 +1,16 @@
 import { captureDockOrigin, dockArtwork } from '../onboarding/pipa-orb/dock-motion';
 import { PipaGlass, orbAsset } from '../onboarding/pipa-orb/PipaGlass';
 import { advisorSuggestions, conversationLabel } from '../advisor/conversationPresentation';
-import { ResponseMarkdown } from '../advisor/ResponseMarkdown';
 import { PipaResponse } from '../advisor/PipaResponse';
+import { WrittenAnswer } from '../advisor/WrittenAnswer';
+import { KnowledgeProposal } from '../advisor/KnowledgeProposal';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
 import { Composer, PhotoAttachment, ThinkingBowl } from '../advisor/Composer';
 import { advisorResumeMs, freshAdvisorConversation, submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
 import { AdvisorFeedback, AdvisorPreferences } from '../visual/AdvisorMemory';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { KNOWLEDGE_KIND_LABELS, type AdvisorPreference, type AskResponse, type CreativeEvent, type DocumentAttachment, type DocumentBlock, type AssistantStatus, type KnowledgeKind, type SourceRef } from '@the-pocket/shared';
+import { type AdvisorPreference, type AskResponse, type CreativeEvent, type DocumentAttachment, type DocumentBlock, type AssistantStatus, type SourceRef } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, secondaryButtonClass } from '../ui';
 import { VisualWorkspace } from './VisualStudio';
@@ -23,6 +24,7 @@ interface Turn {
   sources?: SourceRef[];
   performanceEvidence?: AskResponse['performanceEvidence'];
   consulted?: AskResponse['consulted'];
+  suggestions?: AskResponse['knowledgeSuggestions'];
   documents?: DocumentAttachment[];
   photos?: AdvisorPhoto[];
 }
@@ -40,10 +42,9 @@ interface ConversationDetails {
   creativeEvents?: CreativeEvent[];
   feed?: { layoutId: string | null; outdated?: boolean };
   messages: { id: string; created_at: string; role: string; content: string; sources: SourceRef[];
-    documentIds?: string[]; photos?: AdvisorPhoto[] | null; performanceEvidence?: AskResponse['performanceEvidence'] }[];
+    documentIds?: string[]; photos?: AdvisorPhoto[] | null; performanceEvidence?: AskResponse['performanceEvidence']; consulted?: AskResponse['consulted'] | null;
+    knowledgeSuggestions?: AskResponse['knowledgeSuggestions'] }[];
 }
-
-const kindName = (k: string) => KNOWLEDGE_KIND_LABELS[k as KnowledgeKind]?.name ?? k;
 
 function reviewTurn(event: CreativeEvent): Turn {
   return {
@@ -56,7 +57,8 @@ function savedTurn(receipt: Receipt): Turn {
   const { result } = receipt;
   return 'event' in result ? reviewTurn(result.event) : {
     id: result.messageId ?? receipt.id, question: submittedText(receipt), createdAt: receipt.createdAt,
-    answer: result.answer, sources: result.sources, consulted: result.consulted, performanceEvidence: result.performanceEvidence, documents: receipt.documents, photos: receipt.photos,
+    answer: result.answer, sources: result.sources, consulted: result.consulted, suggestions: result.knowledgeSuggestions,
+    performanceEvidence: result.performanceEvidence, documents: receipt.documents, photos: receipt.photos,
   };
 }
 
@@ -69,7 +71,8 @@ function conversationTurns(details?: ConversationDetails): Turn[] {
     const reply = following?.role === 'assistant' ? following : undefined;
     return [{
       id: message.id, question: message.content, createdAt: message.created_at, answer: reply?.content,
-      sources: reply?.sources, performanceEvidence: reply?.performanceEvidence, photos: message.photos ?? undefined,
+      sources: reply?.sources, consulted: reply?.consulted ?? undefined, performanceEvidence: reply?.performanceEvidence, photos: message.photos ?? undefined,
+      suggestions: reply?.knowledgeSuggestions,
       documents: message.documentIds?.flatMap((id) => {
         const file = documents.get(id);
         return file ? [file] : [];
@@ -82,6 +85,13 @@ function conversationTurns(details?: ConversationDetails): Turn[] {
 export function Assistant() {
   const location = useLocation();
   const navigate = useNavigate();
+  const proposalDialog = useRef<HTMLDialogElement>(null);
+  const [manualProposal, setManualProposal] = useState(false);
+  useEffect(() => {
+    const dialog = proposalDialog.current;
+    if (manualProposal) dialog?.showModal();
+    return () => { dialog?.close(); };
+  }, [manualProposal]);
   const handoff = location.state as {
     question?: string; draftQuestion?: string; assetId?: string; conversationId?: string; feedEvaluationId?: string;
     startedFromOverview?: boolean; freshConversation?: boolean; failedStartId?: string;
@@ -160,9 +170,15 @@ export function Assistant() {
     const turn = savedTurn(receipt);
     if (!turns.some(({ id }) => id === turn.id)) turns.push(turn);
   } else if (receipt && current?.receiptId === receipt.id && 'consulted' in receipt.result) {
-    const { messageId, consulted } = receipt.result;
+    const { messageId, consulted, knowledgeSuggestions } = receipt.result;
     const turn = turns.find(({ id }) => id === messageId);
-    if (turn && !turn.answer?.startsWith('Earlier findings are unavailable')) turn.consulted = consulted;
+    if (turn && !turn.answer?.startsWith('Earlier findings are unavailable')) {
+      turn.consulted = consulted;
+      const restoredIds = new Set(turn.suggestions?.map(suggestion => suggestion.submissionId));
+      const transientDrafts = knowledgeSuggestions?.filter(suggestion => !restoredIds.has(suggestion.submissionId)
+        && (!suggestion.evidence || attachments.some(file => file.id === suggestion.evidence?.documentId && file.state === 'active'))) ?? [];
+      if (transientDrafts.length) turn.suggestions = [...(turn.suggestions ?? []), ...transientDrafts];
+    }
   }
 
   const loadHistory = useCallback(async (signal: AbortSignal, before?: string) => {
@@ -459,9 +475,9 @@ export function Assistant() {
                 </div>
               </details>
               {me?.capabilities.includes('knowledge.propose') && (
-                <Link className="block rounded-md px-2 py-2 text-sm underline" to="/knowledge?kind=fact&proposal=1">
+                <button className="block w-full rounded-md px-2 py-2 text-left text-sm underline" type="button" onClick={() => setManualProposal(true)}>
                   Propose a restaurant update
-                </Link>
+                </button>
               )}
               <details className="rounded-md border border-studio-ivory/45">
                 <summary className="min-h-10 cursor-pointer px-2 py-2 text-sm font-bold">Disclosure</summary>
@@ -471,6 +487,11 @@ export function Assistant() {
           </details>
         </div>
       </div>
+      {manualProposal && <dialog ref={proposalDialog} aria-label="Propose a restaurant update"
+        className="editorial-frame pipa-modal mx-auto my-auto max-h-[90dvh] w-[min(calc(100%-2rem),36rem)] overflow-auto p-3 text-studio-ink"
+        onCancel={event => { event.preventDefault(); setManualProposal(false); }}>
+        <KnowledgeProposal close={() => setManualProposal(false)} />
+      </dialog>}
       {mode && <p className="shrink-0 text-xs font-bold uppercase tracking-widest text-studio-muted">{mode === 'brand_consistency' ? 'Brand Review' : 'Marketing Strategy'}</p>}
       {conversationId && feed && <Link className="shrink-0 text-sm underline" to={`/feed-planner?${new URLSearchParams({ conversation: conversationId, ...(feed.layoutId ? { layout: feed.layoutId } : {}) })}`}>
         {feed.outdated ? 'Open the current Feed Planner arrangement' : 'Return to Feed Planner'}
@@ -574,36 +595,10 @@ export function Assistant() {
             <UserMessage text={t.question} photos={t.photos} documents={t.documents} />
             {t.review && conversationId && <CreativeEntry event={t.review} conversation={conversationId} fresh={fresh} onPresent={markPresented} />}
             {!assigningConversation && t.answer !== undefined && <div className="max-w-prose space-y-1 border-l border-studio-ivory px-3 py-2 text-studio-ink">
-              <PipaResponse fresh={fresh} identity={false} onPresent={markPresented}><ResponseMarkdown text={t.answer} /></PipaResponse>
-              <details className="mt-3 text-sm">
-                <summary className="cursor-pointer font-medium">
-                  {t.performanceEvidence?.length ? 'Evidence and sources' : sources.length > 0 ? `Approved sources (${sources.length})` : 'Source status'}
-                </summary>
-                {sources.length === 0 && <p className="mt-2 text-xs text-studio-muted">No Brand Studio document was cited for this reply.</p>}
-                {!!t.performanceEvidence?.length && <div className="mt-2 text-xs">
-                  <p className="font-semibold">Verified performance evidence supplied</p>
-                  <ul className="mt-1 space-y-1">{t.performanceEvidence.map((item, index) => <li key={index}>
-                    <span className="font-medium">{item.metric}</span> · {item.from} to {item.through} · {item.unit} · {item.coverage} coverage.
-                    <span className="block break-words text-studio-muted">{item.source} · {item.evidenceOwner}</span>
-                  </li>)}</ul>
-                </div>}
-                {sources.length > 0 && <ul className="mt-2 space-y-2">{sources.map((source) => (
-                  <li key={source.versionId} className="rounded border border-studio-linen p-2">
-                    <span className="font-medium">{source.title}</span>
-                    <p className="break-all text-xs text-studio-muted">{kindName(source.kind)} · Version {source.versionId}</p>
-                    {source.quotes.map((quote, index) => (
-                      <blockquote key={index} className="mt-1 border-l-2 border-studio-linen pl-2 text-xs">{quote}</blockquote>
-                    ))}
-                  </li>
-                ))}</ul>}
-                {t.consulted && t.consulted.length > 0 && <div className="mt-2 text-xs text-studio-muted">
-                  <p>Approved knowledge consulted</p>
-                  <ul className="mt-1 list-disc pl-5">{t.consulted.map((source, index) => (
-                    <li key={index}>{source.title} ({kindName(source.kind)}{source.core ? ', brand core' : ''})</li>
-                  ))}</ul>
-                </div>}
-                <p className="mt-2 text-xs text-studio-muted">Staff uploads are working evidence. General suggestions may need confirmation.</p>
-              </details>
+              <WrittenAnswer text={t.answer} sources={sources} consulted={t.consulted}
+                performance={t.performanceEvidence} fresh={fresh} onPresent={markPresented} />
+              {me?.capabilities.includes('knowledge.propose') && t.suggestions?.map(suggestion =>
+                <KnowledgeProposal key={suggestion.submissionId} suggestion={suggestion} />)}
               {canDraft && (
                 <Link to="/create" state={{ topic: t.question.slice(0, 1000) }} className="mt-3 inline-block text-sm underline underline-offset-4">
                   Draft content from this question

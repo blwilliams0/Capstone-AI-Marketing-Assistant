@@ -5,6 +5,8 @@ import type { z } from 'zod';
 export interface AiDocument {
   key: string;
   title: string;
+  itemTitle?: string;
+  itemId?: string;
   text: string;
   /** The knowledge version this came from; used to turn citations back into sources. */
   versionId: string;
@@ -34,7 +36,8 @@ export interface AnswerRequest {
   /** Selected earlier and recent turns, oldest first, as plain text. */
   history: { question: string; answer: string }[];
   /** Optional isolated evaluation allowance for a complex Advisor answer. */
-  evaluationMaxTokens?: 2400 | 3600;
+  evaluationMaxTokens?: 2400 | 3600 | 5200;
+  productionMaxTokens?: 6500;
   effort: Effort;
 }
 
@@ -104,10 +107,14 @@ export function createMockAiProvider(): AiProvider {
       const greeting = /^(?:hi|hello|hey)[!.?,]*$/i.test(message);
       const acknowledgment = /^(?:ok(?:ay)?|thanks|thank you|no)[!.?,]*$/i.test(message);
       const first = greeting || acknowledgment ? undefined : req.documents[0];
+      const staffUpdate = /^(?:just so you know,?\s*)?(?:we(?:'re| are) going to focus|our marketing priority is|management wants to focus)\b/i.test(message)
+        && req.system.includes('<knowledge-proposals>');
+      const preview = staffUpdate ? '\n\nWould you like to save a proposed marketing update for management to review?\n<knowledge-proposals>'
+        + JSON.stringify([{ title: 'Marketing priority update', kind: 'strategy', body: message.slice(0, 4500) }]) + '</knowledge-proposals>' : '';
       return {
         text: greeting ? 'Hi! How can I help?' : acknowledgment ? 'Got it.' : `[MOCK ANSWER - no AI was called] You asked: "${message.slice(0, 200)}". ${
           first ? `The most relevant approved source is "${first.title}".` : 'No approved knowledge matched this question yet.'
-        }`,
+        }${preview}`,
         citations: first ? [{ documentKey: first.key, citedText: first.text.slice(0, 160) }] : [],
         usage: { ...ZERO, inputTokens: Math.ceil((req.question.length + req.documents.reduce((n, d) => n + d.text.length, 0)) / 4), outputTokens: 40 },
         model: 'mock',

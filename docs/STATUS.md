@@ -2,7 +2,7 @@
 
 ## Brand Intelligence candidate
 
-The revised package can be imported as source-traceable Brand Studio proposals with a dry run and repeat-safe keys. Administrators can answer optional setup topics, approve revisions and retire guidance through the existing data model. Advisor keeps draft exploration separate from approved retrieval. The photography archive remains on rights hold. [Package mapping, isolated practice, and hosted handoff](BRAND_INTELLIGENCE.md)
+The revised package remains source-traceable and repeat-safe. The remediation adds bounded natural-language written allocations, a compact Brand Studio library, guided administrator setup, and editable knowledge proposals in Advisor. The 19-record practice acceptance passed in all seven owner-observed scenarios. Targeted live retests BI-08A, B, C and E are pending. The photography archive remains on rights hold. [Remediation, Mac updates and acceptance](BRAND_REMEDIATION.md) · [Package mapping and hosted handoff](BRAND_INTELLIGENCE.md)
 
 ## Accepted integration baseline
 

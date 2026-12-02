@@ -29,7 +29,7 @@ function intercepted(reply: unknown, status = 200, stopReason = 'end_turn', bloc
     },
   });
   let bounds: unknown;
-  return { captured, get bounds() { return bounds; },
+  return { captured, client, get bounds() { return bounds; },
     provider: createClaudeAiProvider(client, true, async (value) => { bounds = value; }) };
 }
 
@@ -181,7 +181,7 @@ it.each([false, true])('distinguishes transport interruption or deadline without
 });
 
 it('authorizes the same output bound sent for complex isolated answers without changing simple answers', async () => {
-  for (const allowance of [undefined, 2400, 3600] as const) {
+  for (const allowance of [undefined, 2400, 3600, 5200] as const) {
     const wire = intercepted('Completed fixture answer');
     await wire.provider.answer({ system: 'Fixture system', documents: [], question: 'Fixture', history: [],
       evaluationMaxTokens: allowance, effort: 'medium' });
@@ -189,5 +189,17 @@ it('authorizes the same output bound sent for complex isolated answers without c
     expect(wire.bounds).toMatchObject({ output });
     expect(wire.captured[0]?.max_tokens).toBe(output);
     expect(wire.captured).toHaveLength(1);
+  }
+});
+
+it('sends the bounded production allowance, keeps model defaults and uses one dispatch', async () => {
+  for (const allowance of [undefined, 6500] as const) {
+    const wire = intercepted('Completed fixture answer', 200, 'end_turn', [{ type: 'text', text: 'All sections delivered.' }]);
+    const result = await createClaudeAiProvider(wire.client).answer({ system: 'Fixture system', documents: [], question: 'Fixture', history: [],
+      productionMaxTokens: allowance, effort: 'medium' });
+    expect(wire.captured).toHaveLength(1);
+    expect(wire.captured[0]).toMatchObject({ max_tokens: allowance ?? 4000, output_config: { effort: 'medium' }, fallbacks: 'default' });
+    expect(wire.captured[0]).not.toHaveProperty('thinking');
+    expect(result).toMatchObject({ truncated: false, usage: { outputTokens: 23 } });
   }
 });

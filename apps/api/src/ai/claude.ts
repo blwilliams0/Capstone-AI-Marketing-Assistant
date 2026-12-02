@@ -94,7 +94,7 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
       }
       const context = req.supportingContext;
       const latest = context === undefined ? req.question : req.displayQuestion ?? req.question;
-      const output = evaluation ? req.evaluationMaxTokens ?? 1800 : 4000;
+      const output = evaluation ? req.evaluationMaxTokens ?? 1800 : req.productionMaxTokens ?? 4000;
       const input = boundInput(req.system + latest + (context ?? '') + JSON.stringify(req.history),
         req.documents, await imageAllowance(req.images ?? []));
       const params = {
@@ -113,8 +113,9 @@ export function createClaudeAiProvider(client: ClaudeClient, evaluation = false,
         }],
       } satisfies Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
       if (authorize) await authorize({ input, output });
+      const deliveryOptions = evaluation && req.evaluationMaxTokens === 5200 ? { timeout: 90_000, maxRetries: 0 } : undefined;
       const { response, diagnostics } = await providerDispatch({ model: CLAUDE_MODEL, input, outputTokenLimit: output, images: req.images?.length ?? 0 },
-        () => client.beta.messages.create(params));
+        () => deliveryOptions ? client.beta.messages.create(params, deliveryOptions) : client.beta.messages.create(params));
 
       if (response.stop_reason === 'refusal') {
         return { text: '', citations: [], usage: usageOf(response.usage), model: response.model, refused: true, diagnostics };

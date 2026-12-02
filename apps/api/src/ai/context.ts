@@ -26,6 +26,7 @@ export async function brandCoreDocuments(db: Db, restaurantId: string): Promise<
   return core.entries.map((e, i) => ({
     key: `D${i + 1}`,
     title: e.title,
+    itemId: e.itemId,
     text: e.sourceNote ? `${e.body}\n\n(Source: ${e.sourceNote})` : e.body,
     versionId: e.versionId,
     kind: e.kind,
@@ -76,6 +77,8 @@ export async function buildContext(
     docs.push({
       key: `D${docs.length + 1}`,
       title: `${h.title} — ${h.heading}`,
+      itemTitle: h.title,
+      itemId: h.itemId,
       text,
       versionId: h.versionId,
       kind: h.kind,

@@ -7,7 +7,8 @@ import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
-import { askSchema, draftRequestSchema, reportingWindow, type AssistantStatus } from '@the-pocket/shared';
+import { askSchema, draftRequestSchema, reportingWindow, saveAdvisorKnowledgeSchema, type AdvisorKnowledgeSuggestion, type AssistantStatus } from '@the-pocket/shared';
+import { saveAdvisorKnowledge } from './knowledge-suggestions.js';
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
 import { AiUnavailableError, ask, draft, guard, callProvider, type AiDeps } from './assistant.js';
@@ -53,6 +54,20 @@ const learningSchema = z.object({
 
 export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler, livePhotos = false) {
   const { db } = deps;
+  r.post('/assistant/knowledge-proposals', 'knowledge.propose', async (req, res) => {
+    const input = saveAdvisorKnowledgeSchema.safeParse(req.body);
+    if (!input.success) return badRequest(res, input.error);
+    const result = await saveAdvisorKnowledge(db, req.auth!, input.data, req.requestId);
+    if (typeof result !== 'string') { res.status(201).json(result); return; }
+    const errors = {
+      evidence_unavailable: 'The original document excerpt is no longer available. Reattach the current document to check it again.',
+      version_changed: 'The approved version changed. Reopen the proposal editor and review the current record.',
+      retired: 'This record has been retired. Choose a different record.',
+      visual_required: 'Use Visual Standards to revise a photo reference or preset.',
+      not_found: 'That knowledge record is unavailable.',
+    };
+    res.status(result === 'not_found' ? 404 : 409).json({ error: errors[result] });
+  });
 
   r.get('/assistant/status', 'member', (_req, res) => {
     const status: AssistantStatus = { available: deps.ai !== null, provider: deps.ai?.name ?? 'disabled',
@@ -162,10 +177,21 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     }
     const creative = await creativeContext(db, a, conv.id);
     const performanceAllowed = await canReplayPerformance(db, a, conv.id);
-    const messages = await db.query<{ id: string }>(
+    const messages = await db.query<{ id: string; knowledgeSuggestions: AdvisorKnowledgeSuggestion[] | null }>(
       `SELECT id, role,
         CASE WHEN $5 AND role = 'assistant' AND (has_brand_review OR $6) THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
         CASE WHEN $5 AND (has_brand_review OR $6) THEN '[]'::jsonb ELSE sources END AS sources,
+        CASE WHEN role = 'assistant' AND NOT $5 AND NOT $6 THEN (
+          SELECT jsonb_agg(jsonb_build_object('title', title, 'kind', kind, 'core', false,
+            'itemId', item_id, 'versionId', version_id) ORDER BY position)
+          FROM (SELECT DISTINCT ON (v.id) i.title, i.kind, i.id AS item_id, v.id AS version_id, d.position
+            FROM unnest(thread.knowledge_dependencies) WITH ORDINALITY AS d(id, position)
+            JOIN knowledge_versions v ON v.id=d.id AND v.restaurant_id=$1
+            JOIN knowledge_items i ON i.id=v.item_id AND i.retired_at IS NULL
+            WHERE v.status='approved' AND (v.expires_at IS NULL OR v.expires_at>now())
+            ORDER BY v.id, d.position) records
+        ) END AS consulted,
+        CASE WHEN NOT $5::boolean AND $8::boolean THEN knowledge_suggestions END AS "knowledgeSuggestions",
         CASE WHEN $5 THEN NULL ELSE brand_review END AS "brandReview", created_at,
         submitted_document_ids AS "documentIds",
         CASE WHEN $7::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'label', a.label) ORDER BY subject.position)
@@ -175,13 +201,23 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
           SELECT *, bool_or(brand_review IS NOT NULL OR cardinality(photo_dependencies)>0) OVER () AS has_brand_review
           FROM conversation_messages WHERE conversation_id = $4
         ) AS thread ORDER BY seq`,
-      [a.restaurantId, a.userId, a.role === 'admin', conv.id, !creative.replay, !performanceAllowed, a.capabilities.includes('content.draft')],
+      [a.restaurantId, a.userId, a.role === 'admin', conv.id, !creative.replay, !performanceAllowed, a.capabilities.includes('content.draft'), a.capabilities.includes('knowledge.propose')],
     );
     const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
     const performance = creative.replay && performanceAllowed ? await historyPerformanceEvidence(db, a, conv.id) : undefined;
+    const attachments = await listDocuments(db, a.restaurantId, a.userId, conv.id);
+    const activeFiles = new Set(attachments.filter(file => file.state === 'active').map(file => file.id));
+    const submissionIds = messages.flatMap(message => (message.knowledgeSuggestions ?? []).map(draft => draft.submissionId));
+    const shared = submissionIds.length ? await db.query<{ submissionId: string; itemId: string }>(
+      `SELECT details->>'submissionId' AS "submissionId", details->>'itemId' AS "itemId" FROM audit_events
+        WHERE restaurant_id=$1 AND actor_user_id=$2 AND action='knowledge.advisor_shared' AND details->>'submissionId'=ANY($3::text[])`,
+      [a.restaurantId, a.userId, submissionIds]) : [];
+    const saved = new Map(shared.map(({ submissionId, itemId }) => [submissionId, itemId]));
     res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, created_at: conv.created_at },
-      messages: messages.map(message => ({ ...message, performanceEvidence: performance?.get(message.id) })),
-      feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: creative.events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
+      messages: messages.map(message => ({ ...message, performanceEvidence: performance?.get(message.id),
+        knowledgeSuggestions: message.knowledgeSuggestions?.filter(draft => !draft.evidence || activeFiles.has(draft.evidence.documentId))
+          .map(draft => ({ ...draft, savedItemId: saved.get(draft.submissionId) })) })),
+      feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: creative.events, attachments });
   });
 
   r.post('/drafts/generate', 'content.draft', aiLimit, async (req, res) => {

@@ -1,0 +1,76 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { knowledgeSuggestionSchema, type AdvisorKnowledgeSuggestion, type DocumentBlock, type SaveAdvisorKnowledge } from '@the-pocket/shared';
+import type { Db } from '@the-pocket/db';
+import { z } from 'zod';
+import { createItemTx, proposeVersionTx } from '../knowledge/service.js';
+import { recordAudit } from '../audit.js';
+import type { AuthContext } from '../types.js';
+
+const start = '<knowledge-proposals>';
+const wire = z.array(knowledgeSuggestionSchema).min(1).max(3);
+const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
+const matches = (blocks: DocumentBlock[], location: string, quote: string) => blocks.some((block) =>
+  block.location === location && block.location !== 'Extraction note' && normalize(block.text).includes(normalize(quote)));
+
+export const KNOWLEDGE_SUGGESTION_GUIDANCE = `For a concrete organizational change reported by the employee, offer to prepare a pending Brand Studio proposal. For an explicit request to identify organizational changes in attached documents, propose individual supported additions or corrections. Never suggest saving casual conversation, hypotheticals, personal preferences, or private guest or employee details. Do not treat a working attachment as authority or claim that anything was saved. When offering a proposal, append one ${start} JSON array </knowledge-proposals> after the complete conversational answer, no Markdown fence. Supply at most three objects with title, kind (fact, strategy, brand_rule or reference), and complete body. For document claims include evidence with attachment (number), location and a short exact quote from that document block. Do not include unrelated findings.`;
+
+export function unpackKnowledgeSuggestions(text: string, allowed: boolean, files: { id?: string; name: string; excerpts: DocumentBlock[] }[], requireEvidence: boolean) {
+  const at = text.indexOf(start);
+  if (at < 0) return { text, suggestions: [] as AdvisorKnowledgeSuggestion[] };
+  const visible = text.slice(0, at).trimEnd();
+  const end = text.indexOf('</knowledge-proposals>', at + start.length);
+  if (!allowed || end < 0 || end - at > 18_000) return { text: visible, suggestions: [] };
+  let out: unknown;
+  try { out = JSON.parse(text.slice(at + start.length, end)); } catch { return { text: visible, suggestions: [] }; }
+  const parsed = wire.safeParse(out);
+  if (!parsed.success) return { text: visible, suggestions: [] };
+  const suggestions = parsed.data.flatMap(({ evidence, ...draft }): AdvisorKnowledgeSuggestion[] => {
+    if (!evidence) return requireEvidence ? [] : [{ ...draft, submissionId: randomUUID() }];
+    const file = files[evidence.attachment - 1];
+    if (!file?.id || !matches(file.excerpts, evidence.location, evidence.quote)) return [];
+    return [{ ...draft, submissionId: randomUUID(), evidence: { documentId: file.id, name: file.name, location: evidence.location, quote: evidence.quote } }];
+  });
+  return { text: visible, suggestions };
+}
+
+export async function saveAdvisorKnowledge(db: Db, actor: AuthContext, input: SaveAdvisorKnowledge, requestId?: string) {
+  return db.transaction(async (tx) => {
+    const [membership] = await tx.query(`SELECT id FROM memberships WHERE user_id=$1 AND restaurant_id=$2 AND status='active'
+      AND role IN ('admin','approver','contributor') FOR UPDATE`, [actor.userId, actor.restaurantId]);
+    if (!membership) return 'not_found' as const;
+    const [previous] = await tx.query<{ itemId: string; versionId: string }>(`SELECT details->>'itemId' AS "itemId", target_id AS "versionId"
+      FROM audit_events WHERE restaurant_id=$1 AND actor_user_id=$2 AND action='knowledge.advisor_shared' AND details->>'submissionId'=$3`,
+    [actor.restaurantId, actor.userId, input.submissionId]);
+    if (previous) return previous;
+    let sourceNote = input.sourceNote;
+    let evidence: { documentId: string; location: string; extractSha256: string } | undefined;
+    if (input.evidence) {
+      const { documentId, location, quote } = input.evidence;
+      const [document] = await tx.query<{ name: string; blocks: DocumentBlock[]; createdAt: string }>(`SELECT d.name,d.blocks,d.created_at::text AS "createdAt"
+        FROM advisor_documents d JOIN conversations c ON c.id=d.conversation_id AND c.restaurant_id=d.restaurant_id AND c.user_id=d.owner_id
+        WHERE d.id=$1 AND d.restaurant_id=$2 AND d.owner_id=$3 AND d.expires_at>now() AND d.deleted_at IS NULL AND d.removed_at IS NULL
+        FOR UPDATE OF d`, [documentId, actor.restaurantId, actor.userId]);
+      if (!document?.blocks || !matches(document.blocks, location, quote)) return 'evidence_unavailable' as const;
+      evidence = { documentId, location, extractSha256: createHash('sha256').update(JSON.stringify(document.blocks)).digest('hex') };
+      sourceNote = [`Staff shared from ${document.name}, ${location} (uploaded ${document.createdAt.slice(0, 10)})`, sourceNote].filter(Boolean).join('. ').slice(0, 500);
+    }
+    const content = { body: input.body, expiresAt: input.expiresAt, sourceNote: sourceNote || 'Shared explicitly by staff in AI Advisor.' };
+    let saved: { itemId: string; versionId: string };
+    if (input.target) {
+      const { itemId, approvedVersionId } = input.target;
+      const [item] = await tx.query<{ kind: string }>('SELECT kind FROM knowledge_items WHERE id=$1 AND restaurant_id=$2 FOR UPDATE', [itemId, actor.restaurantId]);
+      if (!item || item.kind !== input.kind) return 'not_found' as const;
+      const [current] = await tx.query<{ id: string }>("SELECT id FROM knowledge_versions WHERE item_id=$1 AND status='approved'", [itemId]);
+      if ((current?.id ?? null) !== approvedVersionId) return 'version_changed' as const;
+      const revision = await proposeVersionTx(tx, actor, itemId, content, requestId);
+      if (typeof revision === 'string') return revision;
+      saved = { itemId, versionId: revision.versionId };
+    } else {
+      saved = await createItemTx(tx, actor, { ...content, kind: input.kind, title: input.title, inBrandCore: false }, requestId);
+    }
+    await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, action: 'knowledge.advisor_shared',
+      targetType: 'knowledge_version', targetId: saved.versionId, requestId,
+      details: { itemId: saved.itemId, submissionId: input.submissionId, evidence } });
+    return saved;
+  });
+}
