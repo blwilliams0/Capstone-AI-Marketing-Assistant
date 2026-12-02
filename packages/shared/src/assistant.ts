@@ -30,6 +30,7 @@ export type RoutineConsent = { enabled: boolean; policyVersion: typeof ROUTINE_D
 export const askSchema = z.object({
   question: z.string().default(''),
   conversationId: z.string().uuid().optional(),
+  dismissedProposalIds: z.array(z.uuid()).max(12).optional(),
   feedEvaluationId: z.uuid().optional(),
   documents: z.array(advisorDocumentSchema).max(3).optional(),
   documentIds: z.array(z.uuid()).max(3).refine((ids) => new Set(ids).size === ids.length).optional(),
@@ -80,6 +81,7 @@ export type AdvisorKnowledgeSuggestion = Omit<z.infer<typeof knowledgeSuggestion
 
 export const saveAdvisorKnowledgeSchema = createKnowledgeSchema.extend({
   submissionId: z.uuid(), confirmShare: z.literal(true),
+  conversationId: z.uuid().optional(),
   target: z.object({ itemId: z.uuid(), approvedVersionId: z.uuid().nullable() }).strict().optional(),
   evidence: evidenceLocator.extend({ documentId: z.uuid() }).strict().optional(),
 }).strict();

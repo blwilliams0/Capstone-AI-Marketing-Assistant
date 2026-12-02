@@ -1,5 +1,5 @@
 import type { Db } from '@the-pocket/db';
-import { getBrandCore, searchSections } from '../knowledge/service.js';
+import { getBrandCore, searchSections, toOrQuery } from '../knowledge/service.js';
 import type { AiDocument } from './provider.js';
 
 /** Rough token estimate (about 4 characters per token for English). Used only for budgeting context. */
@@ -19,6 +19,31 @@ const brandQueries = {
   copy: 'brand voice tone messaging captions editorial writing copywriting',
 };
 export type BrandContextPurpose = keyof typeof brandQueries;
+
+type EarlierEvidence = { cited: string[]; consulted: string[]; question: string };
+const followUp = /\b(?:above|earlier|previous|same|recap|summari[sz]e|continue|expand|before|did you|we (?:discussed|covered)|what you|that (?:answer|guidance|detail|strategy)|(?:are|is) (?:those|that|it))\b/i;
+
+async function earlierApprovedSections(db: Db, tenant: string, question: string, turns: EarlierEvidence[]) {
+  const versions = [...new Set([...turns].reverse().flatMap(turn => [...turn.cited, ...turn.consulted]))].slice(0, 24);
+  if (!versions.length) return [];
+  const continuity = followUp.test(question);
+  const latest = toOrQuery(question) ?? '';
+  const earlier = toOrQuery(turns.at(-1)?.question ?? '') ?? '';
+  return db.query<{ sectionId: string; versionId: string; itemId: string; kind: string; title: string; heading: string; body: string; sourceNote: string | null }>(`
+    SELECT "sectionId", "versionId", "itemId", kind, title, heading, body, "sourceNote" FROM (
+      SELECT s.id AS "sectionId", v.id AS "versionId", i.id AS "itemId", i.kind, i.title, s.heading, s.body, v.source_note AS "sourceNote",
+        input.position, ts_rank_cd(s.search, q.latest) AS rank,
+        ROW_NUMBER() OVER (PARTITION BY v.id ORDER BY ts_rank_cd(s.search, q.latest) DESC,
+          ts_rank_cd(s.search, q.earlier) DESC, s.position) AS best
+      FROM unnest($2::uuid[]) WITH ORDINALITY AS input(id, position)
+      JOIN knowledge_versions v ON v.id=input.id AND v.restaurant_id=$1 AND v.status='approved'
+      JOIN knowledge_items i ON i.id=v.item_id AND i.restaurant_id=$1 AND i.retired_at IS NULL
+      JOIN knowledge_sections s ON s.version_id=v.id AND s.restaurant_id=$1
+      CROSS JOIN (SELECT to_tsquery('english', $3) AS latest, to_tsquery('english', $4) AS earlier) q
+      WHERE (v.expires_at IS NULL OR v.expires_at>now()) AND ($5::boolean OR s.search @@ q.latest)
+        AND NOT EXISTS (SELECT 1 FROM visual_standards vs WHERE vs.version_id=v.id)
+    ) candidates WHERE best=1 ORDER BY rank DESC, position LIMIT 4`, [tenant, versions, latest, earlier, continuity]);
+}
 
 /** The brand core only (approved, current brand rules and facts), keyed D1, D2... in a stable order. */
 export async function brandCoreDocuments(db: Db, restaurantId: string): Promise<AiDocument[]> {
@@ -48,6 +73,7 @@ export async function buildContext(
   limits: ContextLimits = DEFAULT_LIMITS,
   previousQuestion?: string,
   brandPurpose?: BrandContextPurpose,
+  earlierEvidence: EarlierEvidence[] = [],
 ): Promise<AiDocument[]> {
   const docs = await brandCoreDocuments(db, restaurantId);
   const included = new Set(docs.map((d) => d.versionId));
@@ -64,9 +90,14 @@ export async function buildContext(
     const guidance = search.filter(hit => !primary.has(hit.sectionId) && !included.has(hit.versionId)).slice(0, 2);
     hits.splice(Math.floor(limits.maxSections / 2), 0, ...guidance);
   }
+  const earlier = await earlierApprovedSections(db, restaurantId, query, earlierEvidence);
+  const present = new Set(hits.slice(0, 2).map(hit => hit.sectionId));
+  const continuity = earlier.filter(hit => !included.has(hit.versionId) && !present.has(hit.sectionId)).slice(0, 3);
+  const selected = new Set(continuity.map(hit => hit.sectionId));
+  const ranked = [...hits.slice(0, 2), ...continuity, ...hits.slice(2).filter(hit => !selected.has(hit.sectionId))];
   let used = 0;
   let added = 0;
-  for (const h of hits) {
+  for (const h of ranked) {
     if (added >= limits.maxSections) break;
     if (included.has(h.versionId)) continue; // already included in full
     const text = h.sourceNote ? `${h.body}\n\n(Source: ${h.sourceNote})` : h.body;

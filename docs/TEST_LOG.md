@@ -1,5 +1,12 @@
 # Test Log
 
+## December 2 Advisor evidence and reading position
+
+- The owner passed live BI-08A, B, C and E on `8d1d49b`. BI-08D retained its photo-review pass. The owner also passed the redesigned practice workflows and saved the suggested pricing update through Advisor. Cross-turn evidence drift, false cutoff language, repeated proposal offers and the completion scroll jump were the remaining findings. [Observed outcomes and two follow-up retests](BRAND_REMEDIATION.md#december-2-follow-up)
+- The full suite passed 336 tests. The 29-test targeted rerun covered the evidence and proposal changes, isolated workspace labels, installed SDK envelopes and spending. A separate 18-test run included document removal, performance revocation and uncertain-spend safeguards. A provider spy confirmed the earlier version could be omitted under competing retrieval and is now revalidated without replaying revoked material.
+- Native PostgreSQL 17.11 passed 42 fresh migrations, the populated 041-to-042 upgrade, and a zero-migration rerun. The historical message, evaluation count and unsettled reservation were intact. RLS and direct column access were verified. Migration 042 adds nullable reply completion metadata. No dependencies or lockfiles changed.
+- Chromium regression coverage exercised desktop long replies, the approved progressive reveal and Show full response, source expansion, Jump to latest, manual scrolling during a second pending reply and restoration on reopening. Mobile-sized reduced-motion coverage used a short reply and a simulated visual-viewport resize for the software keyboard. Native phone keyboards remain a manual check. Development used only loopback mock and intercepted provider requests.
+
 ## December 1 Pacific Brand Intelligence remediation
 
 - The owner reported all seven mock Brand Intelligence cases passed. Live BI-08A, B, C and E passed grounding or caption delivery but cut off before all requested work. BI-08D passed and retains the existing structured contract. The four written cases require targeted live retests. [Owner findings and acceptance instructions](BRAND_REMEDIATION.md)

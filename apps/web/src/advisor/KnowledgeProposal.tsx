@@ -3,8 +3,9 @@ import { Link } from 'react-router';
 import { KNOWLEDGE_KINDS, KNOWLEDGE_KIND_LABELS, type AdvisorKnowledgeSuggestion, type KnowledgeItemView, type KnowledgeKind } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
+import { readDismissedProposals, rememberDismissedProposal } from './proposalDismissals';
 
-export function KnowledgeProposal({ suggestion, close }: { suggestion?: AdvisorKnowledgeSuggestion; close?: () => void }) {
+export function KnowledgeProposal({ suggestion, close, conversationId }: { suggestion?: AdvisorKnowledgeSuggestion; close?: () => void; conversationId?: string }) {
   const { apiFetch } = useAuth();
   const [editing, setEditing] = useState(!suggestion);
   const [title, setTitle] = useState(suggestion?.title ?? '');
@@ -16,7 +17,7 @@ export function KnowledgeProposal({ suggestion, close }: { suggestion?: AdvisorK
   const [targetId, setTargetId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [dismissed, setDismissed] = useState(() => {
-    try { return Boolean(suggestion && sessionStorage.getItem(`pocket.proposal.dismissed.${suggestion.submissionId}`)); }
+    try { return Boolean(suggestion && (readDismissedProposals(conversationId).includes(suggestion.submissionId) || sessionStorage.getItem(`pocket.proposal.dismissed.${suggestion.submissionId}`))); }
     catch { return false; }
   });
   const [saved, setSaved] = useState(suggestion?.savedItemId ?? '');
@@ -47,7 +48,7 @@ export function KnowledgeProposal({ suggestion, close }: { suggestion?: AdvisorK
     try {
       const response = await apiFetch('/api/assistant/knowledge-proposals', { method: 'POST', body: {
         title, kind, body, sourceNote: sourceNote.trim() || undefined, expiresAt: expiry ? new Date(expiry).toISOString() : undefined,
-        submissionId: submission.current, confirmShare: true,
+        submissionId: submission.current, confirmShare: true, conversationId,
         ...(target && { target: { itemId: target.id, approvedVersionId: target.current?.id ?? null } }),
         ...(attached && { evidence: { documentId: attached.documentId, location: attached.location, quote: attached.quote } }),
       } });
@@ -60,6 +61,7 @@ export function KnowledgeProposal({ suggestion, close }: { suggestion?: AdvisorK
   function dismiss() {
     if (busy) return;
     if (suggestion) {
+      rememberDismissedProposal(conversationId, suggestion.submissionId);
       try { sessionStorage.setItem(`pocket.proposal.dismissed.${suggestion.submissionId}`, '1'); } catch { /* The current preview can still be dismissed. */ }
       setDismissed(true);
     }

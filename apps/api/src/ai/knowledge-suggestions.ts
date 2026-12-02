@@ -12,7 +12,57 @@ const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
 const matches = (blocks: DocumentBlock[], location: string, quote: string) => blocks.some((block) =>
   block.location === location && block.location !== 'Extraction note' && normalize(block.text).includes(normalize(quote)));
 
-export const KNOWLEDGE_SUGGESTION_GUIDANCE = `For a concrete organizational change reported by the employee, offer to prepare a pending Brand Studio proposal. For an explicit request to identify organizational changes in attached documents, propose individual supported additions or corrections. Never suggest saving casual conversation, hypotheticals, personal preferences, or private guest or employee details. Do not treat a working attachment as authority or claim that anything was saved. When offering a proposal, append one ${start} JSON array </knowledge-proposals> after the complete conversational answer, no Markdown fence. Supply at most three objects with title, kind (fact, strategy, brand_rule or reference), and complete body. For document claims include evidence with attachment (number), location and a short exact quote from that document block. Do not include unrelated findings.`;
+export const KNOWLEDGE_SUGGESTION_GUIDANCE = `For a concrete organizational change reported by the employee, offer to prepare a pending Brand Studio proposal. For an explicit request to identify organizational changes in attached documents, propose individual supported additions or corrections. Never suggest saving casual conversation, hypotheticals, personal preferences, or private guest or employee details. Do not treat a working attachment as authority. The employee's explicit Save creates a saved proposal awaiting review. Management approval is a separate action. Use supplied proposal status and do not offer the same update again unless staff ask for a revision or reconsideration. Never infer that a suggestion was saved. When offering a proposal, append one ${start} JSON array </knowledge-proposals> after the complete conversational answer, no Markdown fence. Supply at most three objects with title, kind (fact, strategy, brand_rule or reference), and complete body. For document claims include evidence with attachment (number), location and a short exact quote from that document block. Do not include unrelated findings.`;
+
+type ProposalState = { title: string; kind: string; body: string; status: string };
+const proposalWords = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
+
+export async function advisorProposalState(db: Db, actor: AuthContext, conversationId: string, dismissed: string[]) {
+  return db.query<ProposalState>(`
+    WITH owned AS (SELECT id FROM conversations WHERE id=$1 AND restaurant_id=$2 AND user_id=$3),
+    drafts AS (
+      SELECT candidate->>'submissionId' AS id, candidate->>'title' AS title, candidate->>'kind' AS kind, candidate->>'body' AS body, m.created_at
+      FROM (SELECT knowledge_suggestions, created_at FROM conversation_messages WHERE conversation_id=(SELECT id FROM owned)
+        AND restaurant_id=$2 AND knowledge_suggestions IS NOT NULL ORDER BY seq DESC LIMIT 8) m
+      CROSS JOIN LATERAL jsonb_array_elements(m.knowledge_suggestions) AS candidate
+    ), shares AS (
+      SELECT a.details->>'submissionId' AS id, i.title, i.kind, v.body, a.created_at,
+        CASE WHEN i.retired_at IS NOT NULL OR v.status IN ('superseded','rejected') OR v.expires_at<=now() THEN 'closed or superseded'
+          WHEN v.status='approved' THEN 'approved version' ELSE 'saved, awaiting management review' END AS status
+      FROM audit_events a JOIN knowledge_versions v ON v.id::text=a.target_id AND v.restaurant_id=$2
+      JOIN knowledge_items i ON i.id=v.item_id AND i.restaurant_id=$2
+      WHERE a.restaurant_id=$2 AND a.actor_user_id=$3 AND a.action='knowledge.advisor_shared'
+        AND (a.details->>'conversationId'=(SELECT id::text FROM owned) OR a.details->>'submissionId' IN (SELECT id FROM drafts))
+      ORDER BY a.created_at DESC LIMIT 8
+    ) SELECT left(title, 200) AS title,kind,left(body, 4500) AS body,status FROM (
+      SELECT shares.title, shares.kind, shares.body, shares.created_at, shares.status FROM shares
+      UNION ALL SELECT title,kind,body,created_at,CASE WHEN id=ANY($4::text[]) THEN 'dismissed' ELSE 'suggested, unsaved' END
+        FROM drafts WHERE NOT EXISTS (SELECT 1 FROM shares WHERE shares.id=drafts.id)
+    ) states ORDER BY created_at DESC LIMIT 8`, [conversationId, actor.restaurantId, actor.userId, dismissed]);
+}
+
+export function narrowProposalState(states: ProposalState[], question: string) {
+  if (!states.length || /^(?:hi|hello|hey|thanks|thank you|ok|okay)[!.?, ]*$/i.test(question)) return [];
+  const generic = /\b(?:proposal|save[ds]?|approv(?:e|ed|al)|review|dismissed|same update|that change)\b/i.test(question);
+  const terms = proposalWords(question);
+  return states.filter(state => generic || [...proposalWords(state.title)].some(word => terms.has(word))).slice(0, 3);
+}
+
+export function avoidRepeatedSuggestions(drafts: AdvisorKnowledgeSuggestion[], states: ProposalState[], question: string) {
+  if (/\b(?:revise|reconsider|replacement|new version|correct|amend|instead)\b/i.test(question)) return { drafts };
+  const normalizeTitle = (title: string) => [...proposalWords(title)].join(' ');
+  const matchesEarlier = (draft: AdvisorKnowledgeSuggestion) => states.find(state => {
+    if (state.kind !== draft.kind) return false;
+    if (normalize(state.body).toLowerCase() === normalize(draft.body).toLowerCase()) return true;
+    const earlier = proposalWords(state.body);
+    const next = proposalWords(draft.body);
+    const sameTitle = normalizeTitle(draft.title) && normalizeTitle(state.title) === normalizeTitle(draft.title);
+    const overlap = [...next].filter(word => earlier.has(word)).length;
+    return overlap >= 4 && overlap / Math.max(earlier.size, next.size) >= (sameTitle ? .65 : .8);
+  });
+  const distinct = drafts.filter(draft => !matchesEarlier(draft));
+  return { drafts: distinct, duplicate: drafts.length && !distinct.length ? matchesEarlier(drafts[0]!) : undefined };
+}
 
 export function unpackKnowledgeSuggestions(text: string, allowed: boolean, files: { id?: string; name: string; excerpts: DocumentBlock[] }[], requireEvidence: boolean) {
   const at = text.indexOf(start);
@@ -42,6 +92,8 @@ export async function saveAdvisorKnowledge(db: Db, actor: AuthContext, input: Sa
       FROM audit_events WHERE restaurant_id=$1 AND actor_user_id=$2 AND action='knowledge.advisor_shared' AND details->>'submissionId'=$3`,
     [actor.restaurantId, actor.userId, input.submissionId]);
     if (previous) return previous;
+    if (input.conversationId && !(await tx.query('SELECT 1 FROM conversations WHERE id=$1 AND restaurant_id=$2 AND user_id=$3',
+      [input.conversationId, actor.restaurantId, actor.userId])).length) return 'not_found' as const;
     let sourceNote = input.sourceNote;
     let evidence: { documentId: string; location: string; extractSha256: string } | undefined;
     if (input.evidence) {
@@ -49,7 +101,8 @@ export async function saveAdvisorKnowledge(db: Db, actor: AuthContext, input: Sa
       const [document] = await tx.query<{ name: string; blocks: DocumentBlock[]; createdAt: string }>(`SELECT d.name,d.blocks,d.created_at::text AS "createdAt"
         FROM advisor_documents d JOIN conversations c ON c.id=d.conversation_id AND c.restaurant_id=d.restaurant_id AND c.user_id=d.owner_id
         WHERE d.id=$1 AND d.restaurant_id=$2 AND d.owner_id=$3 AND d.expires_at>now() AND d.deleted_at IS NULL AND d.removed_at IS NULL
-        FOR UPDATE OF d`, [documentId, actor.restaurantId, actor.userId]);
+          AND ($4::uuid IS NULL OR d.conversation_id=$4)
+        FOR UPDATE OF d`, [documentId, actor.restaurantId, actor.userId, input.conversationId ?? null]);
       if (!document?.blocks || !matches(document.blocks, location, quote)) return 'evidence_unavailable' as const;
       evidence = { documentId, location, extractSha256: createHash('sha256').update(JSON.stringify(document.blocks)).digest('hex') };
       sourceNote = [`Staff shared from ${document.name}, ${location} (uploaded ${document.createdAt.slice(0, 10)})`, sourceNote].filter(Boolean).join('. ').slice(0, 500);
@@ -70,7 +123,7 @@ export async function saveAdvisorKnowledge(db: Db, actor: AuthContext, input: Sa
     }
     await recordAudit(tx, { restaurantId: actor.restaurantId, actorUserId: actor.userId, action: 'knowledge.advisor_shared',
       targetType: 'knowledge_version', targetId: saved.versionId, requestId,
-      details: { itemId: saved.itemId, submissionId: input.submissionId, evidence } });
+      details: { itemId: saved.itemId, submissionId: input.submissionId, conversationId: input.conversationId, evidence } });
     return saved;
   });
 }

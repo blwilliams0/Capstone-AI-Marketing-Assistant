@@ -2,7 +2,7 @@
 
 ## Brand Intelligence candidate
 
-The revised package remains source-traceable and repeat-safe. The remediation adds bounded natural-language written allocations, a compact Brand Studio library, guided administrator setup, and editable knowledge proposals in Advisor. The 19-record practice acceptance passed in all seven owner-observed scenarios. Targeted live retests BI-08A, B, C and E are pending. The photography archive remains on rights hold. [Remediation, Mac updates and acceptance](BRAND_REMEDIATION.md) · [Package mapping and hosted handoff](BRAND_INTELLIGENCE.md)
+The owner passed all seven original practice scenarios, the redesigned workflows, live BI-08A, B, C and E, and the in-conversation save. BI-08D retains its photo-review pass. The focused candidate revalidates earlier approved evidence, records new reply completion, carries proposal status, and preserves the Advisor reading position during reveal. The two conversational follow-ups remain for owner acceptance. The photography archive remains on rights hold. [Follow-up, Mac updates and acceptance](BRAND_REMEDIATION.md) · [Package mapping and hosted handoff](BRAND_INTELLIGENCE.md)
 
 ## Accepted integration baseline
 

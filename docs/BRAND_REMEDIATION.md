@@ -1,5 +1,29 @@
 # Brand Intelligence remediation
 
+## December 2 follow-up
+
+The owner passed all four targeted live completion retests. BI-08A covered the full restaurant orientation, including private events and audience distinctions. BI-08B completed all four distinct captions. BI-08C delivered all four actionable weeks. BI-08E delivered the complete conditional Christmas Eve caption and preserved the necessary uncertainty. BI-08D retains its owner-observed photo-review pass. The owner also passed the redesigned practice workflows and saved a suggested private-event pricing update in Advisor for management review. Those observations relate to `8d1d49b`.
+
+### Conversational evidence
+
+The mock-provider reproduction confirmed that enough competing search matches could keep a previously used, still-approved version out of the next request. The older fallback only ran when fewer than three current sections matched. An ordinary conversation without creative events passed the replay checks and did not receive an unavailable-evidence notice. Actual evidence revocation could restrict replay, and the former notice collapsed the reasons into one broad claim. On longer replies, the history builder also cut the replay excerpt at 2,000 characters without distinguishing that excerpt from the original provider stop outcome. The historical live requests cannot be reconstructed exactly from those observations.
+
+Advisor now rechecks a bounded set of prior cited and consulted versions drawn from the selected recent and relevant turns. It can include up to three earlier approved sections within the same section and token budgets. The database rechecks ownership of the conversation, workspace scope, exact version approval, retirement, and expiry. When only an earlier knowledge version loses eligibility, the former transcript remains withheld and separately validated versions may still be supplied as current evidence. Revoked creative, performance or attachment evidence continues to restrict replay. Notices name the affected evidence category and are relevant only when that restriction affects the answer.
+
+Migration 042 adds a nullable completion field to new assistant replies. Ordinary completed replies, refusals and true provider cutoffs are distinguished from short excerpts in the replay. Legacy replies carry unknown status. The earlier provider allocation, structured output paths, dispatch count and spending limits remain in use.
+
+Advisor can now use narrow workflow state for the employee’s own recent suggested drafts and saved exact versions from the current thread. The model receives only relevant short titles and statuses. Saving records a proposal for management review. Approval remains a separate action. The UI and server suppress a recognized duplicate unless the employee asks to revisit or revise it. Dismissal IDs are kept in the browser session and checked against that conversation. No extra provider request is used. Existing text drafts can be linked through their original save record. Later saves also record the owning conversation, including saves based on private document evidence. Unsubmitted document previews retain their earlier temporary lifetime.
+
+### Reading position
+
+Advisor previously treated the saved receipt as a new timeline item and scrolled to the end. The pending and saved entries now share a stable reading anchor. Submitting moves the question toward the top once and shows the existing mixing bowl below it. Short turns can borrow enough space to stay in view until a later turn or navigation. A reply, playing or skipping its reveal, or opening a source section adds no automatic scroll command. An explicit **Jump to latest** button appears when newer content lies below the visible transcript. Reopening within the app restores the reading position for that conversation during the current session. Reduced motion uses immediate positioning. The other written workflows reviewed contain no automatic scroll to a completed answer. Their existing explicit photo navigation and approved response reveal are preserved.
+
+### Minimal final acceptance
+
+Update the two existing Mac checkouts using the commands below. In mock practice, send one long question in Advisor, scroll upward while waiting, and confirm the reply does not move the viewport. Try **Show full response**, open its source panel and use **Jump to latest**. Try one short question with mobile or reduced motion.
+
+After checking the existing isolated evaluation allowance, use two explicit follow-ups if authorized. In the completed orientation thread, ask Pipa for a concise recap using previously supported contact and audience facts. Expect no invented cutoff or revocation. In the thread with the saved pricing proposal, ask for its current status. Expect the saved proposal’s actual review state and no duplicate offer. The completed BI-08A through E deliverables require no repeat for this focused check.
+
 ## Owner-observed acceptance
 
 All seven mock Brand Intelligence scenarios passed functionally. The 19-record dry run and isolated practice import succeeded. Proposals, provenance, and approval controls appeared correctly. Approved records were retrieved and multiple records appeared in the consulted list. Revisions preserved version history. The earlier topic picker worked but was confusing. Advisor created a proposal, and pending guidance passed into Advisor as working evidence. Retiring a fictional event excluded it from approved retrieval.
@@ -58,7 +82,7 @@ The scan of the committed lockfile returned zero production advisories with `npm
 
 ## Update both existing Mac checkouts
 
-Stop any running preview with **Control-C**. Both launchers use the same loopback ports, so run them one at a time. If the tracked-file check reports changes, keep those changes and resolve them before switching. The commands use the existing directories and do not touch ignored `.tmp` data or `.env.local`. Migration 041 adds a nullable column for private, unsubmitted conversational proposal drafts. It preserves earlier messages, approvals and the ledger.
+Stop any running preview with **Control-C**. Both launchers use the same loopback ports, so run them one at a time. If the tracked-file check reports changes, keep those changes and resolve them before switching. The commands use the existing directories and do not touch ignored `.tmp` data or `.env.local`. Migration 041 adds private proposal draft metadata and migration 042 records new reply completion. The launcher applies any missing migrations without rewriting earlier messages, approvals or the financial ledger.
 
 ### Brand practice checkout
 
@@ -111,12 +135,12 @@ test -s .tmp/live-evaluation/postgres/PG_VERSION && bash -c '
 '
 ```
 
-Verify **Live Claude evaluation is active** and inspect the current allowance and holds in **Performance Insights → AI operating costs** before sending. The launchers reuse installed dependencies when available. If you return to an earlier source checkpoint after applying migration 041, first check compatibility and keep the migrated database intact. [Local evaluation and holds](STUDIO_PREVIEW.md#authorized-live-claude-evaluation)
+Verify **Live Claude evaluation is active** and inspect the current allowance and holds in **Performance Insights → AI operating costs** before sending. The launchers reuse installed dependencies when available. If you return to an earlier source checkpoint after applying migration 042, first check compatibility and keep the migrated database intact. [Local evaluation and holds](STUDIO_PREVIEW.md#authorized-live-claude-evaluation)
 
-## Focused manual acceptance for December 2
+## Original acceptance checklist for 8d1d49b
 
 In practice, open Brand Studio on desktop and phone. Filter a record, open it, inspect exact version and source, and propose a revision. Try one setup answer, save for later, resume, then save the proposal. In Advisor, share a fictional change, edit it, choose an existing record, and confirm Save. Attach a fictional current-hours file and ask for individual changes with exact source locations. Confirm that unshared or unapproved material does not enter ordinary retrieval.
 
-After the owner confirms remaining evaluation allowance, retest only BI-08A, BI-08B, BI-08C and BI-08E as four separate explicit text submissions. Use the original prompts and permitted fixture inputs. Record provider stop reason and actual output-token usage, then check that private events appears in A, all captions and usable CTAs appear in B, all four actionable weeks appear in C, and the conditional warning precedes the complete holiday draft in E. Open sources, copy one reply and refresh its conversation. Recheck that cited and consulted records are distinct. BI-08D stays accepted unless a photo-specific regression appears.
+The original live checklist covered BI-08A, BI-08B, BI-08C and BI-08E as four explicit submissions. Criteria were the private-event section in A, all captions and usable CTAs in B, all four actionable weeks in C, and a conditional warning followed by the complete holiday draft in E. The source check covered copying, reopening and the differences between cited and consulted records. The owner completed the four retests. Use the minimal final acceptance above for this correction.
 
 Only the owner can approve merging after targeted acceptance. Hosted staging, cross-user notification and synchronization, client access and training remain separate work for the December 8 target, with December 10 as the latest target.

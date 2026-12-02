@@ -4,6 +4,7 @@ import { advisorSuggestions, conversationLabel } from '../advisor/conversationPr
 import { PipaResponse } from '../advisor/PipaResponse';
 import { WrittenAnswer } from '../advisor/WrittenAnswer';
 import { KnowledgeProposal } from '../advisor/KnowledgeProposal';
+import { useAdvisorScroll } from '../advisor/useAdvisorScroll';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
 import { Composer, PhotoAttachment, ThinkingBowl } from '../advisor/Composer';
 import { advisorResumeMs, freshAdvisorConversation, submittedText, useAdvisorSubmissions, type AdvisorInput, type AdvisorPhoto, type Failure, type Receipt } from '../advisor/submissions';
@@ -107,7 +108,7 @@ export function Assistant() {
   const [loaded, setLoaded] = useState<{ id: string; receiptId?: string; details: ConversationDetails }>();
   const [revision, setRevision] = useState(0);
   const draftKey = conversationId ?? navigation.startId;
-  if (!navigation.drafts.has(draftKey)) navigation.drafts.set(draftKey, { text: '' });
+  if (!navigation.drafts.has(draftKey)) navigation.drafts.set(draftKey, { text: '', composerKey: draftKey });
   const draft = navigation.drafts.get(draftKey)!;
   const { text: question, recovered } = draft;
   const [, refreshDraft] = useState(0);
@@ -131,7 +132,6 @@ export function Assistant() {
   const panel = useRef<HTMLDetailsElement>(null);
   const pipaAvatar = useRef<HTMLImageElement>(null);
   const pipaOrigin = useRef<ReturnType<typeof captureDockOrigin>>(undefined);
-  const nearBottom = useRef(true);
   const nextPage = useRef<AbortController | null>(null);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -340,11 +340,18 @@ export function Assistant() {
     ...relevantFailures.map((turn) => ({ kind: 'failed' as const, turn })),
     ...(pending ? [{ kind: 'pending' as const, turn: pending }] : []),
   ].sort((left, right) => Date.parse(left.turn.createdAt) - Date.parse(right.turn.createdAt));
+  if (receipt) {
+    const result = receipt.result;
+    const id = 'event' in result ? result.event.id : result.messageId;
+    if (id) navigation.turnKeys.set(id, receipt.id);
+  }
+  const turnKey = (id: string) => navigation.turnKeys.get(id) ?? id;
   const latestId = timeline.at(-1)?.turn.id;
-  useLayoutEffect(() => { nearBottom.current = true; }, [draftKey]);
-  useLayoutEffect(() => {
-    if (latestId && nearBottom.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [latestId, conversationId]);
+  const scroll = useAdvisorScroll(list, {
+    key: draftKey, latest: latestId && turnKey(latestId), attempt: pending?.id ?? (receipt && !receipt.reconciled ? receipt.id : undefined),
+    carryingStart: Boolean(conversationId && receipt?.startId), detailsReady: Boolean(details),
+    positions: navigation.scrollPositions, positioned: navigation.positionedAttempts,
+  });
 
   async function previewAttachment(file: DocumentAttachment) {
     if (attachmentPreview?.id === file.id) { setAttachmentPreview(undefined); return; }
@@ -490,14 +497,15 @@ export function Assistant() {
       {manualProposal && <dialog ref={proposalDialog} aria-label="Propose a restaurant update"
         className="editorial-frame pipa-modal mx-auto my-auto max-h-[90dvh] w-[min(calc(100%-2rem),36rem)] overflow-auto p-3 text-studio-ink"
         onCancel={event => { event.preventDefault(); setManualProposal(false); }}>
-        <KnowledgeProposal close={() => setManualProposal(false)} />
+        <KnowledgeProposal conversationId={conversationId} close={() => setManualProposal(false)} />
       </dialog>}
       {mode && <p className="shrink-0 text-xs font-bold uppercase tracking-widest text-studio-muted">{mode === 'brand_consistency' ? 'Brand Review' : 'Marketing Strategy'}</p>}
       {conversationId && feed && <Link className="shrink-0 text-sm underline" to={`/feed-planner?${new URLSearchParams({ conversation: conversationId, ...(feed.layoutId ? { layout: feed.layoutId } : {}) })}`}>
         {feed.outdated ? 'Open the current Feed Planner arrangement' : 'Return to Feed Planner'}
       </Link>}
       <div ref={list} className="advisor-transcript min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 py-2"
-        onScroll={(event) => { const node = event.currentTarget; nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
+        onWheel={scroll.yieldScroll} onPointerDown={scroll.yieldScroll}
+        onKeyDown={(event) => { if (['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(event.key)) scroll.yieldScroll(); }}>
         {status?.provider === 'mock' && (
           <Alert kind="info">Practice mode: no AI service is connected, so answers are placeholders. Nothing is sent anywhere.</Alert>
         )}
@@ -549,7 +557,7 @@ export function Assistant() {
         {timeline.map((entry) => {
           if (entry.kind === 'pending') {
             const { turn } = entry;
-            return <div key={turn.id} className="space-y-3">
+            return <div key={turn.id} data-advisor-turn={turn.id}><div className="space-y-3">
               <UserMessage text={submittedText(turn)} photos={turn.photos} documents={turn.documents} />
               {turn.stopped
                 ? <p role="status" className="text-sm text-studio-muted">The request may still finish. You can keep typing while Advisor receives the result.</p>
@@ -557,11 +565,11 @@ export function Assistant() {
                   <ThinkingBowl />
                   <button type="button" className="text-sm underline" onClick={stopWaiting}>Stop waiting</button>
                 </div>}
-            </div>;
+            </div></div>;
           }
           if (entry.kind === 'failed') {
             const { turn } = entry;
-            return <div key={turn.id} className="space-y-3">
+            return <div key={turn.id} data-advisor-turn={turn.id}><div className="space-y-3">
               <UserMessage text={submittedText(turn)} photos={turn.photos} documents={turn.documents} />
               <Alert kind="error">
                 <p>{turn.uncertain ? 'Delivery could not be confirmed.' : 'Advisor could not finish this request.'} {turn.error}</p>
@@ -581,7 +589,7 @@ export function Assistant() {
                     }}>Edit message</button>
                 </div>
               </Alert>
-            </div>;
+            </div></div>;
           }
           const t = entry.turn;
           const sources = t.sources ?? [];
@@ -591,21 +599,21 @@ export function Assistant() {
           const assigningConversation = delivered && !conversationId && (!handoff || handoff.startedFromOverview);
           const fresh = Boolean(delivered && !navigation.revealed.has(t.id));
           const markPresented = () => navigation.revealed.add(t.id);
-          return <div key={t.id} className="space-y-3">
+          return <div key={turnKey(t.id)} data-advisor-turn={turnKey(t.id)}><div className="space-y-3">
             <UserMessage text={t.question} photos={t.photos} documents={t.documents} />
             {t.review && conversationId && <CreativeEntry event={t.review} conversation={conversationId} fresh={fresh} onPresent={markPresented} />}
             {!assigningConversation && t.answer !== undefined && <div className="max-w-prose space-y-1 border-l border-studio-ivory px-3 py-2 text-studio-ink">
               <WrittenAnswer text={t.answer} sources={sources} consulted={t.consulted}
                 performance={t.performanceEvidence} fresh={fresh} onPresent={markPresented} />
               {me?.capabilities.includes('knowledge.propose') && t.suggestions?.map(suggestion =>
-                <KnowledgeProposal key={suggestion.submissionId} suggestion={suggestion} />)}
+                <KnowledgeProposal key={suggestion.submissionId} conversationId={conversationId} suggestion={suggestion} />)}
               {canDraft && (
                 <Link to="/create" state={{ topic: t.question.slice(0, 1000) }} className="mt-3 inline-block text-sm underline underline-offset-4">
                   Draft content from this question
                 </Link>
               )}
             </div>}
-          </div>;
+          </div></div>;
         })}
 
         {creativeEvents.length > 0 && <div className="space-y-3">
@@ -618,6 +626,8 @@ export function Assistant() {
         {error && <Alert kind="error">{error}</Alert>}
       </div>
       <div className="relative z-20 mx-auto w-full max-w-3xl shrink-0 pb-[env(safe-area-inset-bottom)]">
+        {scroll.showJump && <button type="button" className="absolute -top-10 right-2 z-10 min-h-8 rounded-full border border-studio-taupe bg-studio-pearl px-3 text-xs font-semibold shadow-sm"
+          onClick={scroll.jump}>Jump to latest</button>}
         {suggestions.length > 0 && <div aria-label="Suggested prompts" className="advisor-suggestions absolute inset-x-1 bottom-full mb-2 flex flex-wrap gap-1.5">
           {suggestions.map(({ key, chip, prompt }, index) => <button type="button" key={key} title={prompt}
             className="advisor-suggestion min-h-9 rounded-full border border-studio-ivory bg-studio-linen px-3 text-xs font-bold text-studio-midnight hover:border-studio-olive hover:text-studio-olive"
@@ -631,7 +641,7 @@ export function Assistant() {
             draft.previousText = question || undefined;
             setQuestion(previous);
           }}>Switch draft text</button></p>}
-        <Composer key={draftKey} draft={draft} value={question} onChange={setQuestion} pending={busy} conversational ordinaryDocuments={!mode && !feed} recovered={recovered}
+        <Composer key={draft.composerKey ?? draftKey} draft={draft} value={question} onChange={setQuestion} pending={busy} conversational ordinaryDocuments={!mode && !feed} recovered={recovered}
           onAttachmentsChange={setDraftAttachments}
           attachmentTools={canDraft && Boolean(status?.photoAdviceAvailable)}
           disabled={opening || documentBusy || !status?.available || Boolean(conversationId && !details && !receipt)}
@@ -644,7 +654,6 @@ export function Assistant() {
               structuredReview: !attachments.some((file) => file.state === 'active') }, recovered?.id);
             if (accepted) {
               if (landing) pipaOrigin.current = captureDockOrigin(workspace.current?.querySelector('.advisor-welcome .pipa-glass') ?? null);
-              nearBottom.current = true;
               setRecovered(undefined);
             }
             return accepted;

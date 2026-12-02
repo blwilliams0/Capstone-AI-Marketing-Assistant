@@ -253,7 +253,7 @@ export function Composer({ value, onChange, onSend, home, attachmentTools, pendi
     setConfirmed(false);
     setDocumentConsent(false);
     setPicker(undefined);
-    textarea.current?.focus();
+    textarea.current?.focus({ preventScroll: true });
   };
 
   const tool = 'grid size-11 place-items-center rounded-full border border-studio-linen text-studio-olive hover:bg-studio-linen disabled:opacity-50';

@@ -49,6 +49,7 @@ it('reserves the natural-language delivery bound before dispatch and settles pro
     expect(result.body.answer).toContain('Week 4: evaluate.');
     expect(wire).toEqual([expect.objectContaining({ max_tokens: 5200, output_config: { effort: 'medium' } })]);
     expect(wire[0]).not.toHaveProperty('thinking');
+    expect(JSON.stringify(wire[0])).toContain('Approval labels in this request establish status within that workspace.');
     const [hold] = await h.db.query<{ input: number; output: number; reserved: number; actual: number }>(`SELECT input_token_bound AS input,
       output_token_limit AS output,reserved_usd::float8 AS reserved,actual_usd::float8 AS actual FROM ai_spend_reservations`);
     expect(hold).toMatchObject({ output: 5200, actual: 0.05588 });

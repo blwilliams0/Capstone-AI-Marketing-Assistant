@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { advisorAttachmentLabel, advisorMessageIssue, type AskRequest, type AskResponse, type CreativeEvent, type DocumentAttachment, type VisualAsset } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
+import { readDismissedProposals } from './proposalDismissals';
 
 export type AdvisorPhoto = Pick<VisualAsset, 'id' | 'label'>;
 
@@ -31,6 +32,7 @@ export type Receipt = Attempt & { result: AskResponse | { conversationId: string
 
 export interface AdvisorDraft {
   text: string;
+  composerKey?: string;
   recovered?: Failure;
   previousText?: string;
 }
@@ -40,6 +42,9 @@ interface AdvisorNavigation {
   startId: string;
   drafts: Map<string, AdvisorDraft>;
   revealed: Set<string>;
+  scrollPositions: Map<string, number>;
+  positionedAttempts: Set<string>;
+  turnKeys: Map<string, string>;
 }
 export const advisorResumeMs = 30 * 60_000;
 export const freshAdvisorConversation = { freshConversation: true } as const;
@@ -70,7 +75,8 @@ interface ReviewResponse {
 
 export function AdvisorSubmissions({ children }: { children: ReactNode }) {
   const { apiFetch } = useAuth();
-  const [navigation] = useState<AdvisorNavigation>(() => ({ startId: crypto.randomUUID(), drafts: new Map(), revealed: new Set() }));
+  const [navigation] = useState<AdvisorNavigation>(() => ({ startId: crypto.randomUUID(), drafts: new Map(), revealed: new Set(),
+    scrollPositions: new Map(), positionedAttempts: new Set(), turnKeys: new Map() }));
   const controller = useRef<AbortController | null>(null);
   const [active, setActive] = useState<InFlight>();
   const [failures, setFailures] = useState<Failure[]>([]);
@@ -111,6 +117,7 @@ export function AdvisorSubmissions({ children }: { children: ReactNode }) {
         body: structured
           ? { ids, request: text, conversationId, startConversation: !conversationId, privacyConfirmed: true, mode: reviewMode }
           : { question: text, conversationId, feedEvaluationId, performanceWindow, mode, photoIds: ids, documentIds,
+            dismissedProposalIds: readDismissedProposals(conversationId),
             photoPrivacyConfirmed: ids?.length ? true : undefined, documentPrivacyConfirmed: documentIds?.length && !attempt.routineDocumentPolicy ? true : undefined, routineDocumentPolicy: attempt.routineDocumentPolicy },
       });
       if (!response.ok) {
