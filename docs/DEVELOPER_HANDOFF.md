@@ -1,6 +1,6 @@
 # Developer handoff
 
-For V1, use the protected staging and client-production runbook with separate Supabase projects and client-owned credentials. The release plan records source, local, owner and hosted acceptance separately. [V1 checkpoints](V1_RELEASE.md) · [Hosted setup, costs and recovery](DEPLOYMENT.md)
+For the V1 capstone, use the isolated local rehearsal with the published candidate and read-only preflight. If management later adopts hosting, the protected staging and client-production runbook uses separate Supabase projects and client-owned credentials. [Capstone readiness and Mac setup](CAPSTONE_READINESS.md) · [Hosted setup, costs and recovery](DEPLOYMENT.md)
 
 The Brand Intelligence candidate adds private Advisor recall and a populated 042-to-043 upgrade path. Verify personal recall and existing proposal status in the same preserved evaluation workspace. [Architecture, Mac update, and owner acceptance](BRAND_REMEDIATION.md#cross-conversation-advisor-acceptance)
 

@@ -115,14 +115,64 @@ try {
   assert.notEqual(detail.versions[0].digest, detail.versions[1].digest);
 
   await contributor.goto(new URL('/visual?asset=' + photoId, origin).href);
+  const originalUrl = new URL('/api/visual/assets/' + photoId + '/image', origin);
+  const originalHeaders = { Authorization: 'Bearer mock:contributor' };
+  const original = Buffer.from(await (await fetch(originalUrl, { headers: originalHeaders })).arrayBuffer());
   const edit = contributor.locator('form').filter({ hasText: 'Ask for an Edit' });
   await edit.getByRole('textbox').fill('Make the photo slightly cooler and preserve the crop.');
   await edit.getByRole('checkbox').check();
   const result = contributor.waitForResponse(res => res.url().endsWith('/api/visual/edit-advice') && res.ok());
   await edit.getByRole('button', { name: 'Suggest adjustments' }).click();
   assert.deepEqual((await (await result).json()).changedFields, ['warmth']);
+  await contributor.getByText('Color', { exact: true }).click();
+  const warmth = contributor.getByRole('slider', { name: 'Warmth', exact: true });
+  const initialWarmth = await warmth.inputValue();
   await edit.getByRole('button', { name: 'Preview suggested adjustments' }).click();
+  assert.notEqual(await warmth.inputValue(), initialWarmth);
+  await contributor.getByText(/Previewing recommended adjustments/).waitFor();
   await capture(contributor, 'relative-edit-practice');
+  await contributor.getByRole('button', { name: 'Show before' }).click();
+  await contributor.getByRole('button', { name: 'Show adjustments' }).click();
+  await contributor.getByRole('button', { name: 'Undo recommendation preview' }).click();
+  assert.equal(await warmth.inputValue(), initialWarmth);
+
+  const waiting = Promise.withResolvers();
+  const arrived = Promise.withResolvers();
+  let adviceRequests = 0;
+  await contributor.route('**/api/visual/edit-advice', async route => {
+    adviceRequests++;
+    arrived.resolve();
+    await waiting.promise;
+    await route.continue();
+  });
+  const exposure = contributor.getByRole('slider', { name: 'Exposure', exact: true });
+  await edit.getByRole('textbox').fill('Cool this a little more.');
+  await edit.getByRole('button', { name: 'Suggest adjustments' }).click();
+  await arrived.promise;
+  assert.equal(await edit.getByRole('button', { name: 'Suggest adjustments' }).isDisabled(), true);
+  await exposure.fill('0.22');
+  await edit.getByRole('textbox').fill('My next edit instruction');
+  waiting.resolve();
+  await edit.getByText(/Your current edits are preserved/).waitFor();
+  assert.equal(adviceRequests, 1);
+  assert.equal(await edit.getByRole('button', { name: 'Preview suggested adjustments' }).isDisabled(), true);
+  assert.equal(await exposure.inputValue(), '0.22');
+  assert.equal(await warmth.inputValue(), initialWarmth);
+  assert.equal(await edit.getByRole('textbox').inputValue(), 'My next edit instruction');
+  await capture(contributor, 'photo-stale-recommendation');
+
+  await contributor.getByText('More actions', { exact: true }).click();
+  await contributor.getByRole('button', { name: /^Prepare (PNG|JPEG)$/ }).click();
+  const download = contributor.waitForEvent('download');
+  await contributor.getByRole('link', { name: 'Download image' }).click();
+  assert.match((await download).suggestedFilename(), /pocket-photo\.(png|jpg)$/);
+  const saved = contributor.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/api/visual/assets') && res.status() === 201);
+  await contributor.getByRole('button', { name: 'Save edited copy' }).click();
+  const derivative = await (await saved).json();
+  assert.equal(derivative.parentId, photoId);
+  const source = await fetch(originalUrl, { headers: originalHeaders });
+  assert.equal(source.status, 200);
+  assert.deepEqual(Buffer.from(await source.arrayBuffer()), original);
 
   const admin = await enter('admin', 1);
   for (const [path, heading] of [
@@ -141,7 +191,7 @@ try {
   });
   await admin.goto(new URL(sessionPath, origin).href);
   await admin.getByText('fictional-interview.txt', { exact: false }).waitFor();
-  console.log('Desktop and mobile approved-source grounding, private chat access, cross-role exact-photo approval and manual record, relative edit, administration, performance, reminders, settings and transcript smoke passed.');
+  console.log('Desktop and mobile approved-source grounding, private chat access, cross-role exact-photo approval and manual record, photo preview/undo, delayed stale advice, download, source preservation, administration, performance, reminders, settings and transcript smoke passed.');
 } finally {
   await browser.close();
 }

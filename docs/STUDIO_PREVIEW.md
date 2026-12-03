@@ -1,5 +1,7 @@
 # Preview The Pocket Marketing Studio
 
+Use the Capstone rehearsal guide for the current candidate’s exact Mac commands, preflight, restart and fallback. [Capstone rehearsal](DEMO_SCRIPT.md)
+
 ## In Codex Cloud
 
 Open **New tab (+) → Desktop** in the right panel if your Codex client offers it. Inside the Cloud desktop, switch to Chrome and open `http://127.0.0.1:5173`. If the Studio tab is already open, use it directly. Select **Take over** if that control appears. The address refers to the Cloud computer. The launcher must be running in that same environment.

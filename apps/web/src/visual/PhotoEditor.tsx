@@ -74,7 +74,8 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
   const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [previousRequests, setPreviousRequests] = useState<string[]>([]);
   const [privacy, setPrivacy] = useState(false);
-  const [advice, setAdvice] = useState<VisualEditResult>();
+  const [advice, setAdvice] = useState<{ result: VisualEditResult; recipe: VisualRecipe }>();
+  const [recommendationPreview, setRecommendationPreview] = useState<{ previous: VisualRecipe; applied: VisualRecipe; preset: string | null }>();
   const [asking, setAsking] = useState(false);
   const askingRef = useRef(false);
   const assessing = useRef(false);
@@ -269,9 +270,9 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
           conversationId: assessment?.conversationId ?? conversationId, privacyConfirmed: privacy, previousRequests },
       });
       if (!response.ok) throw new Error(await readError(response));
-      setAdvice(await response.json() as VisualEditResult);
+      setAdvice({ result: await response.json() as VisualEditResult, recipe });
       setPreviousRequests((prior) => [...prior, prompt.trim().slice(0, 600)].slice(-3));
-      setPrompt('');
+      setPrompt((current) => current === prompt ? '' : current);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not get editing advice.');
     } finally { setAsking(false); askingRef.current = false; }
@@ -320,6 +321,18 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
     }
   }
 
+  const activePreview = recommendationPreview?.applied === recipe ? recommendationPreview : undefined;
+
+  function previewRecommendation(next: VisualRecipe) {
+    setRecommendationPreview({ previous: activePreview?.previous ?? recipe, applied: next, preset: activePreview ? activePreview.preset : preset });
+    setRecipe(next);
+    setBefore(false);
+    setPreset(null);
+  }
+
+  const adviceIsCurrent = advice?.recipe === recipe || (!!activePreview && advice?.recipe === activePreview.previous);
+  const adviceIsPreviewed = advice?.result.recipe === recipe;
+  const assessmentIsCurrent = assessment?.recipe === recipe || (!!activePreview && assessment?.recipe === activePreview.previous);
   const activePreset = looks.findIndex((look) => look.id === preset);
   const selectedLook = looks[activePreset];
   const cannotSave = !ready || !!busy || cropMode;
@@ -406,7 +419,7 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
         {renderer?.boundedFallback && <p className="text-xs text-studio-muted">This browser uses a bounded 1,280-pixel export.</p>}
       </div>
 
-      <fieldset className="min-w-0 rounded-lg border border-studio-linen bg-studio-pearl p-2 lg:col-start-1 lg:row-start-1" disabled={asking}>
+      <fieldset className="min-w-0 rounded-lg border border-studio-linen bg-studio-pearl p-2 lg:col-start-1 lg:row-start-1">
         <legend className="sr-only">Manual editing controls</legend>
         <div className="flex gap-2" aria-label="Editor sections">
           <button type="button" className={secondaryButtonClass} aria-pressed={!cropMode} onClick={() => { setCropDraft(undefined); setAdjustOpen(!adjustOpen || cropMode); }}>Adjust</button>
@@ -472,6 +485,12 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
       </fieldset>
     </div>
 
+    {activePreview && <div className="flex flex-wrap items-center gap-2 text-sm">
+      <p role="status">Previewing recommended adjustments. Save an edited copy or export to keep them.</p>
+      <button type="button" className={secondaryButtonClass} disabled={cropMode || !!busy} onClick={() => {
+        setRecipe(activePreview.previous); setPreset(activePreview.preset); setBefore(false); setRecommendationPreview(undefined);
+      }}>Undo recommendation preview</button>
+    </div>}
     {!photoAdvice && <section aria-label="AI photo tools" className="rounded-lg border border-studio-linen bg-studio-pearl p-4">
       <h3 className="font-serif text-2xl">Creative Photo Review and Ask for an Edit</h3>
       <AiAvailability state={photoAdviceState} />
@@ -483,8 +502,15 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} /> I have permission to use this image and it contains no identifiable private information.</label>
       <button className={buttonClass} disabled={asking || cropMode || !privacy || prompt.trim().length < 3}>Suggest adjustments</button>{asking && <ThinkingBowl label="P.I.P.A. is preparing photo advice" />}
       {advice && <PipaResponse fresh>
-        <details open={advice.rationale.length < 240 || undefined}><summary className="cursor-pointer font-semibold">Editing recommendation</summary><p>{advice.rationale}</p></details>
-        <button type="button" className={secondaryButtonClass} disabled={cropMode} onClick={() => { setRecipe(advice.recipe); setBefore(false); setPreset(null); setAdvice(undefined); }}>Preview suggested adjustments</button>
+        <details open={advice.result.rationale.length < 240 || undefined}>
+          <summary className="cursor-pointer font-semibold">Editing recommendation</summary>
+          <p>{advice.result.rationale}</p>
+          {advice.result.observations?.map((line, index) => <p key={index}>{line}</p>)}
+          {advice.result.verify?.map((line, index) => <p key={index} className="text-studio-muted">{line}</p>)}
+        </details>
+        {!adviceIsCurrent && !adviceIsPreviewed && <p role="status" className="text-sm text-studio-muted">The photo’s adjustments have changed since this recommendation. Your current edits are preserved. You can still use the notes to make changes manually.</p>}
+        {!adviceIsPreviewed && <button type="button" className={secondaryButtonClass} disabled={cropMode || !!busy || !adviceIsCurrent}
+          onClick={() => previewRecommendation(advice.result.recipe)}>Preview suggested adjustments</button>}
       </PipaResponse>}
     </form>}
     {photoAdvice && <section className="editorial-frame space-y-3 p-4" aria-label="Creative Photo Review">
@@ -514,15 +540,15 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
         {assessment && !editingReview && <div className="studio-response-region">
           <PipaResponse fresh={freshAssessment} onPresent={() => setFreshAssessment(false)}>
           {assessment.simulated && <p className="text-xs text-studio-muted">Simulated review of the supplied pixels.</p>}
-          {assessment.recipe !== recipe && <p className="text-xs text-studio-muted">This assessment is for an earlier set of adjustments.</p>}
+          {!assessmentIsCurrent && <p role="status" className="text-sm text-studio-muted">This assessment is for an earlier set of adjustments. Your current edits are preserved.</p>}
           <CreativeAssessment review={assessment.review} compact showChannels />
           <div className="flex flex-wrap gap-2">
-            {assessment.review.suggestedRecipe && <button type="button" className={secondaryButtonClass} disabled={cropMode} onClick={() => {
-              setRecipe(assessment.review.suggestedRecipe!); setBefore(false); setPreset(null);
+            {assessment.review.suggestedRecipe && <button type="button" className={secondaryButtonClass} disabled={cropMode || !!busy || !assessmentIsCurrent} onClick={() => {
+              previewRecommendation(assessment.review.suggestedRecipe!);
               canvas.current?.scrollIntoView({ block: 'center' });
             }}>Preview recommended edits</button>}
-            {assessment.review.styles?.map(({ name, reason, recipe: style }) => <button type="button" key={name} title={reason} className={secondaryButtonClass} disabled={cropMode}
-              onClick={() => { setRecipe(style); setBefore(false); setPreset(null); canvas.current?.scrollIntoView({ block: 'center' }); }}>Preview {name}</button>)}
+            {assessment.review.styles?.map(({ name, reason, recipe: style }) => <button type="button" key={name} title={reason} className={secondaryButtonClass} disabled={cropMode || !!busy || !assessmentIsCurrent}
+              onClick={() => { previewRecommendation(style); canvas.current?.scrollIntoView({ block: 'center' }); }}>Preview {name}</button>)}
             {assessment.conversationId && <Link className={secondaryButtonClass} to={`/assistant?conversation=${assessment.conversationId}`}>Open review in Advisor</Link>}
           </div>
           </PipaResponse>

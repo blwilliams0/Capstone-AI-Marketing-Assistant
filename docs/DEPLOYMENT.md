@@ -1,6 +1,6 @@
 # V1 deployment runbook
 
-Use a separately authorized staging deployment to verify the candidate. Production requires the accepted merge, client-owned services, a clean-data check and a go-live decision. The preferred handoff is December 7–8 Pacific, with December 10, 2026 as the latest target subject to acceptance. [Release checkpoints](V1_RELEASE.md)
+Use the local workspace for capstone acceptance. This runbook prepares optional hosted adoption. Hosted staging requires separate authorization, and production requires the accepted merge, client-owned services, a clean-data check and a go-live decision. The preferred handoff is December 7–8 Pacific, with December 10, 2026 as the latest target subject to acceptance. [Release checkpoints](V1_RELEASE.md) · [Local rehearsal](DEMO_SCRIPT.md)
 
 ## Supabase and application inventory
 
@@ -81,6 +81,8 @@ Public USD price points checked for the December 2 Pacific release review. Confi
 | Backup and maintenance | Budget restore-project time and encrypted object storage separately. | Optional PITR starts at $100/month. Budget for encrypted object copies, monitoring and operator time for monthly review and restore drills. |
 
 The protected Render staging option is about **$531/month** before Supabase and mail. The recommended separate production baseline is about **$82/month** before AI, mail, overages, backup copies and maintenance. At the full AI allowance the production subtotal would be **$182/month** before those other charges. [Render workspace pricing](https://render.com/docs/new-workspace-plans) · [Render pricing](https://render.com/pricing) · [Supabase pricing](https://supabase.com/pricing) · [Resend pricing](https://resend.com/pricing?product=transactional)
+
+For the capstone, the local rehearsal avoids hosted overhead and keeps the same application workflows. For eventual adoption, compare the existing three-service configuration with a same-origin web/API deployment using the current built assets and Express application. A consolidated entry point could reduce separate configuration and CORS handling. Negotiate actual plans before assuming a compute saving. Validate web caching, proxy/CSP, production Auth redirects, private media, upload limits, PWA and rollback before adopting it. The reminder worker remains independently supervised and Supabase projects stay separated by environment. Retain the existing templates until an alternative passes those hosted gates.
 
 ## Recovery and operations
 

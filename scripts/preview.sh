@@ -47,8 +47,11 @@ fi
 
 api_pid=''
 web_pid=''
+worker_pid=''
+ready_state=''
 started_pg=''
 cleanup() {
+  if [[ -n "$ready_state" ]]; then rm -f "$ready_state" "$ready_state.$$"; fi
   if [[ -n "${worker_pid:-}" ]]; then kill "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true; fi
   if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; fi
   if [[ -n "$api_pid" ]]; then kill "$api_pid" 2>/dev/null || true; fi
@@ -57,6 +60,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+revision="$(git rev-parse --verify HEAD 2>/dev/null || printf 'unknown')"
+tree_changes="$(git status --porcelain --untracked-files=no 2>/dev/null || printf 'unknown')"
+tree_state=clean
+if [[ -n "$tree_changes" ]]; then tree_state=changed; fi
 
 echo "Starting local PostgreSQL…"
 "$pg_ctl" -D "$pg_data" -l "$preview_dir/postgres.log" \
@@ -106,9 +114,26 @@ wait_for_http "http://127.0.0.1:$api_port/health" "$api_pid" "API"
 node node_modules/vite/bin/vite.js apps/web --config apps/web/vite.config.ts --host 127.0.0.1 --port "$web_port" --strictPort &
 web_pid=$!
 wait_for_http "http://127.0.0.1:$web_port/health" "$web_pid" "Web preview"
+if ! kill -0 "$worker_pid" 2>/dev/null; then
+  echo "The reminder worker exited during startup. Check the terminal output above." >&2
+  exit 1
+fi
+ready_state="$preview_dir/demo-run"
+printf '%s\n' "$revision" "$tree_state" "$api_pid" "$web_pid" "$worker_pid" > "$ready_state.$$"
+mv -f "$ready_state.$$" "$ready_state"
+echo "Preview revision: $revision ($tree_state)"
+preflight='node scripts/demo-preflight.mjs'
+if [[ "$evaluation" == true ]]; then preflight="$preflight --evaluation"; fi
+echo "For a rehearsal check, run $preflight from the same checkout in a second terminal."
 echo "Open http://127.0.0.1:$web_port and choose a practice role. Press Control-C to stop."
-# Bash 3 on macOS has no wait -n. Stop both services if either exits.
+# Bash 3 on macOS has no wait -n. Leaving web and API available after a worker
+# failure allows a manual demonstration while keeping that failure visible.
+worker_reported=false
 while kill -0 "$web_pid" 2>/dev/null && kill -0 "$api_pid" 2>/dev/null; do
+  if [[ "$worker_reported" == false ]] && ! kill -0 "$worker_pid" 2>/dev/null; then
+    echo "The reminder worker stopped. Manual tools are still available. Restart the preview before demonstrating reminders." >&2
+    worker_reported=true
+  fi
   sleep 1
 done
 echo "A preview service stopped. See its terminal output above." >&2

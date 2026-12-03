@@ -2,7 +2,7 @@
 
 The December 2, 2026 consultation approved the proposed brand and creative direction and authorized an application AI allowance up to $100 per month. The Pocket calls its outdoor dining space the **Pergola**. Restaurant marketing remains separate from the Inn, with authorized referrals considered individually. The private consultation addendum holds the staffing clarification and its provenance. Historical research and interview transcripts retain their original wording. Management approves exact knowledge and content versions, publications, permissions and spending. A direction-level approval leaves individual facts, image rights, AI transmission and advertising approval subject to their own controls.
 
-The preferred handoff remains December 7–8 Pacific, with December 10 as the latest target subject to successful acceptance. The code stays in PR #9 until the owner and team accept it. [Draft PR #9](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/9)
+The preferred handoff remains December 7–8 Pacific, with December 10 as the latest target subject to successful acceptance. Local presentation and evaluation are the capstone release gates. Protected staging and production are optional, separately authorized adoption work. The code stays in PR #9 until the owner and team accept it. [Capstone readiness](CAPSTONE_READINESS.md) · [Mac rehearsal](DEMO_SCRIPT.md) · [Draft PR #9](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/9)
 
 ## Phase 1 · Application candidate
 
@@ -74,7 +74,7 @@ npm test &&
 npm run check:bundle
 ```
 
-Confirm the displayed SHA matches the merged PR and the accepted staging SHA or its verified merge result. After approval to publish the release checkpoint, create the annotated tag on that verified commit.
+Confirm the displayed SHA matches the reviewed merge. If hosted staging was authorized, record its verified SHA separately. After approval to publish the release checkpoint, create the annotated tag on the verified merge commit.
 
 ```bash
 git tag -a v1.0.0 -m "The Pocket Marketing Studio V1" HEAD &&
