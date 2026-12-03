@@ -2,6 +2,7 @@ import { captureDockOrigin, dockArtwork } from '../onboarding/pipa-orb/dock-moti
 import { PipaGlass, orbAsset } from '../onboarding/pipa-orb/PipaGlass';
 import { advisorSuggestions, conversationLabel } from '../advisor/conversationPresentation';
 import { PipaResponse } from '../advisor/PipaResponse';
+import { AiAvailability } from '../advisor/AiAvailability';
 import { WrittenAnswer } from '../advisor/WrittenAnswer';
 import { KnowledgeProposal } from '../advisor/KnowledgeProposal';
 import { useAdvisorScroll } from '../advisor/useAdvisorScroll';
@@ -535,7 +536,7 @@ export function Assistant() {
         {__MOCK_AUTH__ && status?.provider === 'anthropic' && (
           <Alert kind="info">Live Claude evaluation is active. Use fictional material. Requests can incur charges.</Alert>
         )}
-        {status && !status.available && <Alert kind="error">The assistant is not set up yet. An administrator needs to add the AI service key.</Alert>}
+        {status && !status.available && <AiAvailability state={status.writingState} />}
         {active && !pending && <p role="status" className="text-sm text-studio-muted">Advisor is responding in <Link className="underline"
           to={active.conversationId ? `/assistant?conversation=${active.conversationId}` : '/assistant'}>another conversation</Link>.</p>}
 

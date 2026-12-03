@@ -30,7 +30,7 @@ export const proposedPhotoLooks: readonly ProposedPhotoLook[] = [
   { id: 'timeless-v2', name: 'Timeless', description: 'Black-and-white editorial contrast with adjustable grain.',
     edits: { version: 2, saturation: -1, contrast: .31, blackPoint: .12, whitePoint: .10, shadows: .16,
       curveShadows: -.17, curveHighlights: .12, rolloff: .25, grain: .21 } },
-  { id: 'carmel-daylight-v2', name: 'Carmel Daylight', description: 'Airy patio light, soft neutrals and restrained olive tones.',
+  { id: 'carmel-daylight-v2', name: 'Carmel Daylight', description: 'Airy daylight, soft neutrals and restrained olive tones.',
     edits: { version: 2, exposure: .25, shadows: .21, contrast: -.12, warmth: .12, brilliance: .19,
       greenSaturation: -.29, blueSaturation: -.12, rolloff: .41, curveShadows: .13, fade: .08 } },
 ];

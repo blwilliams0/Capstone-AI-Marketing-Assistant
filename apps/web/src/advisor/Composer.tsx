@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ADVISOR_COUNTER_START, ADVISOR_MESSAGE_MAX, advisorMessageIssue, type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
+import { ADVISOR_COUNTER_START, ADVISOR_MESSAGE_MAX, advisorMessageIssue, aiCapabilityUsable, type AiCapabilityState, type AssistantStatus, type DocumentAttachment, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { useRoutineConsent } from './ResponsibleUse';
 import { pastedImages, prepareAttachments } from './attachment-files';
@@ -35,21 +35,25 @@ export function ThinkingBowl({ label = 'AI Advisor is preparing a response' }: {
   </span>;
 }
 
-export function usePhotoAdviceAvailable() {
+export function usePhotoAdviceState() {
   const { apiFetch, me } = useAuth();
-  const [available, setAvailable] = useState(false);
+  const [state, setState] = useState<AiCapabilityState>();
   const canAsk = me?.capabilities.includes('assistant.use');
   useEffect(() => {
     if (!canAsk) return;
     const control = new AbortController();
     void apiFetch('/api/assistant/status', { signal: control.signal }).then(async (response) => {
-      if (!response.ok) return;
+      if (!response.ok) throw new Error('Availability could not be checked.');
       const status = await response.json() as AssistantStatus;
-      if (!control.signal.aborted) setAvailable(Boolean(status.photoAdviceAvailable));
-    }).catch(() => {});
+      if (!control.signal.aborted) setState(status.photoAdviceState);
+    }).catch(() => { if (!control.signal.aborted) setState('unavailable'); });
     return () => control.abort();
   }, [apiFetch, canAsk]);
-  return Boolean(canAsk && available);
+  return canAsk ? state : undefined;
+}
+
+export function usePhotoAdviceAvailable() {
+  return aiCapabilityUsable(usePhotoAdviceState());
 }
 
 interface StagedAttachments {

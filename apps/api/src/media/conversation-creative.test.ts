@@ -103,7 +103,7 @@ it('enforces live photo gates and releases provider capacity when calls finish',
     const photo = randomUUID();
     const api = request(h.app);
     const auth = { type: 'bearer' as const };
-    await api.get('/api/assistant/status').auth(actor.token, auth).expect(200, { available: true, provider: 'anthropic' });
+    await api.get('/api/assistant/status').auth(actor.token, auth).expect(200, { available: true, provider: 'anthropic', writingState: 'available', photoAdviceState: 'disabled' });
     await api.post('/api/visual/review').auth(actor.token, auth).send({ ids: [photo], privacyConfirmed: true }).expect(503);
     await api.post('/api/visual/edit-advice').auth(actor.token, auth).send({
       assetId: photo, request: 'Can we retain the candlelight?', privacyConfirmed: true,

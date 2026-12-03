@@ -1,5 +1,9 @@
 # Development Status
 
+## V1 release finalization
+
+The December 2 consultation approved brand direction and up to $100/month in AI spending. The candidate documents owner-accepted recall, explains photo/feed capability status, prepares the private knowledge and rights handoff, and separates protected staging from clean client production. Hosted services, the accepted merge, the release tag and client cutover await their separate approvals. [V1 checkpoints](V1_RELEASE.md) · [Deployment runbook](DEPLOYMENT.md)
+
 ## Brand Intelligence candidate
 
 The owner passed all seven original practice scenarios, the redesigned workflows, live BI-08A, B, C and E, and the in-conversation save. BI-08D retains its photo-review pass. The focused candidate revalidates earlier approved evidence, records new reply completion, carries proposal status, and preserves the Advisor reading position during reveal. The owner confirmed that existing conversations, approved evidence, the pending pricing proposal, and reading position survived the follow-up. The next candidate adds opt-in private recall, saved proposal status across chats, and the floating arrow. Live recall and physical-device checks are pending. The photography archive remains on rights hold. [Follow-up, Mac updates and acceptance](BRAND_REMEDIATION.md) · [Package mapping and hosted handoff](BRAND_INTELLIGENCE.md)

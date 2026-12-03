@@ -1,5 +1,7 @@
 # Brand Intelligence
 
+The December 2 consultation addendum is prepared as a separate private proposal manifest. The release plan includes the confirmed terminology and the permission workflow for all 46 held reference catalog entries. [V1 knowledge onboarding](V1_RELEASE.md#private-organizational-onboarding)
+
 The December 2 candidate adds a compact library, guided setup and in-conversation proposals. Use the existing-checkout commands if you have already imported the original package. [Remediation and updated Mac instructions](BRAND_REMEDIATION.md)
 
 The revised November 30 package is the working source for this rollout. The private handoff contains a curated JSON manifest, Advisor prompts, and a separate reviewer rubric. Keep it outside the repository. Earlier research and client-facing drafts remain historical evidence. Use the existing Brand Studio approval process for anything the assistant should treat as organizational knowledge.

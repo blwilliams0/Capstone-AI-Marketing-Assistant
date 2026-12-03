@@ -1,5 +1,13 @@
 # Test Log
 
+## V1 release finalization after the December 2 consultation
+
+- The owner reported successful live bounded recall, a correct historical link, the existing pricing proposal correctly pending, a working jump arrow, preference persistence and complete live replies on the accepted Advisor checkpoint. The recalled plan retained the framework and acknowledged gaps in week-by-week detail.
+- Build, typecheck, lint and the 57-file bundle scan passed. The development suite passed 342 tests and the separate launcher/hosted-target checks passed four. Existing frontend chunk-size and dependency annotation warnings remain. Automated coverage includes budget concurrency, held and unknown costs, exact approvals, role/tenant boundaries and consent. Hosted validation rejects startup above $100 and excludes the isolated call cap.
+- Native PostgreSQL 17.11 applied all 43 migrations, checked 55 empty app/identity/object tables on a clean installation and rejected a populated fixture. The 042→043 rehearsal preserved conversation, pending knowledge, a recorded evaluation call and held spend. Re-runs were idempotent. Client-role direct access was denied. The private eight-record proposal-only import and identical rerun passed in the disposable database.
+- Two Chromium runs passed against loopback mock and spy fixtures. They covered disabled photo/feed explanations, manual editing and library access, simulated capabilities, admin readiness, desktop and mobile-width use, exact-photo approval/manual publication, private chat access, mock relative editing and admin page and transcript smoke. The local worker started and stopped cleanly against the isolated fixture. No paid requests were dispatched.
+- Both Render templates passed the public JSON Schema. Account-specific validation, real dashboard setup, live mail, hosted Auth/Storage and role acceptance, physical Safari/mobile, client backup restore and rollout are separate gates. [Release checkpoints](V1_RELEASE.md) · [Hosted setup](DEPLOYMENT.md)
+
 ## December 2 private conversation recall and floating arrow
 
 - Build, typecheck, lint, the 56-file production bundle scan and the full 340-test suite passed. The focused rerun passed 29 tests after final retrieval changes. Existing frontend chunk-size and dependency annotation warnings remain in the build output.

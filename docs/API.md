@@ -35,7 +35,7 @@ Brand package imports are performed with the authorized operator CLI. There is n
 | `POST /api/assistant/conversation-recall` | `assistant.use` | Sets `{ enabled: boolean }` for the signed-in account only and audits preference changes. Disabling leaves active conversation context and authorized saved proposals available. |
 | `GET /api/assistant/conversations/:conversationId` | `assistant.use` | Your own conversation and eligible consulted sources. Persisted private conversational drafts are included only for the authorized owner. Suggestions lifted from document excerpts require the original reply and are not persisted in the draft column. Other owners receive 404. |
 | `POST /api/drafts/generate` | `content.draft` | `{ audience: locals|tourists|both, channel, goal, topic }` → 2–3 options with the sources each relies on, what to confirm, risks, timing, measures, photo tips, warnings. Nothing is saved or posted. |
-| `GET /api/ai/usage` | `analytics.view_sensitive` (admin) | Estimated AI spend this month, budget, request count. |
+| `GET /api/ai/usage` | `analytics.view_sensitive` (admin) | Estimated AI spend this month, budget, request count and readiness for writing, photos, feed and external reference transmission. |
 
 **Posts, approval and assisted posting (M3).** A post has immutable versions; the database computes each version's canonical snapshot and SHA-256 fingerprint. An approval covers exactly one version. Saving an edit creates a new version and the database supersedes any waiting or approved request.
 
@@ -277,3 +277,7 @@ The successful ask envelope includes the saved user `messageId`. Conversation de
 - Advisor and saved transcript messages may include a separate `performanceEvidence` collection containing authorized verified measurement provenance. Corrected or inaccessible revisions are withheld. Existing Brand Studio citations retain their own shape.
 - Provider requests may return `provider_schema`, `provider_invalid_request`, or `provider_unavailable` with a safe application request ID. Existing application budget, evaluation limits and provider credit errors remain distinct.
 - `GET /api/ai/usage` includes the latest 30 unsettled reservations in `unsettled`. Each item gives its safe ID, task, held estimate, token bounds, completion time and safe failure reason. This is read-only and scoped to the existing sensitive analytics capability. A held estimate does not confirm a provider charge.
+
+### V1 capability availability
+
+GET /api/assistant/status retains its provider and availability fields and adds writingState and photoAdviceState. GET /api/visual/feed-review-status retains available and adds state. States are available, simulated, disabled, unavailable and paused. The admin-only AI usage response includes readiness for writing, photos, feed and externalReferences. Status checks do not dispatch requests. Actual use still checks capability, privacy consent and allowance. Hosted configuration fails at startup above a $100 monthly ceiling.

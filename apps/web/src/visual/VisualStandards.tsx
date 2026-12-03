@@ -6,7 +6,7 @@ import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../u
 import { neutralRecipe, presets } from './render';
 
 const classes = { on_brand: 'On-brand', off_brand: 'Off-brand', adjust: 'On-brand with adjustments', inspiration: 'Inspiration only' };
-const categorySuggestions = ['Food', 'Wine and cocktails', 'Patio', 'Dining room', 'Hospitality and candid', 'Culinary craft', 'Color treatment', 'Feed aesthetics'];
+const categorySuggestions = ['Food', 'Wine and cocktails', 'Pergola', 'Dining room', 'Hospitality and candid', 'Culinary craft', 'Color treatment', 'Feed aesthetics'];
 
 export function VisualStandards({ propose = false, compact = false, active = true, onChanged }: {
   propose?: boolean; compact?: boolean; active?: boolean; onChanged?: () => void;

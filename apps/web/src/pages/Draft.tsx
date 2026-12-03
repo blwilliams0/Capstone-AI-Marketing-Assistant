@@ -113,7 +113,7 @@ export function Draft() {
               required
               minLength={3}
               maxLength={300}
-              placeholder="e.g. Fill the patio on weeknights"
+              placeholder="e.g. Highlight the Pergola on weeknights"
               value={form.goal}
               onChange={(e) => setForm({ ...form, goal: e.target.value })}
             />
@@ -150,7 +150,7 @@ export function Draft() {
           {result.options.length > 0 && (
             <label className="block text-sm font-medium">
               Name for the post you save (optional; posts can&apos;t be renamed later)
-              <input className={inputClass} maxLength={200} placeholder="e.g. DEMO – Weeknight patio" value={postName} onChange={(e) => setPostName(e.target.value)} />
+              <input className={inputClass} maxLength={200} placeholder="e.g. DEMO – Weeknight Pergola" value={postName} onChange={(e) => setPostName(e.target.value)} />
             </label>
           )}
           {result.options.map((o, i) => (

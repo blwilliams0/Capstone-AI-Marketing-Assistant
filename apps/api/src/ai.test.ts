@@ -270,7 +270,7 @@ describe('assistant API (mock provider)', () => {
     expect(res.status).toBe(503);
     expect(res.body.reason).toBe('disabled');
     const s = await request(bare.app).get('/api/assistant/status').set('Authorization', `Bearer ${u.token}`);
-    expect(s.body).toEqual({ available: false, provider: 'disabled' });
+    expect(s.body).toEqual({ available: false, provider: 'disabled', writingState: 'unavailable', photoAdviceState: 'unavailable' });
   });
 
   it('stops AI requests when the monthly budget is reached, and records it', async () => {

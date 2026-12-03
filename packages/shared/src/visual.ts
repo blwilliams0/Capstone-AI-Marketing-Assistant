@@ -259,7 +259,7 @@ export const feedReviewRequestSchema = z.object({
   && photos.length + formalPhotos.length <= 9 && new Set(formalPhotos.map(({ postId }) => postId)).size === formalPhotos.length);
 
 export const feedSubjects = {
-  food: 'Food', beverage: 'Wine and cocktails', interiors: 'Interiors', patio: 'Patio', people: 'Human presence',
+  food: 'Food', beverage: 'Wine and cocktails', interiors: 'Interiors', patio: 'Pergola / outdoor dining', people: 'Human presence',
   craft: 'Culinary craft', hospitality: 'Hospitality', seasonal: 'Seasonal relevance',
 } as const;
 export const feedReviewResultSchema = z.object({

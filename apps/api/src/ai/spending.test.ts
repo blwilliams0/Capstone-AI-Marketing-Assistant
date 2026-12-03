@@ -151,3 +151,40 @@ it('separates mock consumption and uses the Pacific month boundary for persisted
     await api.get('/api/knowledge').auth(admin.token, auth).expect(200);
   } finally { await h.db.close(); }
 });
+
+it('reports independent hosted photo and feed readiness without exposing financial controls to employees', async () => {
+  const mock = createMockAiProvider();
+  const h = await createHarness({ ai: { ...mock, name: 'anthropic' }, aiBudgetUsd: 100, liveFeedReview: true });
+  try {
+    const admin = await h.addUser('admin');
+    const contributor = await h.addUser('contributor');
+    const api = request(h.app);
+    const get = (path: string, token = contributor.token) => api.get('/api' + path).auth(token, { type: 'bearer' });
+    const budget = (budgetUsd: number) => api.post('/api/ai/budget').auth(admin.token, { type: 'bearer' }).send({ budgetUsd });
+    await get('/assistant/status').expect(200, {
+      available: true, provider: 'anthropic', writingState: 'available', photoAdviceState: 'disabled',
+    });
+    await get('/visual/feed-review-status').expect(200, { available: true, state: 'available' });
+    await get('/ai/usage').expect(403);
+    const usage = await get('/ai/usage', admin.token).expect(200);
+    expect(usage.body).toMatchObject({
+      ceilingUsd: 100, timezone: 'America/Los_Angeles',
+      readiness: { writing: 'available', photos: 'disabled', feed: 'available', externalReferences: 'disabled' },
+    });
+    expect(usage.body.evaluation).toBeUndefined();
+    await budget(100.01).expect(400);
+    await budget(0).expect(200);
+    await get('/visual/feed-review-status').expect(200, { available: false, state: 'paused' });
+    expect((await get('/assistant/status').expect(200)).body.writingState).toBe('paused');
+    await get('/visual/assets').expect(200);
+    await get('/visual/collections?kind=feed').expect(200);
+  } finally { await h.db.close(); }
+
+  const practice = await createHarness({ ai: mock });
+  try {
+    const user = await practice.addUser('contributor');
+    const api = request(practice.app);
+    await api.get('/api/visual/feed-review-status').auth(user.token, { type: 'bearer' }).expect(200, { available: true, state: 'simulated' });
+    expect((await api.get('/api/assistant/status').auth(user.token, { type: 'bearer' }).expect(200)).body.photoAdviceState).toBe('simulated');
+  } finally { await practice.db.close(); }
+});

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { advancedPhotoControls, proposedPhotoLooks, type RenderedPhotoEvidence, type VisualRecipe,
-  type VisualEditResult, type VisualReviewResult, type VisualStandard } from '@the-pocket/shared';
+  aiCapabilityUsable, type VisualEditResult, type VisualReviewResult, type VisualStandard } from '@the-pocket/shared';
 import { Link } from 'react-router';
-import { StudioIcon, ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
+import { AiAvailability } from '../advisor/AiAvailability';
+import { StudioIcon, ThinkingBowl, usePhotoAdviceState } from '../advisor/Composer';
 import { PipaResponse } from '../advisor/PipaResponse';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass, secondaryButtonClass } from '../ui';
@@ -65,7 +66,8 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
   save?: (image: Blob, edits: VisualRecipe, assetId: string, thread?: string) => Promise<void>;
 }) {
   const { apiFetch } = useAuth();
-  const photoAdvice = usePhotoAdviceAvailable();
+  const photoAdviceState = usePhotoAdviceState();
+  const photoAdvice = aiCapabilityUsable(photoAdviceState);
   const [baseline] = useState<VisualRecipe>(initialRecipe ?? { ...neutralRecipe, version: 2 });
   const [recipe, setRecipe] = useState(baseline);
   const dirty = Boolean(unsavedInitial || JSON.stringify(recipe) !== JSON.stringify(baseline));
@@ -470,6 +472,10 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
       </fieldset>
     </div>
 
+    {!photoAdvice && <section aria-label="AI photo tools" className="rounded-lg border border-studio-linen bg-studio-pearl p-4">
+      <h3 className="font-serif text-2xl">Creative Photo Review and Ask for an Edit</h3>
+      <AiAvailability state={photoAdviceState} />
+    </section>}
     {photoAdvice && <form className="space-y-2 rounded-lg border border-studio-linen bg-studio-pearl p-4" onSubmit={(event) => { event.preventDefault(); void askForEdit(); }}>
       <label className="block font-semibold">Ask for an Edit
         <textarea className={inputClass} value={prompt} maxLength={2000} placeholder="Make this a little warmer…" onChange={(event) => setPrompt(event.target.value)} />
@@ -483,6 +489,7 @@ export function PhotoEditor({ source, save, assetId, label, initialRecipe, initi
     </form>}
     {photoAdvice && <section className="editorial-frame space-y-3 p-4" aria-label="Creative Photo Review">
       <h3 className="font-serif text-2xl">Creative Photo Review</h3>
+      <AiAvailability state={photoAdviceState} />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Photo review input">
         {savedReview && <button type="button" className={secondaryButtonClass} disabled={reviewing || savedReviewPending} aria-pressed={reviewMode === 'saved'}
           onClick={() => setReviewMode('saved')}>Saved photos</button>}

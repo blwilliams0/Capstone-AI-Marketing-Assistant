@@ -6,7 +6,7 @@ import type { PolicyRouter } from '../policy.js';
 
 const disconnected: PracticeInstagramConnection = { state: 'disconnected', media: [], lastSyncedAt: null, lastError: null };
 const fixtures = [
-  { id: 'mock-patio', kind: 'photo', title: 'Fictional patio at dusk', publishedAt: '2026-10-03T18:00:00Z' },
+  { id: 'mock-patio', kind: 'photo', title: 'Fictional Pergola at dusk', publishedAt: '2026-10-03T18:00:00Z' },
   { id: 'mock-menu', kind: 'carousel', title: 'Fictional autumn menu carousel', publishedAt: '2026-10-02T18:00:00Z' },
   { id: 'mock-service', kind: 'reel', title: 'Fictional evening service Reel', publishedAt: '2026-10-01T18:00:00Z' },
 ];

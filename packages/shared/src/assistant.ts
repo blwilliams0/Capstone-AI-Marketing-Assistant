@@ -160,9 +160,22 @@ export interface DraftResponse {
   provider: 'anthropic' | 'mock';
 }
 
+export type AiCapabilityState = 'available' | 'simulated' | 'disabled' | 'unavailable' | 'paused';
+
+export interface AiReadiness {
+  writing: AiCapabilityState;
+  photos: AiCapabilityState;
+  feed: AiCapabilityState;
+  externalReferences: AiCapabilityState;
+}
+
+export const aiCapabilityUsable = (state?: AiCapabilityState) => state === 'available' || state === 'simulated';
+
 export interface AssistantStatus {
   available: boolean;
   photoAdviceAvailable?: boolean;
+  photoAdviceState: AiCapabilityState;
+  writingState: AiCapabilityState;
   provider: 'anthropic' | 'mock' | 'disabled';
 }
 

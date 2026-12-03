@@ -2,7 +2,8 @@ import { InstagramConnection } from '../visual/InstagramConnection';
 import { PracticeInstagram } from '../visual/PracticeInstagram';
 import { Link, useSearchParams } from 'react-router';
 import { useEffect, useRef, useState } from 'react';
-import { feedSubjects, type FeedBaseline, type FeedBaselineEntry, type SavedFeedEvaluation, type PostDetail, type PostSummary, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
+import { aiCapabilityUsable, feedSubjects, type AiCapabilityState, type FeedBaseline, type FeedBaselineEntry, type SavedFeedEvaluation, type PostDetail, type PostSummary, type VisualAsset, type VisualCollection } from '@the-pocket/shared';
+import { AiAvailability } from '../advisor/AiAvailability';
 import { ThinkingBowl } from '../advisor/Composer';
 import { PipaResponse } from '../advisor/PipaResponse';
 import { readError, useAuth } from '../auth';
@@ -76,7 +77,8 @@ function Planner({ storageKey }: { storageKey: string }) {
   const [threads, setThreads] = useState<{ id: string; title: string; feedEvaluationId?: string | null }[]>([]);
   const [thread, setThread] = useState('');
   const [instruction, setInstruction] = useState('');
-  const [reviewEnabled, setReviewEnabled] = useState(false);
+  const [reviewState, setReviewState] = useState<AiCapabilityState>();
+  const reviewEnabled = aiCapabilityUsable(reviewState);
   const [publish, setPublish] = useState<FeedBaselineEntry>();
   const [showIntegration, setShowIntegration] = useState(false);
   const [manager, setManager] = useState(false);
@@ -334,8 +336,10 @@ function Planner({ storageKey }: { storageKey: string }) {
       if (active && response.ok) setThreads((await response.json()).conversations);
     }).catch(() => {});
     void apiFetch('/api/visual/feed-review-status').then(async (response) => {
-      if (active && response.ok) setReviewEnabled(Boolean((await response.json()).available));
-    }).catch(() => {});
+      if (!response.ok) throw new Error('Availability could not be checked.');
+      const { state } = await response.json() as { state: AiCapabilityState };
+      if (active) setReviewState(state);
+    }).catch(() => { if (active) setReviewState('unavailable'); });
     void apiFetch('/api/visual/feed-reviews').then(async (response) => {
       if (response.ok) {
         const { evaluations } = await response.json() as { evaluations: SavedFeedEvaluation[] };
@@ -346,7 +350,7 @@ function Planner({ storageKey }: { storageKey: string }) {
   }, [apiFetch, me]);
 
   async function reviewFeed() {
-    if (reviewing || !privacy || reviewPhotos.length + formalPhotos.length < 2) return;
+    if (!reviewEnabled || reviewing || !privacy || reviewPhotos.length + formalPhotos.length < 2) return;
     setReviewing(true);
     setReview(undefined);
     setError('');
@@ -432,9 +436,11 @@ function Planner({ storageKey }: { storageKey: string }) {
         <button className={secondaryButtonClass} onClick={() => setPublish(undefined)}>Cancel</button>
       </div>
     </Card>}
-    {reviewEnabled && !baselineDraft && <Card title="Evaluate feed" featured>
+    {me?.capabilities.includes('assistant.use') && !baselineDraft && <Card title="Evaluate feed" featured>
+      <AiAvailability state={reviewState} />
       <div className="studio-result-split">
       <div className="max-w-lg min-w-0">
+      {reviewEnabled && <>
       <p className="text-sm text-studio-muted">Evaluates up to nine eligible photos in display order.
         {excluded.length ? ` Excluded grid positions: ${excluded.map(({ position }) => position).join(', ')}.` : ''}</p>
       <label className="my-2 block text-sm">Ask about this arrangement (optional)
@@ -444,6 +450,7 @@ function Planner({ storageKey }: { storageKey: string }) {
       <div className="flex items-center gap-2">
         <button className={buttonClass} disabled={!privacy || reviewing || reviewPhotos.length + formalPhotos.length < 2} onClick={() => void reviewFeed()}>Evaluate arrangement</button>
       </div>
+      </>}
       {evaluations.length > 0 && <label className="my-2 block text-sm">Review history
         <select aria-label="Review history" className={inputClass} value={review?.id ?? ''} disabled={reviewing} onChange={(event) => {
           setThread(''); setFreshReview(undefined); setReview(evaluations.find((item) => item.id === event.target.value));

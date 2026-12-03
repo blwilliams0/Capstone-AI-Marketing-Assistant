@@ -7,7 +7,8 @@ import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
-import { askSchema, draftRequestSchema, reportingWindow, saveAdvisorKnowledgeSchema, type AdvisorKnowledgeSuggestion, type AssistantStatus } from '@the-pocket/shared';
+import { askSchema, draftRequestSchema, reportingWindow, saveAdvisorKnowledgeSchema, type AdvisorKnowledgeSuggestion, type AssistantStatus, aiCapabilityUsable } from '@the-pocket/shared';
+import { aiFeatureState } from './availability.js';
 import { saveAdvisorKnowledge } from './knowledge-suggestions.js';
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
@@ -52,7 +53,7 @@ const learningSchema = z.object({
   })).max(6),
 });
 
-export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler, livePhotos = false) {
+export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler, livePhotos = false, liveFeed = false, liveReferences = false) {
   const { db } = deps;
   r.post('/assistant/knowledge-proposals', 'knowledge.propose', async (req, res) => {
     const input = saveAdvisorKnowledgeSchema.safeParse(req.body);
@@ -69,10 +70,14 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     res.status(result === 'not_found' ? 404 : 409).json({ error: errors[result] });
   });
 
-  r.get('/assistant/status', 'member', (_req, res) => {
-    const status: AssistantStatus = { available: deps.ai !== null, provider: deps.ai?.name ?? 'disabled',
-      ...(deps.ai && (deps.ai.name === 'mock' || livePhotos) && { photoAdviceAvailable: true }) };
-    res.json(status);
+  r.get('/assistant/status', 'member', async (req, res) => {
+    const provider = deps.ai?.name ?? 'disabled';
+    const budget = deps.ai ? await budgetLimit(db, req.auth!.restaurantId, deps.budgetUsd) : 0;
+    const writingState = aiFeatureState(provider, true, budget);
+    const photoAdviceState = aiFeatureState(provider, livePhotos, budget);
+    const status: AssistantStatus = { available: aiCapabilityUsable(writingState), provider, writingState, photoAdviceState,
+      ...(aiCapabilityUsable(photoAdviceState) && { photoAdviceAvailable: true }) };
+    res.set('Cache-Control', 'no-store').json(status);
   });
 
   r.post('/assistant/ask', 'assistant.use', aiLimit, async (req, res) => {
@@ -258,7 +263,14 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     const unsettled = await unsettledReservationDiagnostics(db, restaurantId);
     const [counter] = deps.evaluationMaxCalls === undefined ? [] : await db.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM evaluation_provider_calls WHERE restaurant_id=$1', [restaurantId]);
-    res.set('Cache-Control', 'no-store').json({ ...summary, unsettled, requestSpecificReservations: isolated && !!deps.ai?.withDispatchAuthorization, ...(counter && { evaluation: {
+    const provider = deps.ai?.name ?? 'disabled';
+    const readiness = {
+      writing: aiFeatureState(provider, true, summary.budgetUsd),
+      photos: aiFeatureState(provider, livePhotos, summary.budgetUsd),
+      feed: aiFeatureState(provider, liveFeed, summary.budgetUsd),
+      externalReferences: provider === 'mock' ? 'disabled' as const : aiFeatureState(provider, liveReferences && (livePhotos || liveFeed), summary.budgetUsd),
+    };
+    res.set('Cache-Control', 'no-store').json({ ...summary, readiness, unsettled, requestSpecificReservations: isolated && !!deps.ai?.withDispatchAuthorization, ...(counter && { evaluation: {
       recordedCalls: counter.count, maxCalls: deps.evaluationMaxCalls,
     } }) });
   });
