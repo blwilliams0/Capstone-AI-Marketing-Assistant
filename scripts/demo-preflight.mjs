@@ -9,6 +9,9 @@ const api = 'http://127.0.0.1:5300';
 const root = new URL('../', import.meta.url);
 const roles = ['admin', 'approver', 'contributor', 'viewer'];
 const sha = /^[a-f0-9]{40}$/;
+const pacificTime = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium', timeStyle: 'long', timeZone: 'America/Los_Angeles',
+});
 
 function git(...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -78,7 +81,7 @@ async function main() {
     'The four practice roles do not resolve to one local workspace.');
   console.log('OK · Browser, API and Administrator, Approver, Contributor and Viewer sign-ins');
   console.log(latestScan
-    ? `OK · Reminder worker running · Last successful scan ${new Date(latestScan).toISOString()}`
+    ? `OK · Reminder worker running · Last successful scan ${pacificTime.format(new Date(latestScan))}`
     : 'CHECK · Reminder worker running · No completed scan yet. Recheck before demonstrating reminders.');
 
   const [usage, advisor, feed, knowledge, core, media, planner, content] = await Promise.all([

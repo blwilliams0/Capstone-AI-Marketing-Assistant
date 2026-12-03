@@ -1,5 +1,12 @@
 # Test Log
 
+## V1 capstone rehearsal and photo preview
+
+- Build, typecheck, lint and the 57-file production bundle check passed. A cache-bypassing run passed 342 automated tests, with 257 API, 63 database, 11 worker, seven shared and four web tests. The three launcher platform simulations and hosted target check passed separately. Existing chunk-size and dependency-annotation warnings remain.
+- Native PostgreSQL 17.11 applied migrations 001–043 on a clean target and counted 55 empty application, identity and object tables. The populated 042→043 verification preserved its existing conversation, proposal, call history and unsettled reservation. The native role grants, recall opt-out, migration idempotence, and eight-record proposal import and rerun passed.
+- Desktop and mobile-width Chromium confirmed private Advisor history, article grounding and source display, attachments and retry, exact cross-role photo approval, manual draft photo and withdrawal/archive, saved and rendered Creative Photo Review, reduced motion, feed evaluation and relevant administrator pages. The editor allowed a relative adjustment preview, comparison, undo, download and independent saved derivative. A delayed response retained a newer manual exposure adjustment and pending instruction. The original stored bytes stayed identical.
+- The dedicated practice launcher used isolated loopback PostgreSQL. The preflight reported migrations, mock status, the worker, configured spend and role-visible content. Wrong revisions, missing modes and incomplete rehearsal content produced distinct diagnostics. Chromium saved and reopened a named grid after reordering and replacing a tile with an edited copy. A Calendar event retained its campaign note and linked to the correct draft. Browser verification used fictional materials and the mock provider. Native macOS launch, Safari, physical mobile devices, real provider responses and hosted services remain separate acceptance. [Rehearsal](DEMO_SCRIPT.md) · [Owner acceptance](CAPSTONE_LIVE_ACCEPTANCE.md)
+
 ## V1 release finalization after the December 2 consultation
 
 - The owner reported successful live bounded recall, a correct historical link, the existing pricing proposal correctly pending, a working jump arrow, preference persistence and complete live replies on the accepted Advisor checkpoint. The recalled plan retained the framework and acknowledged gaps in week-by-week detail.
