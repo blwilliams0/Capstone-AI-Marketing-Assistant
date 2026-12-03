@@ -47,10 +47,9 @@ For potential adoption, the existing architecture keeps the Vite web app, Expres
 - **Evidence.** Use the recorded test counts and mode-specific results. Mock/spy and isolated browser runs verify integration and controls. Live provider quality, native Safari, physical devices, business outcomes and hosted cutover have separate evidence requirements.
 - **Delivery.** The owner and team retain authorship of the broader strategy, brand and photography guide, Strategic Client White Paper, festival presentation and curated demo. Use the approved facts and roles, and state that adoption and provider costs remain subject to the client’s decision. [Test log](TEST_LOG.md) · [Operator evidence](CAPSTONE_LIVE_ACCEPTANCE.md)
 
-## Freeze checklist
+## Release freeze and remaining capstone work
 
-- [ ] Owner verifies the candidate SHA on the presentation Mac, runs strict preflight, and completes an offline fallback rehearsal.
-- [ ] Owner curates authorized photo and feed examples, confirms exact approved knowledge and preserves a pending example for comparison.
-- [ ] Owner completes or explicitly defers each live acceptance case with a recorded reason within the existing allowance. File reproducible critical defects before freezing.
-- [ ] Owner/team accepts the reviewed PR and separately authorizes any main merge. Verify the merged SHA and only then publish the recoverable `v1.0.0` checkpoint.
-- [ ] Keep presentation content and documentation updates separate from new features after acceptance. If management later chooses hosted adoption, assign client owners, billing and support and finish the separate hosted acceptance checklist.
+- [x] Owner tested and accepted `e7aaf90` on her Mac on December 3, 2026 Pacific time, froze V1 development and authorized the PR #9 merge. [V1 release record](V1_RELEASE.md)
+- [ ] Run presentation preflight from the accepted checkout, confirm the selected approved knowledge and curate cleared photos, drafts and feed layouts. Rehearse the offline fallback.
+- [ ] Record any remaining live or device cases when separately verified. Continue the strategy, client materials and Festival presentation work.
+- [ ] If management later chooses hosted adoption, assign client owners, billing and support and finish the separate hosted acceptance checklist.

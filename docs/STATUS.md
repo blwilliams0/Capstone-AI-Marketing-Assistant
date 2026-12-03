@@ -1,12 +1,12 @@
 # Development Status
 
-## Capstone presentation candidate
+## V1 presentation accepted and development frozen
 
-Local rehearsal is the primary V1 delivery environment. The candidate adds read-only launch and content preflight, checks the exact local database before bootstrap and reports background-worker failure. Photo advice preserves manual edits made while waiting and supports reversible previews. Draft PR #9 carries the candidate. Owner acceptance on the Mac, the authorized live pack and curated media precede the freeze and final tag. Hosted adoption remains a separate management decision. [Readiness](CAPSTONE_READINESS.md) · [Mac rehearsal](DEMO_SCRIPT.md) · [Owner live cases](CAPSTONE_LIVE_ACCEPTANCE.md)
+On December 3, 2026 Pacific time, the owner accepted `e7aaf90` following personal Mac testing and authorized the PR #9 merge. This is the Capstone Festival presentation and pre-production client handoff version. Creative preparation and rehearsal continue in the existing local workspace. Remaining provider and device checks are tracked separately. Hosting requires client approval, and Instagram integration and direct publishing remain V2 work. [V1 release and verification](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/releases/tag/v1.0.0) · [Mac rehearsal](DEMO_SCRIPT.md) · [Owner live cases](CAPSTONE_LIVE_ACCEPTANCE.md)
 
 ## V1 release finalization
 
-The December 2 consultation approved brand direction and up to $100/month in AI spending. The candidate documents owner-accepted recall, explains photo/feed capability status, prepares the private knowledge and rights handoff, and separates protected staging from clean client production. Hosted services, the accepted merge, the release tag and client cutover await their separate approvals. [V1 checkpoints](V1_RELEASE.md) · [Deployment runbook](DEPLOYMENT.md)
+The December 2 consultation approved brand direction and up to $100/month in potential AI spending. V1 includes owner-accepted recall, visible photo and feed capability status, the private knowledge and rights handoff process, and separate plans for protected staging and clean client production. Hosted services and client cutover have their own approval and verification gates. [V1 checkpoints](V1_RELEASE.md) · [Deployment runbook](DEPLOYMENT.md)
 
 ## Brand Intelligence candidate
 

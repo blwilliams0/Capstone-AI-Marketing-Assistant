@@ -1,26 +1,18 @@
 # Capstone rehearsal and demonstration
 
-Use the existing Mac checkout and the commit published on [draft PR #9](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/9). Rehearse in your chosen mode with the same role, browser profile and checkout you will use on presentation day. Practice and isolated live evaluation keep separate databases and photo files. Saved content survives restarting either mode from the same checkout.
+Keep the existing Mac checkout at `e7aaf90`, the version the owner accepted. No branch switch, pull or reinstall is needed for that checkout. Rehearse in the same mode, role and browser profile that you will use on presentation day. Practice and isolated live evaluation keep separate databases and photo files. Saved content survives restarting either mode from the same checkout. [Release record](V1_RELEASE.md)
 
-## Update and start on the Mac
+## Start the accepted version on the Mac
 
-1. Press **Control-C** in the terminal that started the preview and wait for the worker and PostgreSQL to stop. In that checkout, run the following commands. The update stops if there are tracked edits or the feature branch cannot fast-forward. Keep any local work and resolve that condition before updating. Run the Homebrew installation line only if Node 24 or PostgreSQL 17 is missing.
+1. If a preview is still running and you need to restart or change mode, press **Control-C** in its terminal and wait for the worker and PostgreSQL to stop. Check the revision in your existing checkout. If the revision differs, verify which version and mode are already in use before changing anything.
 
    ```bash
    cd "$HOME/Developer/Capstone-AI-Marketing-Assistant"
-   git status --short
-   test -z "$(git status --porcelain --untracked-files=no)" &&
-     git fetch origin feat/brand-intelligence &&
-     git switch feat/brand-intelligence &&
-     git merge --ff-only origin/feat/brand-intelligence &&
-     git log -1 --oneline
-   # First setup only
-   brew install node@24 postgresql@17
+   git log -1 --oneline
    export PATH="$(brew --prefix node@24)/bin:$PATH"
-   node --version
    ```
 
-   Compare the displayed SHA with the accepted candidate on the PR. Run `npm ci` during rehearsal if dependencies are absent or the lockfile changed. You can see lockfile changes with `git log -p -1 -- package-lock.json`. Allow time for the first API/worker build. Subsequent launches can reuse cached build artifacts.
+   The accepted SHA begins with `e7aaf90`. Use the existing dependencies and PostgreSQL installation. The launcher can reuse the existing API and worker build cache. [First-time Mac setup](STUDIO_PREVIEW.md#on-a-mac)
 
 2. To start **practice**, run this in Terminal 1 and leave it open. In Chrome on the same Mac open **http://127.0.0.1:5173** and select a practice role. The browser can reopen the same workspace on the same URL after restart.
 
@@ -29,12 +21,12 @@ Use the existing Mac checkout and the commit published on [draft PR #9](https://
      POCKET_PREVIEW_PG_BIN="$(brew --prefix postgresql@17)/bin" bash scripts/preview.sh
    ```
 
-3. In Terminal 2 run the read-only preflight. Replace `CANDIDATE_SHA` with the short or full commit SHA on the PR. Start without `--require-prepared` after first setup to see what content is missing. Use the strict flag on presentation day.
+3. In Terminal 2 run the read-only preflight. Start without `--require-prepared` after first setup to see what content is missing. Use the strict flag on presentation day.
 
    ```bash
    cd "$HOME/Developer/Capstone-AI-Marketing-Assistant"
    export PATH="$(brew --prefix node@24)/bin:$PATH"
-   node scripts/demo-preflight.mjs --expect CANDIDATE_SHA --role contributor --require-prepared
+   node scripts/demo-preflight.mjs --expect e7aaf90 --role contributor --require-prepared
    ```
 
    Use `--role admin` if presenting as Administrator. Confirm the exact rehearsal images, layout, future calendar dates and draft titles in the browser. Counts can include older material. Keep the scan timestamp recent enough to observe a reminder at your planned due time. Practice email is simulated. The app checks the selected Mac port, current checkout, the worker and migration ledger, local sign-in roles, AI configuration and allowance, Brand Core and role-visible rehearsal content. This check reads local status and does not send an AI request.
@@ -57,7 +49,7 @@ test -s .tmp/live-evaluation/postgres/PG_VERSION && bash -c '
 '
 ```
 
-Run `node scripts/demo-preflight.mjs --evaluation --expect CANDIDATE_SHA --role contributor --require-prepared --require-live` in Terminal 2. Check **Performance Insights → AI operating costs** as the Administrator. The effective workspace budget can be lower than $10. A configured provider and positive balance do not guarantee valid credentials, sufficient Anthropic credits, available request-specific reservation capacity or consent. Prior recorded calls and unsettled holds carry forward. Capture any blocked condition locally and use practice or a completed example. [Owner live acceptance](CAPSTONE_LIVE_ACCEPTANCE.md) · [Evaluation ledger and troubleshooting](STUDIO_PREVIEW.md#authorized-live-claude-evaluation)
+Run `node scripts/demo-preflight.mjs --evaluation --expect e7aaf90 --role contributor --require-prepared --require-live` in Terminal 2. Check **Performance Insights → AI operating costs** as the Administrator. The effective workspace budget can be lower than $10. Check provider credits, request-specific reservation capacity and consent separately. Prior recorded calls and unsettled holds carry forward. Capture any blocked condition locally and use practice or a completed example. [Owner live acceptance](CAPSTONE_LIVE_ACCEPTANCE.md) · [Evaluation ledger and troubleshooting](STUDIO_PREVIEW.md#authorized-live-claude-evaluation)
 
 ### Stop, restart or recover
 

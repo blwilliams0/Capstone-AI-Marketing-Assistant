@@ -1,5 +1,10 @@
 # Test Log
 
+## V1 owner acceptance on December 3, 2026 Pacific time
+
+- The owner personally tested `e7aaf909086d9311b98ca0f7fa8b57ef2b9604ff` on her Mac, accepted it for the Capstone Festival and pre-production client handoff, and authorized the PR #9 merge. Case-by-case live AI results, physical-device coverage and hosted production readiness are tracked separately.
+- The release notes and annotated tag identify the verified main SHA and report the post-merge checks. All local release verification uses disposable fixtures and simulated or intercepted providers. [PR #9](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/9) · [V1.0.0 release](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/releases/tag/v1.0.0)
+
 ## V1 capstone rehearsal and photo preview
 
 - Build, typecheck, lint and the 57-file production bundle check passed. A cache-bypassing run passed 342 automated tests, with 257 API, 63 database, 11 worker, seven shared and four web tests. The three launcher platform simulations and hosted target check passed separately. Existing chunk-size and dependency-annotation warnings remain.
