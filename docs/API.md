@@ -16,7 +16,7 @@ Base URL in development: `http://localhost:3000`. All routes under `/api` requir
 | `GET /api/knowledge` | `knowledge.view` | The library. People who can propose also see pending proposals and retired items; viewers see only approved, current items. |
 | `GET /api/knowledge/brand-core` | `knowledge.view` | What the assistant always receives: approved, current, unexpired brand rules and facts marked for the core, with word count and limit. |
 | `GET /api/knowledge/search?q=...&limit=8` | `knowledge.view` | Full-text search over sections of approved, current content only. |
-| `GET /api/knowledge/:itemId` | `knowledge.view` | Version history (viewers: approved and superseded only). |
+| `GET /api/knowledge/:itemId` | `knowledge.view` | Version history. Viewers see approved and superseded versions and receive 404 for proposal-only items. |
 | `POST /api/knowledge` | `knowledge.propose` | New item `{ kind, title, body, sourceNote?, expiresAt? }`. Always saved as a proposal. |
 | `POST /api/knowledge/:itemId/versions` | `knowledge.propose` | Propose a change `{ body, sourceNote?, expiresAt? }`. The approved version stays in use until the change is approved. |
 | `POST /api/knowledge/versions/:versionId/approve` | `brand.approve` (admin) | Approve exactly that version `{ note?, confirmSelfApproval? }`. Supersedes the previous approved version. Your own proposal needs `confirmSelfApproval: true` (409 otherwise) and is audited as self-approved. 409 if expired or the brand core would exceed its limit. |
@@ -24,12 +24,18 @@ Base URL in development: `http://localhost:3000`. All routes under `/api` requir
 | `POST /api/knowledge/:itemId/retire` | `brand.approve` (admin) | Stop using an item `{ reason }`. Cannot be undone. |
 | `POST /api/knowledge/:itemId/brand-core` | `brand.approve` (admin) | `{ inBrandCore }`. Only brand rules and facts. |
 
+Brand package imports are performed with the authorized operator CLI. There is no public import endpoint. [Private import and repeat-run procedure](BRAND_INTELLIGENCE.md#storage-and-repeatable-import)
+
 | `GET /api/assistant/status` | any member | `{ available, provider }`: `anthropic`, `mock` (practice mode, development only) or `disabled`. |
-| `POST /api/assistant/ask` | `assistant.use` | `{ question, conversationId? }` → answer, cited sources (approved knowledge versions), what the assistant was given. Stored in the asker's own conversation. |
-| `GET /api/assistant/conversations` | `assistant.use` | Your own recent conversations. |
-| `GET /api/assistant/conversations/:conversationId` | `assistant.use` | One of your conversations (others' return 404). |
+| `POST /api/assistant/ask` | `assistant.use` | `{ question, conversationId?, dismissedProposalIds? }` returns the answer, cited evidence, consulted approved versions optional private knowledge drafts, and optional owner-only `personalReferences` conversation IDs. Dismissal IDs apply only to drafts in the owned conversation. It writes no Brand Studio record. |
+| `POST /api/assistant/knowledge-proposals` | `knowledge.propose` | Confirm sharing with `confirmShare: true`, a unique `submissionId`, `kind`, `title`, `body`, optional `sourceNote` and `expiresAt`. An optional `conversationId` must belong to the requester, and any named evidence must belong to that conversation. Optional `target` pins `itemId` and the current `approvedVersionId` (null for a pending-only item). Optional `evidence` contains an owned `documentId`, exact location and excerpt. The route returns the pending item and version, requires no AI call, and repeats safely by submission ID. |
+| `GET /api/assistant/conversations` | `assistant.use` | Your own recent conversations with deleted conversations omitted. |
+| `POST /api/assistant/conversations/:conversationId/delete` | `assistant.use` | Marks the caller’s conversation deleted, removes it from history and future recall, and audits the change. Saved organizational proposals retain their own workflow and version history. Missing or other-owned chats return 404. |
+| `GET /api/assistant/conversation-recall` | `assistant.use` | Returns `{ enabled }` for the current account and workspace. Defaults to false. |
+| `POST /api/assistant/conversation-recall` | `assistant.use` | Sets `{ enabled: boolean }` for the signed-in account only and audits preference changes. Disabling leaves active conversation context and authorized saved proposals available. |
+| `GET /api/assistant/conversations/:conversationId` | `assistant.use` | Your own conversation and eligible consulted sources. Persisted private conversational drafts are included only for the authorized owner. Suggestions lifted from document excerpts require the original reply and are not persisted in the draft column. Other owners receive 404. |
 | `POST /api/drafts/generate` | `content.draft` | `{ audience: locals|tourists|both, channel, goal, topic }` → 2–3 options with the sources each relies on, what to confirm, risks, timing, measures, photo tips, warnings. Nothing is saved or posted. |
-| `GET /api/ai/usage` | `analytics.view_sensitive` (admin) | Estimated AI spend this month, budget, request count. |
+| `GET /api/ai/usage` | `analytics.view_sensitive` (admin) | Estimated AI spend this month, budget, request count and readiness for writing, photos, feed and external reference transmission. |
 
 **Posts, approval and assisted posting (M3).** A post has immutable versions; the database computes each version's canonical snapshot and SHA-256 fingerprint. An approval covers exactly one version. Saving an edit creates a new version and the database supersedes any waiting or approved request.
 
@@ -271,3 +277,7 @@ The successful ask envelope includes the saved user `messageId`. Conversation de
 - Advisor and saved transcript messages may include a separate `performanceEvidence` collection containing authorized verified measurement provenance. Corrected or inaccessible revisions are withheld. Existing Brand Studio citations retain their own shape.
 - Provider requests may return `provider_schema`, `provider_invalid_request`, or `provider_unavailable` with a safe application request ID. Existing application budget, evaluation limits and provider credit errors remain distinct.
 - `GET /api/ai/usage` includes the latest 30 unsettled reservations in `unsettled`. Each item gives its safe ID, task, held estimate, token bounds, completion time and safe failure reason. This is read-only and scoped to the existing sensitive analytics capability. A held estimate does not confirm a provider charge.
+
+### V1 capability availability
+
+GET /api/assistant/status retains its provider and availability fields and adds writingState and photoAdviceState. GET /api/visual/feed-review-status retains available and adds state. States are available, simulated, disabled, unavailable and paused. The admin-only AI usage response includes readiness for writing, photos, feed and externalReferences. Status checks do not dispatch requests. Actual use still checks capability, privacy consent and allowance. Hosted configuration fails at startup above a $100 monthly ceiling.

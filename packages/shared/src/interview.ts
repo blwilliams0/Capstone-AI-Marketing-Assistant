@@ -57,7 +57,7 @@ export const INTERVIEW_SECTIONS: InterviewSection[] = [
     title: 'What makes the experience',
     becomes: 'Brand rules, and facts with a verifier',
     questions: [
-      { id: 'D1', question: 'How should the covered, heated patio be described?', followUp: 'Seasons or weather where it shines? Anything to avoid claiming?' },
+      { id: 'D1', question: 'How should we describe the Pergola?', followUp: 'Seasons or weather where it shines? Anything to avoid claiming?' },
       { id: 'D2', question: "How does the menu change, and how far ahead do you know what's coming?", followUp: 'Who confirms a dish is available before it is promoted?' },
       { id: 'D3', question: 'What role do the chef and pastry program play in the brand?', followUp: 'Is the chef comfortable appearing in photos, video or short interviews?' },
       { id: 'D4', question: "How important is wine to The Pocket's identity?", followUp: 'Wine dinners, pairings, a sommelier story?' },

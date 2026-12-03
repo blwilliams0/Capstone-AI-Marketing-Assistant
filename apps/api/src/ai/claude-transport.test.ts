@@ -29,7 +29,7 @@ function intercepted(reply: unknown, status = 200, stopReason = 'end_turn', bloc
     },
   });
   let bounds: unknown;
-  return { captured, get bounds() { return bounds; },
+  return { captured, client, get bounds() { return bounds; },
     provider: createClaudeAiProvider(client, true, async (value) => { bounds = value; }) };
 }
 
@@ -181,7 +181,7 @@ it.each([false, true])('distinguishes transport interruption or deadline without
 });
 
 it('authorizes the same output bound sent for complex isolated answers without changing simple answers', async () => {
-  for (const allowance of [undefined, 2400, 3600] as const) {
+  for (const allowance of [undefined, 2400, 3600, 5200] as const) {
     const wire = intercepted('Completed fixture answer');
     await wire.provider.answer({ system: 'Fixture system', documents: [], question: 'Fixture', history: [],
       evaluationMaxTokens: allowance, effort: 'medium' });
@@ -190,4 +190,37 @@ it('authorizes the same output bound sent for complex isolated answers without c
     expect(wire.captured[0]?.max_tokens).toBe(output);
     expect(wire.captured).toHaveLength(1);
   }
+});
+
+it('sends the bounded production allowance, keeps model defaults and uses one dispatch', async () => {
+  for (const allowance of [undefined, 6500] as const) {
+    const wire = intercepted('Completed fixture answer', 200, 'end_turn', [{ type: 'text', text: 'All sections delivered.' }]);
+    const result = await createClaudeAiProvider(wire.client).answer({ system: 'Fixture system', documents: [], question: 'Fixture', history: [],
+      productionMaxTokens: allowance, effort: 'medium' });
+    expect(wire.captured).toHaveLength(1);
+    expect(wire.captured[0]).toMatchObject({ max_tokens: allowance ?? 4000, output_config: { effort: 'medium' }, fallbacks: 'default' });
+    expect(wire.captured[0]).not.toHaveProperty('thinking');
+    expect(result).toMatchObject({ truncated: false, usage: { outputTokens: 23 } });
+  }
+});
+
+it('reserves the added personal UTF-8 input and drops it first at the provider ceiling', async () => {
+  const request = { system: 'Fixture system', documents: [], question: 'Continue that campaign.', history: [],
+    effort: 'medium' as const, evaluationMaxTokens: 5200 as const, productionMaxTokens: 6500 as const };
+  const personalContext = 'Fictional prior work 🥐';
+  const wire = intercepted('Fixture');
+  await wire.provider.answer(request);
+  const base = wire.bounds as { input: number; output: number };
+  const withHistory = await wire.provider.answer({ ...request, personalContext });
+  expect(withHistory.personalContextIncluded).toBe(true);
+  expect(wire.bounds).toEqual({ input: base.input + Buffer.byteLength(personalContext) + 64, output: 5200 });
+  expect(JSON.stringify(wire.captured.at(-1)?.messages)).toContain(personalContext);
+  const atLimit = { ...request, displayQuestion: request.question, supportingContext: 'x'.repeat(174_900) };
+  await wire.provider.answer(atLimit);
+  const largeBase = wire.bounds;
+  const omitted = await wire.provider.answer({ ...atLimit, personalContext });
+  expect(omitted.personalContextIncluded).toBe(false);
+  expect(wire.bounds).toEqual(largeBase);
+  expect(JSON.stringify(wire.captured.at(-1)?.messages)).not.toContain(personalContext);
+  expect(wire.captured).toHaveLength(4);
 });

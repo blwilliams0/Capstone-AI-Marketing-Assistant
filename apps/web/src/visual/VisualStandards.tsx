@@ -6,9 +6,11 @@ import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../u
 import { neutralRecipe, presets } from './render';
 
 const classes = { on_brand: 'On-brand', off_brand: 'Off-brand', adjust: 'On-brand with adjustments', inspiration: 'Inspiration only' };
-const categorySuggestions = ['Food', 'Wine and cocktails', 'Patio', 'Dining room', 'Hospitality and candid', 'Culinary craft', 'Color treatment', 'Feed aesthetics'];
+const categorySuggestions = ['Food', 'Wine and cocktails', 'Pergola', 'Dining room', 'Hospitality and candid', 'Culinary craft', 'Color treatment', 'Feed aesthetics'];
 
-export function VisualStandards({ propose = false }: { propose?: boolean }) {
+export function VisualStandards({ propose = false, compact = false, active = true, onChanged }: {
+  propose?: boolean; compact?: boolean; active?: boolean; onChanged?: () => void;
+}) {
   const { me, apiFetch } = useAuth();
   const [standards, setStandards] = useState<VisualStandard[]>([]);
   const [assets, setAssets] = useState<VisualAsset[]>([]);
@@ -18,6 +20,9 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
   const [rationale, setRationale] = useState('');
   const [category, setCategory] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
   const [assetId, setAssetId] = useState('');
   const [classification, setClassification] = useState<keyof typeof classes>('on_brand');
   const [recipe, setRecipe] = useState(neutralRecipe);
@@ -35,13 +40,15 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
   }, [apiFetch]);
 
   useEffect(() => {
+    if (!active) return;
     if (canRead) void load().catch((failure: Error) => setError(failure.message));
     if (canPropose) void apiFetch('/api/visual/assets').then(async (response) => {
       if (response.ok) setAssets((await response.json()).assets);
     }).catch(() => {});
-  }, [apiFetch, canPropose, canRead, load]);
+  }, [active, apiFetch, canPropose, canRead, load]);
 
   function revise(item: VisualStandard) {
+    if (formOpen && (title || rationale) && !window.confirm('Replace the unsaved visual standard draft?')) return;
     setRevision(item);
     setKind(item.kind);
     setTitle(item.title);
@@ -50,6 +57,7 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
     setAssetId(item.assetId ?? '');
     setClassification(item.classification ?? 'on_brand');
     setRecipe(item.recipe ?? neutralRecipe);
+    setFormOpen(true);
   }
 
   async function write(kindOfWrite: 'proposal' | 'approve' | 'reject', item?: VisualStandard) {
@@ -66,9 +74,11 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
       if (!response.ok) throw new Error(await readError(response));
       if (!item) {
         setRevision(undefined); setTitle(''); setRationale(''); setCategory('');
+        setFormOpen(false);
       }
       setMessage(item ? 'Decision recorded.' : 'Proposal saved for management review.');
       await load();
+      onChanged?.();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save the visual standard.');
     } finally { setBusy(false); }
@@ -88,22 +98,34 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
   if (!canRead) return null;
   const accessible = standards.filter((item) => propose || item.status === 'approved');
   const categories = [...new Set(accessible.map((item) => item.category))].sort((a, b) => a.localeCompare(b));
-  const filtered = accessible.filter((item) => !categoryFilter || item.category === categoryFilter);
+  const query = search.trim().toLowerCase();
+  const filtered = accessible.filter(item => (!categoryFilter || item.category === categoryFilter) && (!status || item.status === status)
+    && (!query || [item.title, item.category, item.rationale].some(value => value.toLowerCase().includes(query))));
   return <Card title="Visual Standards">
     {error && <Alert kind="error">{error}</Alert>}
     {message && <Alert kind="success">{message}</Alert>}
-    {!accessible.length && <p className="text-sm text-studio-muted">No visual standards are available yet.</p>}
+    {compact && <div className="flex flex-wrap items-end gap-3 pb-3">
+      <label className="grow text-sm font-semibold">Search visual standards<input className={inputClass} type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      {canPropose && <label className="text-sm font-semibold">Status<select className={inputClass} value={status} onChange={event => setStatus(event.target.value)}>
+        <option value="">All statuses</option><option value="approved">Approved</option><option value="proposed">Pending approval</option>
+      </select></label>}
+      {canPropose && <button className={buttonClass} type="button" onClick={() => setFormOpen(open => !open)}>
+        {formOpen ? 'Close form' : title || rationale ? 'Resume visual standard draft' : 'Add visual standard'}</button>}
+    </div>}
+    {!filtered.length && <p className="text-sm text-studio-muted">{accessible.length ? 'No standards match these filters.' : 'No visual standards are available yet.'}</p>}
     {categories.length > 1 && <label className="block max-w-xs text-sm">Visual category
       <select className={inputClass} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
         <option value="">All categories</option>{categories.map((value) => <option key={value}>{value}</option>)}
       </select>
     </label>}
     <ul className="divide-y divide-studio-linen">
-      {filtered.map((item) => <li key={item.versionId} className="space-y-1 py-2">
-        <p className="font-semibold">{item.title} · {item.kind === 'preset' ? 'Preset' : classes[item.classification ?? 'inspiration']}</p>
-        <p className="text-xs text-studio-muted">{item.category} · version {item.version} · {item.status}</p>
+      {filtered.map((item) => <li key={item.versionId} className="py-2">
+        <details open={compact ? undefined : true} className="space-y-1">
+        <summary className="cursor-pointer font-semibold">{item.title} <span className="text-sm font-normal text-studio-muted">· {item.kind === 'preset' ? 'Preset' : classes[item.classification ?? 'inspiration']} · {item.status === 'proposed' ? 'Pending approval' : 'Approved'}</span></summary>
+        <p className="text-xs text-studio-muted">{item.category} · Version {item.version}</p>
         <p className="text-sm">{item.rationale}</p>
         {item.assetId && <Link className="text-sm underline" to={`/visual?asset=${item.assetId}`}>Open reference image</Link>}
+        {compact && <Link className="block text-sm underline" to={`/knowledge?record=${item.itemId}`}>Open record and version history</Link>}
         {canPropose && (item.kind === 'reference' || admin) && <div className="flex flex-wrap gap-2 pt-1">
           {item.status === 'approved' && item.classification === 'on_brand' && assets.some((asset) => asset.id === item.assetId && asset.owned !== false) &&
             <button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => {
@@ -119,9 +141,10 @@ export function VisualStandards({ propose = false }: { propose?: boolean }) {
             <button className={secondaryButtonClass} disabled={busy} onClick={() => void write('reject', item)}>Reject</button>
           </>}
         </div>}
+        </details>
       </li>)}
     </ul>
-    {canPropose && <form className="mt-4 space-y-2 border-t border-studio-linen pt-3" onSubmit={(event) => { event.preventDefault(); void write('proposal'); }}>
+    {canPropose && (!compact || formOpen) && <form className="mt-4 space-y-2 border-t border-studio-linen pt-3" onSubmit={(event) => { event.preventDefault(); void write('proposal'); }}>
       <h3 className="font-semibold">{revision ? `Revise ${revision.title}` : 'Propose a visual standard'}</h3>
       {revision && <button className={secondaryButtonClass} type="button" onClick={() => { setRevision(undefined); setTitle(''); setRationale(''); setCategory(''); }}>Start a new standard</button>}
       {admin && !revision && <label className="block text-sm">Standard type

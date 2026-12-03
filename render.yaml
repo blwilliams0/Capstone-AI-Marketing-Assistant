@@ -1,12 +1,15 @@
-# Staging template for explicit future approval. Do not import or sync it as production.
+# Protected staging on Render Scale or Enterprise. Use only after cost and ingress approval.
 # The TEST-NET rows admit no ordinary public clients. Replace both with approved
 # reviewer egress addresses when provisioning authorized staging.
+previews:
+  generation: 'off'
+
 services:
   - type: web
     name: pocket-studio-staging-api
     runtime: node
     plan: 1c-2g
-    branch: integration/pocket-release-candidate
+    branch: feat/brand-intelligence
     autoDeployTrigger: 'off'
     numInstances: 1
     ipAllowList:
@@ -30,6 +33,12 @@ services:
         value: '0'
       - key: AI_ISOLATED_EVALUATION
         value: 'false'
+      - key: AI_LIVE_PHOTO_ADVICE
+        value: 'false'
+      - key: AI_LIVE_FEED_REVIEW
+        value: 'false'
+      - key: AI_LIVE_REFERENCE_IMAGES
+        value: 'false'
       - key: INSTAGRAM_ENABLED
         value: 'false'
       - key: WEB_ORIGIN
@@ -45,7 +54,7 @@ services:
     name: pocket-studio-staging-worker
     runtime: node
     plan: 0.5c-512mb
-    branch: integration/pocket-release-candidate
+    branch: feat/brand-intelligence
     autoDeployTrigger: 'off'
     buildCommand: npm ci && npm run build -- --filter=@the-pocket/worker
     startCommand: node apps/worker/dist/index.js
@@ -62,7 +71,7 @@ services:
   - type: web
     name: pocket-studio-staging-web
     runtime: static
-    branch: integration/pocket-release-candidate
+    branch: feat/brand-intelligence
     autoDeployTrigger: 'off'
     ipAllowList:
       - source: 192.0.2.254/32

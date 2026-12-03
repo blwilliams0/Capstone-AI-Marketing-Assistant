@@ -98,7 +98,7 @@ function QuestionCard({ q, detail, reload, api }: { q: InterviewQuestion; detail
     <div className="space-y-3 border-t border-stone-200 pt-4 first:border-t-0 first:pt-0">
       <p className="font-medium">
         <span className="mr-2 text-xs text-stone-500">{q.id}</span>
-        {q.question}
+        {main?.questionText ?? q.question}
       </p>
       {q.followUp && <p className="text-xs text-stone-500">If the answer is short: {q.followUp}</p>}
       {main?.source === 'transcript' && (

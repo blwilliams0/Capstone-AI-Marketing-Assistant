@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../auth';
+import { ConversationRecallSetting } from '../advisor/ConversationRecallSetting';
 import { ResponsibleUse } from '../advisor/ResponsibleUse';
 import { NotificationSettings } from '../NotificationSettings';
 import { AdvisorPreferences } from '../visual/AdvisorMemory';
@@ -30,6 +31,6 @@ export function Settings() {
       </div>
     </Card>
     <NotificationSettings />
-    {me?.capabilities.includes('assistant.use') && <><AdvisorPreferences /><ResponsibleUse /></>}
+    {me?.capabilities.includes('assistant.use') && <><AdvisorPreferences /><ConversationRecallSetting /><ResponsibleUse /></>}
   </div>;
 }

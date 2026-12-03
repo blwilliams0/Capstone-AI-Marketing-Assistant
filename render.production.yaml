@@ -1,0 +1,86 @@
+# Client-owned production template. Select this Blueprint path explicitly after release approval.
+# Supply a production Anthropic key in Render only after the AI activation gate.
+previews:
+  generation: 'off'
+
+services:
+  - type: web
+    name: pocket-studio-production-api
+    runtime: node
+    plan: 1c-2g
+    branch: main
+    autoDeployTrigger: 'off'
+    numInstances: 1
+    buildCommand: npm ci && npm run build -- --filter=@the-pocket/api
+    startCommand: node apps/api/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: AUTH_MODE
+        value: supabase
+      - key: API_PORT
+        value: '10000'
+      - key: TRUST_PROXY
+        value: '0'
+      - key: AI_MONTHLY_BUDGET_USD
+        value: '100'
+      - key: AI_ISOLATED_EVALUATION
+        value: 'false'
+      - key: AI_LIVE_PHOTO_ADVICE
+        value: 'false'
+      - key: AI_LIVE_FEED_REVIEW
+        value: 'false'
+      - key: AI_LIVE_REFERENCE_IMAGES
+        value: 'false'
+      - key: INSTAGRAM_ENABLED
+        value: 'false'
+      - key: WEB_ORIGIN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+
+  - type: worker
+    name: pocket-studio-production-worker
+    runtime: node
+    plan: 0.5c-512mb
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci && npm run build -- --filter=@the-pocket/worker
+    startCommand: node apps/worker/dist/index.js
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: REMINDER_EMAIL_MODE
+        value: disabled
+      - key: DATABASE_URL
+        sync: false
+
+  - type: web
+    name: pocket-studio-production-web
+    runtime: static
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci && npm run build -w @the-pocket/shared && npm run build -w @the-pocket/web && npm run check:bundle
+    staticPublishPath: apps/web/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: VITE_API_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false

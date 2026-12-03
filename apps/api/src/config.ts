@@ -100,6 +100,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     || e.AI_MONTHLY_BUDGET_USD <= 0 || e.AI_MONTHLY_BUDGET_USD > 10)) {
     throw new Error('Live evaluation requires the isolated development launcher, an authorized key, and an estimated monthly budget above zero and at most $10.');
   }
+  if (!MOCK_ALLOWED_ENVS.includes(nodeEnv) && e.AI_MONTHLY_BUDGET_USD > 100) {
+    throw new Error('Hosted AI monthly allowance exceeds the $100 V1 maximum.');
+  }
   const aiMode = anthropicApiKey && (e.AUTH_MODE !== 'mock' || evaluation) ? 'claude' : MOCK_ALLOWED_ENVS.includes(nodeEnv) ? 'mock' : 'disabled';
 
   return {

@@ -29,9 +29,8 @@ const groups: { title: string; items: NavItem[] }[] = [
   ] },
   { title: 'Brand', items: [
     { to: '/knowledge', label: 'Brand Studio', icon: 'book', needs: 'knowledge.view' },
-    { to: '/visual#visual-standards', label: 'Visual Standards', icon: 'grid', needs: 'content.draft' },
+    { to: '/knowledge?kind=visual', label: 'Visual Standards', icon: 'grid', needs: 'content.draft' },
     { to: '/photo-guide', label: 'Photo Guide', icon: 'photo', needs: 'content.view' },
-    { to: '/interviews', label: 'Brand Interviews', icon: 'chat', needs: 'interview.conduct' },
   ] },
   { title: 'Management', items: [
     { to: '/posts?filter=review', label: 'Approvals', icon: 'check', needs: 'post.approve' },
@@ -124,7 +123,7 @@ export function Layout() {
                       const [target, anchor] = to.split('#');
                       const [path, query] = target!.split('?');
                       const active = anchor ? pathname === path && hash === `#${anchor}` : query ? pathname === path && search === `?${query}`
-                        : (pathname === path && !(path === '/posts' && search === '?filter=review') && !(path === '/visual' && hash === '#visual-standards'))
+                        : (pathname === path && !(path === '/posts' && search === '?filter=review') && !(path === '/knowledge' && search === '?kind=visual'))
                           || (path !== '/' && pathname.startsWith(`${path}/`));
                       return (
                         <li key={to}>

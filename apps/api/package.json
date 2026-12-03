@@ -13,6 +13,7 @@
     "migrate": "tsx --env-file-if-exists=../../.env.local src/scripts/migrate.ts",
     "bootstrap-admin": "tsx --env-file-if-exists=../../.env.local src/scripts/bootstrap-admin.ts",
     "load-knowledge": "tsx --env-file-if-exists=../../.env.local src/scripts/load-knowledge.ts",
+    "import-brand-package": "tsx src/scripts/import-brand-package.ts",
     "ai-live-check": "tsx --env-file-if-exists=../../.env.local src/scripts/ai-live-check.ts",
     "create-media-bucket": "tsx --env-file-if-exists=../../.env.local src/scripts/create-media-bucket.ts"
   },

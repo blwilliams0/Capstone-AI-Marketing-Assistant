@@ -1,5 +1,9 @@
 # Evaluating Advisor quality
 
+## Brand Intelligence package cases
+
+The revised package contains 40 synthetic cases. Use the prompt-only formatter output through the existing authorized evaluation workflow and keep the reviewer rubric separate. Tests use mock and spy providers. [Case preparation and December 2 walkthrough](BRAND_INTELLIGENCE.md#demonstration-sequence)
+
 The isolated launcher accepts `AI_EVALUATION_MAX_CALLS=100` with `AI_MONTHLY_BUDGET_USD=10`. The call count is cumulative for the existing evaluation workspace. The application still checks the available financial allowance for each request and retains unsettled reservations until verified reconciliation. [Mac startup and evaluation ledger](STUDIO_PREVIEW.md#authorized-live-claude-evaluation)
 
 Use fictional fixtures in an isolated tenant. Keep a versioned record of each case’s approved data, actor role, expected sources, prompt, model settings, and rubric. Include a second actor and tenant to exercise access boundaries.

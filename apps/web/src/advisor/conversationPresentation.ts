@@ -17,7 +17,7 @@ const suggestions = {
   wine: { chip: 'Tell a wine story', prompt: 'Give me three ideas for telling a wine story without assuming which bottles are available.' },
   caption: { chip: 'Draft a short caption', prompt: 'Draft a concise social caption using only details I can verify.' },
   planning: { chip: 'Plan the week', prompt: 'What should we promote this week for locals?' },
-  patio: { chip: 'Describe the patio', prompt: 'How should we describe the patio to visitors using approved details?' },
+  patio: { chip: 'Describe the Pergola', prompt: 'How should we describe the Pergola to visitors using approved details?' },
   sources: { chip: 'Check approved sources', prompt: 'Which approved sources should I check before drafting this?' },
 };
 type SuggestionKey = keyof typeof suggestions;
@@ -28,7 +28,7 @@ export function advisorSuggestions(text: string, canDraft: boolean, preference?:
   const contextual: SuggestionKey[] = [];
   if (/\b(wine|cocktail|beverage)/.test(words)) contextual.push('wine');
   if (/\b(photo|image|lighting|feed)/.test(words) || preferred?.workflow === 'photography') contextual.push('photo');
-  if (/\b(patio|visitor|tourist)/.test(words)) contextual.push('patio');
+  if (/\b(pergola|patio|courtyard|visitor|tourist)/.test(words)) contextual.push('patio');
   if (/\b(caption|post|instagram|short)/.test(words) || preferred?.detail === 'brief' || preferred?.workflow === 'writing') contextual.push('caption');
   const occasion = marketingOccasions(addCalendarDays(today, 1), addCalendarDays(today, 10)).find(({ observed }) => !observed);
   const ranked = [...new Set<SuggestionKey>([...contextual, 'planning', 'caption', 'patio', 'sources', 'photo'])]

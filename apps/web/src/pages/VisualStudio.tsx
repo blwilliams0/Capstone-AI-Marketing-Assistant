@@ -2,14 +2,15 @@ import { AdvisorFeedback } from '../visual/AdvisorMemory';
 import { VisualStandards } from '../visual/VisualStandards';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, Link, useSearchParams } from 'react-router';
-import type { CreativeEvent, PostSummary, RenderedPhotoEvidence, VisualAsset, VisualCollection, VisualRecipe, VisualReviewResult } from '@the-pocket/shared';
+import { aiCapabilityUsable, type CreativeEvent, type PostSummary, type RenderedPhotoEvidence, type VisualAsset, type VisualCollection, type VisualRecipe, type VisualReviewResult } from '@the-pocket/shared';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, Card, inputClass, secondaryButtonClass } from '../ui';
 import { AlbumManager } from '../visual/AlbumManager';
 import { AlbumChoice, PhotoSharing, privatePhoto, useSavePhotoAlbum, visibilityLabel } from '../visual/PhotoSharing';
 import { PhotoEditor } from '../visual/PhotoEditor';
 import { PhotoIntake, photoLabel } from '../visual/PhotoIntake';
-import { ThinkingBowl, usePhotoAdviceAvailable } from '../advisor/Composer';
+import { ThinkingBowl, usePhotoAdviceState } from '../advisor/Composer';
+import { AiAvailability } from '../advisor/AiAvailability';
 import { PipaResponse } from '../advisor/PipaResponse';
 import { PhotoDialog } from '../visual/PhotoDialog';
 import { CreativeAssessment } from '../visual/CreativeAssessment';
@@ -111,7 +112,9 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
   const effectiveReviewIds = reviewIds.length ? reviewIds : active ? [active] : [];
   const selectedLabels = effectiveReviewIds.map((id) => assets?.find((asset) => asset.id === id)?.label).filter((label): label is string => Boolean(label));
   const canUse = me?.capabilities.includes('content.draft') ?? false;
-  const canReview = usePhotoAdviceAvailable() && (me?.capabilities.includes('assistant.use') ?? false);
+  const photoAdviceState = usePhotoAdviceState();
+  const canAsk = me?.capabilities.includes('assistant.use');
+  const canReview = aiCapabilityUsable(photoAdviceState);
 
   const load = useCallback(async () => {
     const result = await apiFetch('/api/visual/assets');
@@ -400,7 +403,10 @@ export function VisualWorkspace({ advisor = false, initialAssetId, initialPrompt
           save={async (blob, edits, parentId, thread) => { await upload({ id: crypto.randomUUID(), blob, label: `${selected.label.slice(0, 84)} — edited`, parentId, edits, thread }); }} />
         {!advisor && selected.owned !== false && <PhotoSharing key={selected.id} id={selected.id} albums={albums} onChange={refreshSharing} />}
       </Card></div>}
-      {!selected && canReview && <Card title="Creative Photo Review">{savedReview}</Card>}
+      {!selected && canAsk && <Card title="Creative Photo Review">
+        <AiAvailability state={photoAdviceState} />
+        {canReview && savedReview}
+      </Card>}
     </div>
   );
 }

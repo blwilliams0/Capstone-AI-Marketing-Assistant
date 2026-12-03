@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { AiReadiness } from '@the-pocket/shared';
+import { AiAvailability } from '../advisor/AiAvailability';
 import { readError, useAuth } from '../auth';
 import { Alert, buttonClass, inputClass } from '../ui';
 
 interface Usage {
   provider: string; budgetUsd: number; ceilingUsd: number; monthToDateUsd: number; heldUsd: number; remainingUsd: number;
+  readiness: AiReadiness;
   evaluation?: { recordedCalls: number; maxCalls: number };
   uncertainReservations: number; liveReservationUsd: number; requestSpecificReservations?: boolean;
   groups: { feature: string; provider: string; model: string; outcome: string; pricingVersion: string; requests: number;
@@ -51,6 +54,14 @@ export function AiCosts() {
     {error && <Alert kind="error">{error}</Alert>}
     {notice && <Alert kind="success">{notice}</Alert>}
     {usage && <>
+      <details className="space-y-2">
+        <summary className="cursor-pointer font-semibold">AI capability readiness</summary>
+        <dl className="grid gap-2 sm:grid-cols-2">
+          {([['writing', 'Advisor and drafting'], ['photos', 'Creative Photo Review and AI editing'], ['feed', 'Feed evaluation'],
+            ['externalReferences', 'External reference-image processing']] as const).map(([key, label]) =>
+            <div key={key}><dt className="font-medium">{label}</dt><dd><AiAvailability state={usage.readiness[key]} /></dd></div>)}
+        </dl>
+      </details>
       {usage.provider === 'mock' && <p className="text-sm">Practice requests are simulated and do not incur provider charges.</p>}
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[['Known estimated spend', usage.monthToDateUsd], ['Monthly budget', usage.budgetUsd], ['Reservations held', usage.heldUsd], ['Remaining allowance', usage.remainingUsd]].map(([label, value]) =>

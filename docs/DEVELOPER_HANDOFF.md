@@ -1,8 +1,12 @@
 # Developer handoff
 
+V1 application development is frozen. The owner accepted `e7aaf90` on her Mac for the Capstone Festival and pre-production handoff, and the verified merge is identified by `v1.0.0`. Keep her presentation checkout and isolated evaluation workspace in place. For later, independently authorized work, use a separate checkout at the release tag. If management chooses hosting, follow the existing protected staging and client-production runbook with separate Supabase projects and client-owned credentials. [V1.0.0 release](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/releases/tag/v1.0.0) · [Mac rehearsal](DEMO_SCRIPT.md) · [Hosted setup and recovery](DEPLOYMENT.md)
+
+The Brand Intelligence candidate adds private Advisor recall and a populated 042-to-043 upgrade path. Verify personal recall and existing proposal status in the same preserved evaluation workspace. [Architecture, Mac update, and owner acceptance](BRAND_REMEDIATION.md#cross-conversation-advisor-acceptance)
+
 Welcome. This page is for a teammate who will write code on The Pocket AI Marketing Assistant. Read it once before your first change. It takes about 15 minutes.
 
-Start independently authorized follow-on work from the verified `main` merge in PR #8. The annotated `integration-baseline-2026-11-30` tag identifies the recoverable source baseline after post-merge verification. It retains the accepted `eabaf6c` application tree, migrations 001–040, and both authentication modes. Hosting, real sign-in and client acceptance have their own gates. [Integration record](RELEASE_CANDIDATE.md) · [Deployment prerequisites](DEPLOYMENT.md)
+For historical recovery, `integration-baseline-2026-11-30` identifies the verified PR #8 merge, which retains the accepted `eabaf6c` application tree, migrations 001–040 and both authentication modes. The V1 handoff retains migrations 001–043. Hosting, real sign-in and client acceptance have their own gates. Instagram integration and direct publishing are deferred to V2. [Integration record](RELEASE_CANDIDATE.md) · [Deployment prerequisites](DEPLOYMENT.md)
 
 ## 1. What the app is
 
@@ -51,7 +55,7 @@ These are the core of the project. A change that weakens any of them is a bug, e
    `migrations.test.ts` fails if you forget.
 6. **The AI never acts.** It has no tools. It cannot approve, publish, invite or change permissions. Text from users that goes into prompts is treated as data.
 7. **Secrets stay on the server.** Never commit `.env.local`, never print keys, never add a server secret to the web bundle. `npm run check:bundle` checks the bundle.
-8. **No new paid services, and no live AI spending** without Blake's OK. Automated tests never call the real AI.
+8. **Paid services and live AI dispatch require the appropriate client management and environment authorization.** Coordinate any separate shared development work with Blake. Automated tests never call the real AI.
 
 ## 4. Setting up your laptop
 
@@ -70,7 +74,7 @@ npm test
 **Running the app in a browser needs a database and Supabase sign-in.** Copy `.env.example` to `.env.local` and fill it in. Choose one option with Blake:
 
 - **Option A, your own free Supabase project (recommended for experiments).** Create a free project, put its values in `.env.local`, then run `npm run db:migrate` and `npm run bootstrap-admin -- --email you@example.com --name "Your Name"` to make yourself admin (it emails you an invitation). Your data is separate, so nothing you try can break the shared database.
-- **Option B, the team's dev project.** Blake adds you to the Supabase project, and you copy the keys from the dashboard yourself. Never send keys by chat, email or GitHub. The dev project holds real client information, so be careful with it.
+- **Option B, the team's dev project.** Blake adds you to the Supabase project, and you copy the keys from the dashboard yourself. Never send keys by chat, email or GitHub. The dev project is outside the V1 staged and client rollout. New hosted work uses separate projects.
 
 Leave `ANTHROPIC_API_KEY` empty. The app then uses a labelled mock AI at no cost.
 

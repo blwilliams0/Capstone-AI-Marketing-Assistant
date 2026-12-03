@@ -7,7 +7,9 @@ import { creativeContext } from './creative.js';
 import { listDocuments } from '../documents/routes.js';
 import type { RequestHandler, Response } from 'express';
 import { z } from 'zod';
-import { askSchema, draftRequestSchema, reportingWindow, type AssistantStatus } from '@the-pocket/shared';
+import { askSchema, draftRequestSchema, reportingWindow, saveAdvisorKnowledgeSchema, type AdvisorKnowledgeSuggestion, type AssistantStatus, aiCapabilityUsable } from '@the-pocket/shared';
+import { aiFeatureState } from './availability.js';
+import { saveAdvisorKnowledge } from './knowledge-suggestions.js';
 import { badRequest } from '../knowledge/routes.js';
 import type { PolicyRouter } from '../policy.js';
 import { AiUnavailableError, ask, draft, guard, callProvider, type AiDeps } from './assistant.js';
@@ -51,13 +53,31 @@ const learningSchema = z.object({
   })).max(6),
 });
 
-export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler, livePhotos = false) {
+export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: RequestHandler, livePhotos = false, liveFeed = false, liveReferences = false) {
   const { db } = deps;
+  r.post('/assistant/knowledge-proposals', 'knowledge.propose', async (req, res) => {
+    const input = saveAdvisorKnowledgeSchema.safeParse(req.body);
+    if (!input.success) return badRequest(res, input.error);
+    const result = await saveAdvisorKnowledge(db, req.auth!, input.data, req.requestId);
+    if (typeof result !== 'string') { res.status(201).json(result); return; }
+    const errors = {
+      evidence_unavailable: 'The original document excerpt is no longer available. Reattach the current document to check it again.',
+      version_changed: 'The approved version changed. Reopen the proposal editor and review the current record.',
+      retired: 'This record has been retired. Choose a different record.',
+      visual_required: 'Use Visual Standards to revise a photo reference or preset.',
+      not_found: 'That knowledge record is unavailable.',
+    };
+    res.status(result === 'not_found' ? 404 : 409).json({ error: errors[result] });
+  });
 
-  r.get('/assistant/status', 'member', (_req, res) => {
-    const status: AssistantStatus = { available: deps.ai !== null, provider: deps.ai?.name ?? 'disabled',
-      ...(deps.ai && (deps.ai.name === 'mock' || livePhotos) && { photoAdviceAvailable: true }) };
-    res.json(status);
+  r.get('/assistant/status', 'member', async (req, res) => {
+    const provider = deps.ai?.name ?? 'disabled';
+    const budget = deps.ai ? await budgetLimit(db, req.auth!.restaurantId, deps.budgetUsd) : 0;
+    const writingState = aiFeatureState(provider, true, budget);
+    const photoAdviceState = aiFeatureState(provider, livePhotos, budget);
+    const status: AssistantStatus = { available: aiCapabilityUsable(writingState), provider, writingState, photoAdviceState,
+      ...(aiCapabilityUsable(photoAdviceState) && { photoAdviceAvailable: true }) };
+    res.set('Cache-Control', 'no-store').json(status);
   });
 
   r.post('/assistant/ask', 'assistant.use', aiLimit, async (req, res) => {
@@ -126,7 +146,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
         ARRAY(SELECT content FROM conversation_messages WHERE conversation_id=c.id AND restaurant_id=$1
           AND role='user' AND cardinality(submitted_document_ids)=0 AND cardinality(submitted_photo_ids)=0 ORDER BY seq LIMIT 10) AS prompts
       FROM conversations c
-      WHERE c.restaurant_id=$1 AND c.user_id=$2 AND ($3::uuid IS NULL OR (created_at,id) < (
+      WHERE c.restaurant_id=$1 AND c.user_id=$2 AND c.deleted_at IS NULL AND ($3::uuid IS NULL OR (created_at,id) < (
         SELECT created_at,id FROM conversations WHERE restaurant_id=$1 AND user_id=$2 AND id=$3))
       ORDER BY created_at DESC,id DESC LIMIT 51`, [a.restaurantId, a.userId, cursor.data ?? null]);
     const conversations = rows.slice(0, 50).map(({ prompts, description, ...row }) => {
@@ -142,10 +162,26 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     if (!params.success || !body.success) return res.status(400).json({ error: 'Enter a description of 1 to 80 characters.' });
     const actor = req.auth!;
     const [saved] = await db.query<{ id: string }>(`UPDATE conversations SET description=$4
-      WHERE id=$1 AND restaurant_id=$2 AND user_id=$3 RETURNING id`,
+      WHERE id=$1 AND restaurant_id=$2 AND user_id=$3 AND deleted_at IS NULL RETURNING id`,
       [params.data.conversationId, actor.restaurantId, actor.userId, body.data.description]);
     if (!saved) return res.status(404).json({ error: 'Conversation not found.' });
     return res.json({ customDescription: body.data.description });
+  });
+
+  r.post('/assistant/conversations/:conversationId/delete', 'assistant.use', async (req, res) => {
+    const parsed = convParam.safeParse(req.params);
+    if (!parsed.success) return badRequest(res, parsed.error);
+    const actor = req.auth!;
+    const { conversationId } = parsed.data;
+    const deleted = await db.transaction(async tx => {
+      const [saved] = await tx.query(`UPDATE conversations SET deleted_at=now()
+        WHERE id=$1 AND restaurant_id=$2 AND user_id=$3 AND deleted_at IS NULL RETURNING id`,
+      [conversationId, actor.restaurantId, actor.userId]);
+      if (saved) await recordAudit(tx, { action: 'advisor.conversation_deleted', restaurantId: actor.restaurantId,
+        actorUserId: actor.userId, requestId: req.requestId, targetType: 'conversation', targetId: conversationId });
+      return Boolean(saved);
+    });
+    return deleted ? res.json({ ok: true }) : res.status(404).json({ error: 'Conversation not found.' });
   });
 
   r.get('/assistant/conversations/:conversationId', 'assistant.use', async (req, res) => {
@@ -153,7 +189,7 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     if (!p.success) return badRequest(res, p.error);
     const a = req.auth!;
     const [conv] = await db.query<{ id: string; title: string; created_at: string; feedEvaluationId: string | null }>(
-      `SELECT id, title, created_at, feed_evaluation_id AS "feedEvaluationId" FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3`,
+      `SELECT id, title, created_at, feed_evaluation_id AS "feedEvaluationId" FROM conversations WHERE id = $1 AND restaurant_id = $2 AND user_id = $3 AND deleted_at IS NULL`,
       [p.data.conversationId, a.restaurantId, a.userId],
     );
     if (!conv) {
@@ -162,26 +198,52 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     }
     const creative = await creativeContext(db, a, conv.id);
     const performanceAllowed = await canReplayPerformance(db, a, conv.id);
-    const messages = await db.query<{ id: string }>(
+    const messages = await db.query<{ id: string; knowledgeSuggestions: AdvisorKnowledgeSuggestion[] | null }>(
       `SELECT id, role,
-        CASE WHEN $5 AND role = 'assistant' AND (has_brand_review OR $6) THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
-        CASE WHEN $5 AND (has_brand_review OR $6) THEN '[]'::jsonb ELSE sources END AS sources,
+        CASE WHEN $5 AND role = 'assistant' AND (has_brand_review OR $6 OR has_personal_context) THEN 'Earlier findings are unavailable because a source or attachment is no longer accessible.' ELSE content END AS content,
+        CASE WHEN $5 AND (has_brand_review OR $6 OR has_personal_context) THEN '[]'::jsonb ELSE sources END AS sources,
+        CASE WHEN role = 'assistant' AND NOT $5 AND NOT $6 THEN (
+          SELECT jsonb_agg(jsonb_build_object('title', title, 'kind', kind, 'core', false,
+            'itemId', item_id, 'versionId', version_id) ORDER BY position)
+          FROM (SELECT DISTINCT ON (v.id) i.title, i.kind, i.id AS item_id, v.id AS version_id, d.position
+            FROM unnest(thread.knowledge_dependencies) WITH ORDINALITY AS d(id, position)
+            JOIN knowledge_versions v ON v.id=d.id AND v.restaurant_id=$1
+            JOIN knowledge_items i ON i.id=v.item_id AND i.retired_at IS NULL
+            WHERE v.status='approved' AND (v.expires_at IS NULL OR v.expires_at>now())
+            ORDER BY v.id, d.position) records
+        ) END AS consulted,
+        CASE WHEN NOT $5::boolean AND $8::boolean THEN knowledge_suggestions END AS "knowledgeSuggestions",
+        CASE WHEN NOT $5 THEN ARRAY(
+          SELECT c.id FROM unnest(thread.personal_history_references) WITH ORDINALITY ref(id, position)
+          JOIN conversations c ON c.id=ref.id AND c.restaurant_id=$1 AND c.user_id=$2 AND c.deleted_at IS NULL
+          ORDER BY ref.position) END AS "personalReferences",
         CASE WHEN $5 THEN NULL ELSE brand_review END AS "brandReview", created_at,
         submitted_document_ids AS "documentIds",
         CASE WHEN $7::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'label', a.label) ORDER BY subject.position)
           FROM unnest(thread.submitted_photo_ids) WITH ORDINALITY AS subject(id, position)
           JOIN visual_assets a ON a.id = subject.id WHERE ${visibleAsset}) END AS photos
         FROM (
-          SELECT *, bool_or(brand_review IS NOT NULL OR cardinality(photo_dependencies)>0) OVER () AS has_brand_review
+          SELECT *, bool_or(brand_review IS NOT NULL OR cardinality(photo_dependencies)>0) OVER () AS has_brand_review,
+            bool_or(cardinality(personal_history_dependencies)>0) OVER (ORDER BY seq) AS has_personal_context
           FROM conversation_messages WHERE conversation_id = $4
         ) AS thread ORDER BY seq`,
-      [a.restaurantId, a.userId, a.role === 'admin', conv.id, !creative.replay, !performanceAllowed, a.capabilities.includes('content.draft')],
+      [a.restaurantId, a.userId, a.role === 'admin', conv.id, !creative.replay, !performanceAllowed, a.capabilities.includes('content.draft'), a.capabilities.includes('knowledge.propose')],
     );
     const evaluation = conv.feedEvaluationId ? (await ownedFeedEvaluations(db, a, conv.feedEvaluationId))[0] : undefined;
     const performance = creative.replay && performanceAllowed ? await historyPerformanceEvidence(db, a, conv.id) : undefined;
+    const attachments = await listDocuments(db, a.restaurantId, a.userId, conv.id);
+    const activeFiles = new Set(attachments.filter(file => file.state === 'active').map(file => file.id));
+    const submissionIds = messages.flatMap(message => (message.knowledgeSuggestions ?? []).map(draft => draft.submissionId));
+    const shared = submissionIds.length ? await db.query<{ submissionId: string; itemId: string }>(
+      `SELECT details->>'submissionId' AS "submissionId", details->>'itemId' AS "itemId" FROM audit_events
+        WHERE restaurant_id=$1 AND actor_user_id=$2 AND action='knowledge.advisor_shared' AND details->>'submissionId'=ANY($3::text[])`,
+      [a.restaurantId, a.userId, submissionIds]) : [];
+    const saved = new Map(shared.map(({ submissionId, itemId }) => [submissionId, itemId]));
     res.set('Cache-Control', 'no-store').json({ conversation: { id: conv.id, created_at: conv.created_at },
-      messages: messages.map(message => ({ ...message, performanceEvidence: performance?.get(message.id) })),
-      feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: creative.events, attachments: await listDocuments(db, a.restaurantId, a.userId, conv.id) });
+      messages: messages.map(message => ({ ...message, performanceEvidence: performance?.get(message.id),
+        knowledgeSuggestions: message.knowledgeSuggestions?.filter(draft => !draft.evidence || activeFiles.has(draft.evidence.documentId))
+          .map(draft => ({ ...draft, savedItemId: saved.get(draft.submissionId) })) })),
+      feed: evaluation ? { layoutId: evaluation.layoutId, outdated: evaluation.outdated } : undefined, creativeEvents: creative.events, attachments });
   });
 
   r.post('/drafts/generate', 'content.draft', aiLimit, async (req, res) => {
@@ -201,7 +263,14 @@ export function addAssistantRoutes(r: PolicyRouter, deps: AiDeps, aiLimit: Reque
     const unsettled = await unsettledReservationDiagnostics(db, restaurantId);
     const [counter] = deps.evaluationMaxCalls === undefined ? [] : await db.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM evaluation_provider_calls WHERE restaurant_id=$1', [restaurantId]);
-    res.set('Cache-Control', 'no-store').json({ ...summary, unsettled, requestSpecificReservations: isolated && !!deps.ai?.withDispatchAuthorization, ...(counter && { evaluation: {
+    const provider = deps.ai?.name ?? 'disabled';
+    const readiness = {
+      writing: aiFeatureState(provider, true, summary.budgetUsd),
+      photos: aiFeatureState(provider, livePhotos, summary.budgetUsd),
+      feed: aiFeatureState(provider, liveFeed, summary.budgetUsd),
+      externalReferences: provider === 'mock' ? 'disabled' as const : aiFeatureState(provider, liveReferences && (livePhotos || liveFeed), summary.budgetUsd),
+    };
+    res.set('Cache-Control', 'no-store').json({ ...summary, readiness, unsettled, requestSpecificReservations: isolated && !!deps.ai?.withDispatchAuthorization, ...(counter && { evaluation: {
       recordedCalls: counter.count, maxCalls: deps.evaluationMaxCalls,
     } }) });
   });

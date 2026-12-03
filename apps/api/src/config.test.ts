@@ -71,6 +71,17 @@ describe('configuration safety', () => {
     expect(() => loadConfig({ NODE_ENV: 'production', ...real, POCKET_PREVIEW_MEDIA_DIR: '/tmp/practice' })).toThrow(/Practice configuration/);
   });
 
+  it('enforces the $100 hosted ceiling without enabling the isolated evaluation counter', () => {
+    const hosted = { ...real, NODE_ENV: 'production', ANTHROPIC_API_KEY: 'fictional-only', AI_EVALUATION_MAX_CALLS: '100' };
+    expect(loadConfig({ ...hosted, AI_MONTHLY_BUDGET_USD: '100' })).toMatchObject({
+      aiMonthlyBudgetUsd: 100, evaluationMaxCalls: undefined, liveReferenceImages: false,
+    });
+    expect(() => loadConfig({ ...hosted, AI_MONTHLY_BUDGET_USD: '100.01' })).toThrow(/\$100 V1 maximum/);
+    expect(loadConfig({ ...real, NODE_ENV: 'production', AI_MONTHLY_BUDGET_USD: '0' })).toMatchObject({
+      aiMode: 'disabled', aiMonthlyBudgetUsd: 0, evaluationMaxCalls: undefined,
+    });
+  });
+
   it('defaults to real Supabase authentication, never mock', () => {
     expect(loadConfig({ NODE_ENV: 'development', ...real }).authMode).toBe('supabase');
   });

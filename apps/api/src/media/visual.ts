@@ -27,7 +27,7 @@ const parseReview = express.json({ limit: '760kb', inflate: false });
 const conversationalDirection =
   'Give a compact, candid photo review for the requested use. Fill recommendation, visualReason, one concrete observation, and the highest-impact nextStep. ' +
   'Use one short sentence per text field (at most 200 characters per note and 260 for visualReason). Use brandFit, verify and up to two distinct placement fields only when useful. ' +
-  'Distinguish purposeful mood, framing, blur or grain from lost subject detail. Ground opinions in visible evidence and explain what could improve the shot or when a reshoot is warranted. ' +
+  'Distinguish purposeful mood, framing, blur, grain, flash, monochrome or posing from true defects. Ground opinions in visible evidence and explain what could improve the shot or when a reshoot is warranted. ' +
   'For multiple photos, number observations and name a recommendedSubject only when justified. Use a single recipe patch only if helpful, and name its subject when reviewing multiple photos. ' +
   'Use tonal and color adjustments relative to neutral or an exact approved preset. Do not invent subject identity, ingredients, location, permission, rights or availability. ' +
   'Ground restaurant-specific fit in approved evidence. Otherwise identify creative opinions as provisional. Flag material publication checks without authorizing publication.';

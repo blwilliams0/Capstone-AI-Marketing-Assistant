@@ -153,7 +153,10 @@
 
 .advisor-workspace { height: max(13.75rem, calc(var(--advisor-viewport, 100dvh) - 9.75rem)); }
 .advisor-panel { max-height: min(66dvh, 28rem); }
-.advisor-transcript { scrollbar-gutter: stable; overflow-wrap: anywhere; }
+/* The reading hook positions submissions and restores chats. Let readers keep their place
+   when sources and proposal forms change height. */
+.advisor-transcript { scrollbar-gutter: stable; overflow-wrap: anywhere; overflow-anchor: none; container-type: size; }
+.advisor-transcript [data-reading-anchor] { min-height: calc(100cqh - 1.5rem); }
 .advisor-welcome { grid-template-columns: minmax(0, 1fr); }
 .advisor-suggestion { animation: advisor-suggest .34s ease-out both; }
 @keyframes advisor-suggest { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }

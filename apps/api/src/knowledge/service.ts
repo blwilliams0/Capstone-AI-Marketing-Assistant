@@ -66,6 +66,7 @@ interface ItemRow {
   title: string;
   in_brand_core: boolean;
   retired_at: Date | string | null;
+  visual?: boolean;
 }
 
 /**
@@ -74,7 +75,9 @@ interface ItemRow {
  */
 export async function listItems(db: Db, restaurantId: string, opts: { includePending: boolean }): Promise<KnowledgeItemView[]> {
   const items = await db.query<ItemRow>(
-    `SELECT id, kind, title, in_brand_core, retired_at FROM knowledge_items WHERE restaurant_id = $1 ORDER BY kind, title`,
+    `SELECT i.id, i.kind, i.title, i.in_brand_core, i.retired_at, EXISTS (
+      SELECT 1 FROM knowledge_versions v JOIN visual_standards s ON s.version_id=v.id WHERE v.item_id=i.id
+    ) AS visual FROM knowledge_items i WHERE i.restaurant_id = $1 ORDER BY i.kind, i.title`,
     [restaurantId],
   );
   const statuses = opts.includePending ? ['approved', 'proposed'] : ['approved'];
@@ -97,6 +100,7 @@ export async function listItems(db: Db, restaurantId: string, opts: { includePen
       title: i.title,
       inBrandCore: i.in_brand_core,
       retired,
+      ...(i.visual && { visual: true }),
       current: current ? toView(current) : null,
       pending: vs.filter((v) => v.status === 'proposed').map(toView),
     });
@@ -120,6 +124,7 @@ export async function getHistory(
     `${VERSION_SELECT} WHERE v.item_id = $1 AND v.status = ANY($2::text[]) ORDER BY v.version DESC`,
     [itemId, statuses],
   );
+  if (!opts.includeAll && versions.length === 0) return null;
   return { item, versions: versions.map(toView) };
 }
 
@@ -149,6 +154,8 @@ export interface CreateInput {
   sourceNote?: string;
   expiresAt?: string;
   origin?: Origin;
+  /** The package importer opts out when a proposed item belongs in question-specific retrieval. */
+  inBrandCore?: boolean;
 }
 
 /** Creates an item with its first version, always as a proposal awaiting approval. */
@@ -161,7 +168,7 @@ export async function createItemTx(tx: Db, actor: AuthContext, input: CreateInpu
   {
     const [item] = await tx.query<{ id: string }>(
       `INSERT INTO knowledge_items (restaurant_id, kind, title, in_brand_core, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [actor.restaurantId, input.kind, input.title, input.kind === 'brand_rule' || input.kind === 'fact', actor.userId],
+      [actor.restaurantId, input.kind, input.title, input.inBrandCore ?? (input.kind === 'brand_rule' || input.kind === 'fact'), actor.userId],
     );
     const origin = input.origin ?? 'human';
     const v = await insertVersion(tx, {
@@ -469,6 +476,7 @@ export interface SectionHit {
   title: string;
   heading: string;
   body: string;
+  sourceNote: string | null;
   rank: number;
 }
 
@@ -499,9 +507,10 @@ export async function searchSections(
     title: string;
     heading: string;
     body: string;
+    source_note: string | null;
     rank: number;
   }>(
-    `SELECT s.id AS section_id, v.id AS version_id, i.id AS item_id, i.kind, i.title, s.heading, s.body,
+    `SELECT s.id AS section_id, v.id AS version_id, i.id AS item_id, i.kind, i.title, s.heading, s.body, v.source_note,
             ts_rank_cd(s.search, q.query) AS rank
        FROM knowledge_sections s
        JOIN knowledge_versions v ON v.id = s.version_id AND v.status = 'approved'
@@ -523,6 +532,7 @@ export async function searchSections(
     title: r.title,
     heading: r.heading,
     body: r.body,
+    sourceNote: r.source_note,
     rank: Number(r.rank),
   }));
 }

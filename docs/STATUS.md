@@ -1,5 +1,17 @@
 # Development Status
 
+## V1 presentation accepted and development frozen
+
+On December 3, 2026 Pacific time, the owner accepted `e7aaf90` following personal Mac testing and authorized the PR #9 merge. This is the Capstone Festival presentation and pre-production client handoff version. Creative preparation and rehearsal continue in the existing local workspace. Remaining provider and device checks are tracked separately. Hosting requires client approval, and Instagram integration and direct publishing remain V2 work. [V1 release and verification](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/releases/tag/v1.0.0) · [Mac rehearsal](DEMO_SCRIPT.md) · [Owner live cases](CAPSTONE_LIVE_ACCEPTANCE.md)
+
+## V1 release finalization
+
+The December 2 consultation approved brand direction and up to $100/month in potential AI spending. V1 includes owner-accepted recall, visible photo and feed capability status, the private knowledge and rights handoff process, and separate plans for protected staging and clean client production. Hosted services and client cutover have their own approval and verification gates. [V1 checkpoints](V1_RELEASE.md) · [Deployment runbook](DEPLOYMENT.md)
+
+## Brand Intelligence candidate
+
+The owner passed all seven original practice scenarios, the redesigned workflows, live BI-08A, B, C and E, and the in-conversation save. BI-08D retains its photo-review pass. The focused candidate revalidates earlier approved evidence, records new reply completion, carries proposal status, and preserves the Advisor reading position during reveal. The owner confirmed that existing conversations, approved evidence, the pending pricing proposal, and reading position survived the follow-up. The next candidate adds opt-in private recall, saved proposal status across chats, and the floating arrow. Live recall and physical-device checks are pending. The photography archive remains on rights hold. [Follow-up, Mac updates and acceptance](BRAND_REMEDIATION.md) · [Package mapping and hosted handoff](BRAND_INTELLIGENCE.md)
+
 ## Accepted integration baseline
 
 The team accepted the application at `eabaf6c5951842064d132db256b1671c880c00f9` for source integration through PR #8. The owner reported passes for all six targeted live retests, including a qualitative personalization pass and a minor audience-classification finding. The annotated `integration-baseline-2026-11-30` tag identifies the new `main` baseline once the merge and post-merge checks pass. Hosted deployment and client acceptance remain separate. [PR #8](https://github.com/blwilliams0/Capstone-AI-Marketing-Assistant/pull/8) · [Owner evidence and remaining work](ACCEPTANCE_REMEDIATION.md#final-owner-acceptance)

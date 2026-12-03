@@ -147,7 +147,7 @@ it('exports approved text and safe general measurements and revokes corrected KP
     await post(contributor.token, '/assistant/ask', { ...ask, conversationId: answer.body.conversationId }).expect(200);
     const revised = (await get(contributor.token, historyUrl).expect(200)).body.messages;
     expect(revised[1].performanceEvidence).toBeUndefined();
-    expect(calls[1]?.supportingContext).toContain('Earlier material is unavailable as eligible evidence');
+    expect(calls[1]?.supportingContext).toMatch(/Earlier transcript replay is restricted.*performance evidence/);
     expect(calls[1]?.history).toEqual([]);
     expect(calls[1]?.question).not.toContain('"metric":"event_inquiries"');
   } finally { await h.db.close(); }

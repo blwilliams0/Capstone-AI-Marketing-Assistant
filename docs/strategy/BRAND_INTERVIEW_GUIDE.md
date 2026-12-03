@@ -57,7 +57,7 @@ For each question, write down:
 
 | ID | Question | Follow-ups if needed |
 |---|---|---|
-| D1 | How should the covered, heated patio be described? | Seasons or weather where it shines? Anything to avoid claiming? |
+| D1 | How should we describe the Pergola? | Seasons or weather where it shines? Anything to avoid claiming? |
 | D2 | How does the menu change, and how far ahead do you know what's coming? | Who confirms a dish is available before it is promoted? |
 | D3 | What role do the chef and pastry program play in the brand? | Is the chef comfortable appearing in photos, video or short interviews? |
 | D4 | How important is wine to The Pocket's identity? | Wine dinners, pairings, a sommelier story? |
@@ -102,7 +102,7 @@ For each question, write down:
 
 1. **Type up the notes** within a day, using the question IDs.
 2. **Draft proposed brand rules.** Each rule is one clear statement plus the quote that supports it.
-   - Example. *Proposed rule:* "Describe the patio as covered and heated; do not call it outdoor-only or seasonal." *Support (D1, Elliot):* "…"
+   - Example. *Proposed rule:* "Use Pergola as the venue name and confirm features before describing them." *Support (D1, Elliot):* "…"
    - In the app, the AI can draft these from the notes, but every one is saved as a **proposal**, never an approved rule.
 3. **Flag disagreements.** If Mike and Elliot answered differently, list both versions side by side. Do not pick one.
 4. **Management reviews** each proposed rule and either approves the exact wording, edits it, or rejects it. Only an administrator can approve. Approved rules become the brand core the assistant always uses.
@@ -114,6 +114,6 @@ For each question, write down:
 |---|---|
 | 1, 2, 4, 6 (identity, tone, experience, boundaries) | Proposed **brand rules** (need administrator approval) |
 | 3 (guests) | Proposed rules for the **locals** and **tourists** audience paths |
-| 4, 5 (menu, events, patio details) | **Facts** with a verifier and an expiry date |
+| 4, 5 (menu, events, Pergola details) | **Facts** with a verifier and an expiry date |
 | 6 (approvals) | Approval settings, confirmed with the project owner |
 | 7 (goals) | KPI targets, kept separate from measured results |

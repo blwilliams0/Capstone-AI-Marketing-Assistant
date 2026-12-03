@@ -143,6 +143,7 @@ export function GuidedOnboarding({ me }: { me: MeResponse }) {
   const saveQueue = useRef(Promise.resolve());
   const [active, setActive] = useState(false);
   const [personalizing, setPersonalizing] = useState(false);
+  const [offerMarketingSetup, setOfferMarketingSetup] = useState(false);
   const navigation = useNavigate();
   const location = useLocation();
   const available = steps.filter((step) => !step.needs || me.capabilities.includes(step.needs));
@@ -210,9 +211,20 @@ export function GuidedOnboarding({ me }: { me: MeResponse }) {
     window.dispatchEvent(new Event('studio-onboarding-updated'));
   }
 
+  if (offerMarketingSetup) return <Modal title="pipa-marketing-setup-offer" cancel={() => setOfferMarketingSetup(false)}>
+    <div className="flex items-center justify-between gap-3"><h2 id="pipa-marketing-setup-offer" className="font-serif text-3xl">Let’s get to know The Pocket</h2><PipaAura form="orb" /></div>
+    <p className="mt-2 text-sm text-studio-muted">Tell Pipa about your team’s marketing priorities. You can also start or resume later from Brand Studio.</p>
+    <div className="mt-4 flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={() => {
+      setOfferMarketingSetup(false); navigation('/knowledge?setup=1');
+    }}>Start marketing setup</button><button type="button" className={secondaryButtonClass} onClick={() => setOfferMarketingSetup(false)}>Maybe later</button></div>
+  </Modal>;
   if (!progress) return null;
   if (progress.state === 'welcome') return <Welcome skip={complete} begin={() => go(available[0]!)} />;
-  if (personalizing) return <Personalization advisor={me.capabilities.includes('assistant.use')} complete={complete} />;
+  if (personalizing) return <Personalization advisor={me.capabilities.includes('assistant.use')} complete={() => {
+    const firstCompletion = readProgress(me).state !== 'done';
+    complete();
+    if (firstCompletion && me.capabilities.includes('brand.approve')) setOfferMarketingSetup(true);
+  }} />;
   if (!active || progress.state === 'done') return null;
   const route = location.pathname + location.search + location.hash;
   return <TourPanel step={current} index={index} count={available.length} onRoute={current.route === route} show={() => go(current)}

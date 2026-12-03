@@ -303,7 +303,7 @@ export function buildRoutes(deps: RouteDeps): PolicyRouter {
   addFeedReviewRoute(r, aiDeps, deps.aiLimit, deps.liveFeedReview, deps.liveReferenceImages, deps.media);
   addEditAdviceRoute(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveReferenceImages);
   addInterviewRoutes(r, aiDeps, deps.aiLimit);
-  addAssistantRoutes(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice);
+  addAssistantRoutes(r, aiDeps, deps.aiLimit, deps.livePhotoAdvice, deps.liveFeedReview, deps.liveReferenceImages);
   addDocumentRoutes(r, db, deps.aiLimit);
 
   return r;

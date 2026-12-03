@@ -1,6 +1,6 @@
 # Clean client initialization
 
-Use a new, authorized client database and private media storage. Never clone the practice, evaluation, or team database into the client project. Adopt a release commit and review pending migration numbers with the team before running them. Back up a staging database before testing upgrades.
+Use a new, authorized client database and private media storage. Start with the guarded target and empty-state commands in the [V1 deployment runbook](DEPLOYMENT.md#exact-command-sequence-for-a-new-database). Never clone the practice, evaluation, or team database into the client project. Adopt a release commit and review pending migration numbers with the team before running them. Back up a staging database before testing upgrades.
 
 | Workspace | Identity | Database and material | AI |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ Use a new, authorized client database and private media storage. Never clone the
 
 Project dashboard membership does not grant restaurant administrator rights. Preserve one active administrator. Review authorization before adding client staff or changing account roles.
 
-For the official workspace, The Pocket management controls infrastructure, billing, and the administrator roster. Begin with a management-approved owner administrator. Management authorizes separately invited accounts for Deagan, the internal trainer and primary support contact, and any other approved administrators. Invite other employees with the least-privileged appropriate role. Review standing access before handoff and verify at least one management-controlled administrator account can sign in.
+For the official workspace, The Pocket management controls infrastructure, billing, and the administrator roster. Begin with a management-approved owner administrator. Management authorizes separately invited accounts for Deagan, the internal trainer and primary support contact, and any other approved administrators. Invite other employees with the least-privileged appropriate role. Review standing access before handoff and verify the management primary and separate backup administrator accounts can both sign in.
 
 ## Operations and retention
 
